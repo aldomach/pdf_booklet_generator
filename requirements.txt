@@ -1,0 +1,16 @@
+# Generador de Booklet PDF - Dependencias
+
+# Interfaz gráfica
+PySide6>=6.5.0
+
+# PDF y procesamiento de imágenes
+pdf2image>=1.16.0
+Pillow>=10.0.0
+reportlab>=4.0.0
+PyPDF2>=3.0.0
+pymupdf>=1.23.0
+
+# poppler-utils es requerido para pdf2image pero debe instalarse por separado
+# En Windows: descargar de https://github.com/oschwartz10612/poppler-windows/releases/
+# En Linux: sudo apt-get install poppler-utils
+# En macOS: brew install poppler

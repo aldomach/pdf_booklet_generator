@@ -1,0 +1,550 @@
+"""
+Visor avanzado de páginas con formato libro abierto y animación flip 3D
+Muestra el booklet final con tapa y contratapa siempre
+"""
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, 
+    QLineEdit, QSlider, QScrollArea
+)
+from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve, Property
+from PySide6.QtGui import QPixmap, QIntValidator, QPainter, QColor, QPen, QTransform
+from PIL import Image
+import io
+from ui.widgets.custom_widgets import ResetSlider
+
+
+class FlipPage(QLabel):
+    """Widget de página con animación flip 3D y contorno"""
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._flip_angle = 0
+        self._original_pixmap = None
+        self._is_blank = True
+        self._zoom_level = 1.0  # Default zoom level (100%)
+    
+    def _pil_to_pixmap(self, pil_image):
+        """Convierte imagen PIL a QPixmap"""
+        buffer = io.BytesIO()
+        pil_image.save(buffer, format='PNG')
+        pixmap = QPixmap()
+        pixmap.loadFromData(buffer.getvalue())
+        return pixmap
+    
+    def set_page_image(self, pil_image, is_blank=False):
+        """Establece la imagen de la página"""
+        self._is_blank = is_blank
+        
+        if pil_image:
+            self.show()  # Asegurar que el widget esté visible
+            pixmap = self._pil_to_pixmap(pil_image)
+            self._original_pixmap = pixmap
+            self._update_display()
+            # Actualizar estilo (sin bordes en el widget, se dibujan en el pixmap)
+            self.setStyleSheet("border: none; background-color: transparent;")
+        else:
+            # Si no hay imagen, ocultar el widget completamente para mostrar el fondo
+            self.hide()
+            self.clear()
+            self._original_pixmap = None
+
+    def set_zoom(self, zoom_level):
+        """Establece el nivel de zoom"""
+        self._zoom_level = zoom_level
+        self._update_display()
+    
+    def set_base_height(self, height):
+        """Establece la altura base para las páginas"""
+        self._base_height = height
+        self._update_display()
+    
+    def _update_display(self):
+        """Actualiza la visualización con transformación 3D y bordes"""
+        if not self._original_pixmap and not self._is_blank:
+            return
+            
+        final_pixmap = None
+        
+        # Base height para páginas (altura de referencia al 100% zoom)
+        # Usar base_height configurado externamente, o 400 por defecto
+        base_height = getattr(self, '_base_height', 400)
+        target_height = int(base_height * self._zoom_level)
+        
+        if self._original_pixmap:
+            # Escalar según zoom, manteniendo aspecto
+            scaled = self._original_pixmap.scaledToHeight(
+                target_height,
+                Qt.TransformationMode.SmoothTransformation
+            )
+            final_pixmap = scaled
+        else:
+            # Caso "Blank" sin imagen (pero queremos mostrar el recuadro vacío)
+            # Aspecto A4 210/297 ~ 0.707
+            target_w = int(target_height * 0.707)
+            
+            final_pixmap = QPixmap(target_w, target_height)
+            final_pixmap.fill(Qt.GlobalColor.transparent)
+            
+            # Dibujar fondo dummy
+            painter = QPainter(final_pixmap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.fillRect(final_pixmap.rect(), QColor("#e8e8e8"))
+            painter.end()
+
+        # Dibujar Borde y Fondo sobre el pixmap final
+        result_pixmap = final_pixmap.copy()
+        
+        painter = QPainter(result_pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        
+        # Si es página real (blanca con contenido) o dummy
+        if self._is_blank:
+            pen = QPen(QColor("#999999"))
+            pen.setStyle(Qt.PenStyle.DashLine)
+            pen.setWidth(2)
+        else:
+            pen = QPen(QColor("#333333"))
+            pen.setStyle(Qt.PenStyle.SolidLine)
+            pen.setWidth(2)
+            
+        # Dibujar borde EXTERIOR (rect - pen_width/2)
+        r = result_pixmap.rect()
+        # Ajustar para que el borde no se corte
+        r.adjust(1, 1, -1, -1)
+        
+        painter.setPen(pen)
+        painter.drawRect(r)
+        painter.end()
+
+        # Aplicar rotación si hay flip
+        if self._flip_angle != 0:
+            transform = QTransform()
+            # Simular perspectiva 3D con escala horizontal
+            scale_x = abs(1 - abs(self._flip_angle) / 90.0)
+            transform.scale(scale_x, 1.0)
+            result_pixmap = result_pixmap.transformed(transform, Qt.TransformationMode.SmoothTransformation)
+        
+        self.setPixmap(result_pixmap)
+    
+    @Property(float)
+    def flip_angle(self):
+        return self._flip_angle
+    
+    @flip_angle.setter
+    def flip_angle(self, angle):
+        self._flip_angle = angle
+        self._update_display()
+
+
+class AdvancedViewer(QWidget):
+    """Visor avanzado con formato libro abierto - Muestra booklet final"""
+    
+    page_exclusion_requested = Signal(int)  # page_number
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.pages = []
+        self.excluded_pages = set()
+        self.current_spread = 0
+        self.total_spreads = 0
+        self.zoom_level = 1.0  # Default 100%
+        self.init_ui()
+    
+    def init_ui(self):
+        """Inicializa la interfaz"""
+        layout = QVBoxLayout()
+        layout.setContentsMargins(3, 3, 3, 3)
+        layout.setSpacing(2)
+        
+        # ============================================================
+        # BARRA DE HERRAMIENTAS - DIMENSIONES FIJAS
+        # ============================================================
+        toolbar_frame = QFrame()
+        toolbar_frame.setFixedHeight(85)  # Altura fija para evitar reorganización
+        toolbar_frame.setStyleSheet("background-color: #f5f5f5; border: 1px solid #ccc;")
+        
+        toolbar_layout = QHBoxLayout(toolbar_frame)
+        toolbar_layout.setSpacing(8)
+        toolbar_layout.setContentsMargins(5, 5, 5, 5)
+        
+      # ============================================================
+        # CONTROLES DE ZOOM - HORIZONTAL
+        # ============================================================
+        zoom_frame = QFrame()
+        zoom_frame.setFixedSize(160, 30)  # ✅ CAMBIO: Invertir dimensiones (ancho x alto)
+        zoom_frame.setStyleSheet("background-color: white; border: 1px solid #aaa; border-radius: 3px;")
+
+        zoom_container = QHBoxLayout(zoom_frame)  # ✅ CAMBIO: QVBoxLayout → QHBoxLayout
+        zoom_container.setSpacing(5)  # ✅ CAMBIO: Más espacio horizontal
+        zoom_container.setContentsMargins(5, 3, 5, 3)
+
+        zoom_label = QLabel("Zoom")
+        zoom_label.setStyleSheet("font-size: 8pt; font-weight: bold; border: none;")
+        zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        zoom_label.setFixedWidth(35)  # ✅ CAMBIO: Ancho fijo en lugar de alto
+        zoom_container.addWidget(zoom_label)
+
+        self.slider_zoom = ResetSlider(Qt.Orientation.Horizontal, default_value=100)  # ✅ CAMBIO: Vertical → Horizontal
+        self.slider_zoom.setRange(30, 150)
+        self.slider_zoom.setValue(100)
+        self.slider_zoom.setFixedSize(50, 18)  # ✅ CAMBIO: Invertir dimensiones (ancho x alto)
+        self.slider_zoom.valueChanged.connect(self.on_zoom_changed)
+        zoom_container.addWidget(self.slider_zoom, 0, Qt.AlignmentFlag.AlignCenter)
+
+        self.lbl_zoom_val = QLabel("100%")
+        self.lbl_zoom_val.setStyleSheet("font-size: 7pt; border: none;")
+        self.lbl_zoom_val.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.lbl_zoom_val.setFixedWidth(30)  # ✅ CAMBIO: Ancho fijo en lugar de alto
+        zoom_container.addWidget(self.lbl_zoom_val)
+
+        toolbar_layout.addWidget(zoom_frame)
+        
+
+        
+        # ============================================================
+        # CONTROLES DE NAVEGACIÓN - TAMAÑOS FIJOS
+        # ============================================================
+        nav_container = QHBoxLayout()
+        nav_container.setSpacing(5)
+        
+        self.btn_first = QPushButton("|◀")
+        self.btn_first.clicked.connect(self.go_first)
+        self.btn_first.setToolTip("Primera página")
+        self.btn_first.setFixedSize(30, 25)
+        self.btn_first.setStyleSheet("font-size: 9pt; padding: 2px;")
+        nav_container.addWidget(self.btn_first)
+        
+        self.btn_prev = QPushButton("◀")
+        self.btn_prev.clicked.connect(self.go_previous)
+        self.btn_prev.setFixedSize(30, 25)
+        self.btn_prev.setStyleSheet("font-size: 9pt; padding: 2px;")
+        nav_container.addWidget(self.btn_prev)
+        
+        spread_label = QLabel("Spread:")
+        spread_label.setStyleSheet("font-size: 9pt; font-weight: bold;")
+        spread_label.setFixedHeight(25)
+        nav_container.addWidget(spread_label)
+        
+        self.spread_input = QLineEdit()
+        self.spread_input.setFixedSize(45, 25)
+        self.spread_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.spread_input.setPlaceholderText("1")
+        self.spread_input.setStyleSheet("font-size: 9pt; padding: 2px;")
+        self.spread_input.returnPressed.connect(self.go_to_spread_from_input)
+        nav_container.addWidget(self.spread_input)
+        
+        self.btn_next = QPushButton("▶")
+        self.btn_next.clicked.connect(self.go_next)
+        self.btn_next.setFixedSize(30, 25)
+        self.btn_next.setStyleSheet("font-size: 9pt; padding: 2px;")
+        nav_container.addWidget(self.btn_next)
+        
+        self.btn_last = QPushButton("▶|")
+        self.btn_last.clicked.connect(self.go_last)
+        self.btn_last.setToolTip("Última página")
+        self.btn_last.setFixedSize(35, 25)
+        self.btn_last.setStyleSheet("font-size: 9pt; padding: 2px;")
+        nav_container.addWidget(self.btn_last)
+        
+        toolbar_layout.addLayout(nav_container)
+
+        
+        # ============================================================
+        # INFORMACIÓN DEL SPREAD
+        # ============================================================
+        self.info_label = QLabel("Página 0 de 0")
+        self.info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.info_label.setStyleSheet("font-weight: bold; font-size: 10pt;")
+        self.info_label.setFixedHeight(25)
+        toolbar_layout.addWidget(self.info_label)
+        
+        toolbar_layout.addStretch(1)
+        
+        layout.addWidget(toolbar_frame)
+        
+        # ============================================================
+        # ÁREA DE SCROLL PARA EL LIBRO
+        # ============================================================
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll_area.setStyleSheet("background-color: #e0e0e0; border: none;")
+        
+        # Contenedor del libro dentro del scroll
+        book_widget = QWidget()
+        book_widget.setStyleSheet("background-color: #e0e0e0;")
+        book_layout = QHBoxLayout(book_widget)
+        book_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        book_layout.setSpacing(4)
+        book_layout.setContentsMargins(10, 10, 10, 10)
+        
+        # Página izquierda
+        self.left_page = FlipPage()
+        self.left_page.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        book_layout.addWidget(self.left_page)
+        
+        # Separador central (lomo del libro)
+        spine = QFrame()
+        spine.setFrameShape(QFrame.Shape.VLine)
+        spine.setStyleSheet("background-color: #333; border: none;")
+        spine.setFixedWidth(4)
+        book_layout.addWidget(spine)
+        
+        # Página derecha
+        self.right_page = FlipPage()
+        self.right_page.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        book_layout.addWidget(self.right_page)
+        
+        scroll_area.setWidget(book_widget)
+        
+        layout.addWidget(scroll_area, 1)  # El scroll ocupa todo el espacio disponible
+        
+        self.setLayout(layout)
+        
+        # Variables para rastrear páginas actuales
+        self.current_left_page_num = None
+        self.current_right_page_num = None
+        
+        # Guardar referencia al scroll area para cálculos de altura
+        self.scroll_area = scroll_area
+        self.toolbar_frame = toolbar_frame
+    
+    def on_zoom_changed(self, value):
+        """Maneja cambios en el zoom"""
+        self.zoom_level = value / 100.0
+        self.lbl_zoom_val.setText(f"{value}%")
+        # Actualizar zoom en ambas páginas
+        self.left_page.set_zoom(self.zoom_level)
+        self.right_page.set_zoom(self.zoom_level)
+    
+    def load_pages(self, pages, excluded_pages=None):
+        """
+        Carga las páginas en el visor mostrando el booklet final
+        
+        Args:
+            pages: Lista de imágenes PIL (TODAS las páginas del booklet final)
+            excluded_pages: Set de números de página excluidos (opcional, para compatibilidad)
+        """
+        self.pages = pages
+        self.excluded_pages = set(excluded_pages) if excluded_pages else set()
+        
+        if not pages:
+            self.total_spreads = 0
+            self.current_spread = 0
+            self.update_display()
+            return
+        
+        # Calcular spreads totales
+        total_pages = len(pages)
+        
+        if total_pages == 1:
+            # Solo tapa
+            self.total_spreads = 1
+        elif total_pages == 2:
+            # Tapa y contratapa
+            self.total_spreads = 2
+        else:
+            # Tapa + spreads interiores + contratapa
+            interior_pages = total_pages - 2
+            interior_spreads = (interior_pages + 1) // 2
+            self.total_spreads = 1 + interior_spreads + 1
+        
+        self.current_spread = 0
+        
+        # Ajustar altura de páginas según espacio disponible
+        self._adjust_page_heights()
+        
+        # Inicializar zoom en las páginas
+        self.left_page.set_zoom(self.zoom_level)
+        self.right_page.set_zoom(self.zoom_level)
+        
+        self.update_display()
+    
+    def update_display(self):
+        """Actualiza la visualización del spread actual"""
+        if not self.pages:
+            self.left_page.set_page_image(None, is_blank=True)
+            self.right_page.set_page_image(None, is_blank=True)
+            self.info_label.setText("Sin páginas")
+            self.current_left_page_num = None
+            self.current_right_page_num = None
+            self.update_buttons()
+            return
+        
+        total_pages = len(self.pages)
+        spread_idx = self.current_spread
+        
+        left_img = None
+        right_img = None
+        info_text = ""
+        is_left_blank = False
+        is_right_blank = False
+        self.current_left_page_num = None
+        self.current_right_page_num = None
+        
+        # SPREAD 0: TAPA
+        if spread_idx == 0:
+            left_img = None  # No mostrar página, dejar fondo visible
+            right_img = self.pages[0]
+            info_text = "Tapa"
+            is_left_blank = True
+            is_right_blank = False
+            self.current_right_page_num = 1
+        
+        # SPREADS INTERIORES
+        elif spread_idx < self.total_spreads - 1:
+            interior_spread_idx = spread_idx - 1
+            left_page_idx = 1 + interior_spread_idx * 2
+            right_page_idx = left_page_idx + 1
+            
+            if left_page_idx < total_pages - 1:
+                left_img = self.pages[left_page_idx]
+                is_left_blank = False
+                self.current_left_page_num = left_page_idx + 1
+            else:
+                left_img = self._create_blank_page()
+                is_left_blank = True
+            
+            if right_page_idx < total_pages - 1:
+                right_img = self.pages[right_page_idx]
+                is_right_blank = False
+                self.current_right_page_num = right_page_idx + 1
+            else:
+                right_img = self._create_blank_page()
+                is_right_blank = True
+            
+            pages_info = []
+            if not is_left_blank:
+                pages_info.append(str(left_page_idx + 1))
+            if not is_right_blank:
+                pages_info.append(str(right_page_idx + 1))
+            
+            if pages_info:
+                info_text = f"Pág. {'-'.join(pages_info)}"
+            else:
+                info_text = "Páginas vacías"
+        
+        # SPREAD FINAL: CONTRATAPA
+        else:
+            left_img = self.pages[-1]
+            right_img = None  # No mostrar página, dejar fondo visible
+            info_text = "Contratapa"
+            is_left_blank = False
+            is_right_blank = True
+            self.current_left_page_num = total_pages
+        
+        # Aplicar imágenes
+        self.left_page.set_page_image(left_img, is_blank=is_left_blank)
+        self.right_page.set_page_image(right_img, is_blank=is_right_blank)
+        
+        # Forzar actualización visual para asegurar renderizado correcto
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, self.left_page._update_display)
+        QTimer.singleShot(0, self.right_page._update_display)
+        
+        self.info_label.setText(f"{info_text} (Spread {spread_idx + 1}/{self.total_spreads})")
+        self.update_buttons()
+    
+    def update_buttons(self):
+        """Actualiza el estado de los botones de navegación"""
+        self.btn_first.setEnabled(self.current_spread > 0)
+        self.btn_prev.setEnabled(self.current_spread > 0)
+        self.btn_next.setEnabled(self.current_spread < self.total_spreads - 1)
+        self.btn_last.setEnabled(self.current_spread < self.total_spreads - 1)
+        
+        if self.total_spreads > 0:
+            validator = QIntValidator(1, self.total_spreads, self.spread_input)
+            self.spread_input.setValidator(validator)
+            self.spread_input.setEnabled(True)
+        else:
+            self.spread_input.setEnabled(False)
+    
+    def _create_blank_page(self):
+        """Crea una página en blanco"""
+        return Image.new('RGB', (595, 842), 'white')
+    
+    def go_previous(self):
+        """Va al spread anterior con animación"""
+        if self.current_spread > 0:
+            self.animate_flip(-1)
+            self.current_spread -= 1
+            self.update_display()
+    
+    def go_next(self):
+        """Va al spread siguiente con animación"""
+        if self.current_spread < self.total_spreads - 1:
+            self.animate_flip(1)
+            self.current_spread += 1
+            self.update_display()
+    
+    def go_first(self):
+        """Va al primer spread (tapa)"""
+        if self.current_spread > 0:
+            self.current_spread = 0
+            self.update_display()
+    
+    def go_last(self):
+        """Va al último spread (contratapa)"""
+        if self.current_spread < self.total_spreads - 1:
+            self.current_spread = self.total_spreads - 1
+            self.update_display()
+    
+    def go_to_spread_from_input(self):
+        """Va al spread especificado en el campo de entrada"""
+        try:
+            spread_num = int(self.spread_input.text())
+            spread_index = spread_num - 1
+            
+            if 0 <= spread_index < self.total_spreads:
+                self.current_spread = spread_index
+                self.update_display()
+                self.spread_input.clear()
+            else:
+                self.spread_input.clear()
+        except ValueError:
+            self.spread_input.clear()
+    
+    def animate_flip(self, direction):
+        """Anima el efecto de voltear página"""
+        page = self.right_page if direction > 0 else self.left_page
+        
+        anim = QPropertyAnimation(page, b"flip_angle")
+        anim.setDuration(300)
+        anim.setStartValue(0)
+        anim.setEndValue(90 if direction > 0 else -90)
+        anim.setEasingCurve(QEasingCurve.Type.InOutQuad)
+        anim.start()
+    
+    def update_excluded_pages(self, excluded_pages):
+        """Actualiza las páginas excluidas desde fuente externa"""
+        self.excluded_pages = set(excluded_pages)
+    
+    def go_to_spread(self, spread_index):
+        """Navega a un spread específico"""
+        if 0 <= spread_index < self.total_spreads:
+            self.current_spread = spread_index
+            self.update_display()
+    
+    def resizeEvent(self, event):
+        """Maneja el redimensionamiento de la ventana"""
+        super().resizeEvent(event)
+        self._adjust_page_heights()
+    
+    def _adjust_page_heights(self):
+        """Ajusta la altura de las páginas según el espacio disponible"""
+        # Calcular altura disponible
+        total_height = self.height()
+        toolbar_height = self.toolbar_frame.height()
+        
+        # Espacio disponible para las páginas (restando toolbar y márgenes)
+        available_height = total_height - toolbar_height - 40  # 40px para márgenes
+        
+        # Asegurar un mínimo razonable
+        if available_height < 200:
+            available_height = 200
+        
+        # Establecer la altura base en ambas páginas
+        self.left_page.set_base_height(available_height)
+        self.right_page.set_base_height(available_height)

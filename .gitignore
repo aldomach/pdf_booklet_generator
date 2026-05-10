@@ -1,0 +1,130 @@
+# =============================================================================
+# Python
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Distribución / empaquetado
+build/
+dist/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# =============================================================================
+# Entornos virtuales
+# =============================================================================
+venv/
+.venv/
+env/
+ENV/
+.python-version
+
+# =============================================================================
+# IDEs y editores
+# =============================================================================
+
+# PyCharm / JetBrains
+.idea/
+*.iml
+*.iws
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# Sublime Text
+*.sublime-project
+*.sublime-workspace
+
+# Vim / Emacs
+*.swp
+*.swo
+*~
+\#*\#
+
+# =============================================================================
+# Sistema operativo
+# =============================================================================
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Windows
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# Linux
+.directory
+
+# =============================================================================
+# Archivos PDF generados por la aplicación
+# =============================================================================
+# Ignorar todos los PDF excepto los de ejemplo/documentación que quieras
+# incluir explícitamente con `git add -f archivo.pdf`
+*.pdf
+
+# =============================================================================
+# Configuraciones de proyecto guardadas por el usuario
+# =============================================================================
+# Los archivos .json son configuraciones de usuario, no van al repo.
+# La única excepción es requirements.txt (que no es json).
+*.json
+!package.json
+
+# Archivos de configuración local específicos del usuario
+config_local.*
+*.local
+
+# =============================================================================
+# Archivos de trabajo / desarrollo interno
+# =============================================================================
+PROJECT_CONTEXT.md
+arbol_directorio.txt
+booklet_test_script.py
+test_workflow.py
+
+# =============================================================================
+# Logs y temporales
+# =============================================================================
+*.log
+logs/
+*.tmp
+*.bak
+*.orig
+
+# =============================================================================
+# Testing y coverage
+# =============================================================================
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# =============================================================================
+# Jupyter (por si se usan notebooks para pruebas)
+# =============================================================================
+.ipynb_checkpoints/
+*.ipynb

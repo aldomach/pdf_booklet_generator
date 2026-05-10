@@ -1,0 +1,180 @@
+# Historial de Cambios
+
+Todos los cambios notables en este proyecto serán documentados en este archivo.
+
+El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/),
+y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.4.0] - 2026-04-25
+
+### Cambiado
+- **Migración de PyQt6 a PySide6** como framework de interfaz gráfica
+  - Compatibilidad mejorada en Windows, Linux y macOS
+  - Licencia más permisiva (LGPL) para distribución
+- Actualización de dependencias en `requirements.txt`
+- Limpieza general del proyecto: eliminación de archivos de desarrollo y contexto internos (`PROJECT_CONTEXT.md`, `arbol_directorio.txt`)
+
+### Eliminado
+- Scripts de prueba (`booklet_test_script.py`, `test_workflow.py`) — movidos fuera del árbol de distribución
+- Archivos de contexto de desarrollo no destinados al usuario final
+
+---
+
+## [1.3.4] - 2026-02-09
+
+### Agregado
+- **`core/image_transform_utils.py`**: utilidades de transformación de imagen
+  - Rotación (0°, 90°, 180°, 270° en sentido horario)
+  - Espejo horizontal y vertical
+  - Escala configurable con calidad bicúbica
+- **`ui/dialogs/pdf_adjustment_dialog.py`**: diálogo de ajuste de PDF con botones Aceptar/Cancelar
+- **`ui/widgets/pdf_adjustment_widget.py`**: widget reutilizable de ajuste visual de páginas PDF
+- **`ui/widgets/custom_widgets.py`**: colección de widgets personalizados reutilizables
+- Opción de abrir el PDF generado automáticamente al terminar
+
+### Cambiado
+- Integración del ajuste de imagen en el flujo de generación de booklets
+- `PDFAdjustmentDialog` redimensionable (1200×800 por defecto)
+- Mejoras de estilo en botones de acción primaria
+
+---
+
+## [1.3.3] - 2026-02-08
+
+### Agregado
+- **`core/booklet_a8.py`**: formato Mini (A8) — 8 páginas por hoja A4
+  - Lógica basada en `pstops`, múltiplos de 32 páginas
+  - Re-implementación corregida respecto a versión experimental anterior
+- **`core/simulation_utils.py`**: generación de páginas simuladas con números grandes centrados para previsualización y pruebas
+- **`ui/viewers/sheet_viewer.py`**: visor de hoja impresa completa, muestra anverso y reverso de cada hoja física
+
+### Corregido
+- Errores críticos en la implementación inicial de BookletA8 (orden de páginas y cálculo de múltiplos)
+- Cálculo de paginación para booklets con base ≥ 32
+
+---
+
+## [1.3.2] - 2026-02-07 / 2026-02-08
+
+### Agregado
+- **`core/booklet_a7.py`**: formato Pocket (A7) — hoja A4 dividida en 4 cuadrantes, cada uno plegado
+  - Múltiplos de 16 páginas por hoja A4
+- **`ui/dialogs/booklet_help_dialog.py`**: diálogo de ayuda contextual sobre los tipos de booklet disponibles
+- **`ui/widgets/pages_section.py`**: sección de UI para gestionar el rango de páginas del PDF fuente
+
+### Cambiado
+- Menú de selección de tipo de booklet ampliado para incluir A7 (Pocket)
+- Reorganización interna de la ventana principal para acomodar nuevas secciones
+
+### Corregido
+- Fallo en el menú de selección de tipo de booklet (`menu_fail`) — se restauró la funcionalidad correcta de selección
+
+---
+
+## [1.3.1] - 2026-01-25
+
+### Agregado
+- **Sistema de visores de PDF** (`ui/viewers/`):
+  - `basic_viewer.py`: visor en cuadrícula de miniaturas de páginas, con soporte para marcar páginas excluidas (click para incluir/excluir)
+  - `advanced_viewer.py`: visor en formato libro abierto con **animación flip 3D** para pasar páginas
+  - `sheet_viewer.py` (base): estructura inicial del visor de hoja
+- **`ui/widgets/preview_section.py`**: sección de previsualización del booklet integrada en la ventana principal
+- **`ui/viewers/__init__.py`**: inicialización del módulo de visores
+
+### Cambiado
+- Ventana principal refactorizada en secciones de widget independientes para mejor mantenibilidad
+
+---
+
+## [1.3.0] - 2026-01-25 (refactorización de UI)
+
+### Agregado
+- **Exclusión de páginas** (`config/pages_exclusion.py`, `ui/dialogs/pages_exclusion_dialog.py`, `ui/widgets/pages_exclusion_section.py`):
+  - Filtrado de páginas del PDF original antes de generar el booklet
+  - Sintaxis flexible: páginas individuales (`3, 7`), rangos (`1-5`), combinaciones (`1-3, 8, 10-12`)
+  - Soporte para conteo inverso desde el final (`-1`, `-5:-1`)
+  - Vista previa en tiempo real de páginas excluidas
+- **`ui/dialogs/modules_dialog.py`**: diálogo de gestión de módulos de inserción de páginas en blanco
+- **Widgets de sección** (`ui/widgets/`):
+  - `booklet_section.py`: selección de tipo y patrón de booklet
+  - `counter_section.py`: recuento en tiempo real de páginas con botón de actualización
+  - `covers_section.py`: configuración de tapa y contratapa
+  - `lines_section.py`: opciones de líneas de corte y doblado
+  - `modules_section.py`: módulos de inserción de páginas en blanco
+  - `numbering_section.py`: configuración de numeración de páginas
+  - `output_section.py`: opciones de salida (anverso/reverso, abrir PDF)
+  - `pdf_section.py`: selector y visualizador de PDF de entrada
+
+### Cambiado
+- Ventana principal (`main_window.py`) reescrita usando los nuevos widgets de sección
+- Flujo de procesamiento documentado explícitamente: exclusión → inserción → numeración → tapas → ajuste → generación
+
+---
+
+## [1.2.8] - 2026-01-19
+
+### Agregado
+- Proyecto completamente modularizado en `core/`, `config/` y `ui/`
+- `core/booklet_a5.py`: generación de booklets A5 (hojas cortadas, 4 páginas por hoja)
+- `core/booklet_a4.py`: generación de booklets A4 (hojas dobladas, 2 páginas por hoja)
+- `core/pdf_utils.py`: utilidades de PDF (carga, numeración)
+- `core/image_utils.py`: utilidades de imagen (renderizado de páginas)
+- `config/page_numbering.py`: configuración de numeración de páginas
+- `config/blank_insertion.py`: configuración de inserción de páginas en blanco
+- `config/project_config.py`: guardado/carga de configuraciones de proyecto
+- `ui/dialogs/numbering_dialog.py`: diálogo de configuración de numeración
+- `ui/dialogs/insertion_dialog.py`: diálogo de configuración de inserción
+- `ui/dialogs/image_position_dialog.py`: diálogo de posicionamiento de imagen de tapa
+- `setup.py`: script de instalación formal
+- `INSTALL.md`: guía de instalación detallada por sistema operativo
+- `CONTRIBUTING.md`: guía de contribución
+- `LICENSE.md`: Licencia MIT
+- `.gitignore`: configuración para control de versiones
+- Scripts de prueba de integración (`booklet_test_script.py`, `test_workflow.py`)
+
+### Cambiado
+- Refactorización completa del código monolítico original
+- Separación clara de responsabilidades: lógica de negocio / configuración / interfaz
+- Mejor manejo de errores y excepciones en toda la aplicación
+
+### Corregido
+- Bugs en la numeración de páginas al usar tapas/contratapas
+- Problemas con la inserción de tapa y contratapa simultáneas
+- Errores en el manejo de archivos PDF protegidos o corruptos
+
+---
+
+## [1.2.7] - Versiones anteriores (código monolítico)
+
+### Características presentes
+- Generación de booklets A5 (hojas cortadas)
+- Generación de booklets A4 (hojas dobladas)
+- Numeración de páginas personalizable
+- Inserción de páginas en blanco
+- Tapa y contratapa con imágenes o PDF
+- Líneas de corte y doblado
+- Separación de anverso/reverso
+- Guardar y cargar configuraciones
+
+### Problemas conocidos (resueltos en 1.2.8)
+- Código monolítico difícil de mantener y extender
+- Falta de modularización y separación de capas
+- Documentación limitada
+- Sin pruebas automatizadas
+
+---
+
+## Formato de entradas
+
+- **Agregado** — nuevas funcionalidades
+- **Cambiado** — cambios en funcionalidad existente
+- **Obsoleto** — funcionalidades que serán eliminadas próximamente
+- **Eliminado** — funcionalidades eliminadas en esta versión
+- **Corregido** — corrección de errores
+- **Seguridad** — corrección de vulnerabilidades
+
+## Contacto
+
+Sitio web del autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)

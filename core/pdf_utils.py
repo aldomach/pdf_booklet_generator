@@ -1,0 +1,303 @@
+"""
+Utilidades para manejo de PDFs
+"""
+import logging
+from pdf2image import convert_from_path
+from PIL import Image
+
+
+def pdf_to_images(pdf_path, dpi=150):
+    """Convierte un PDF a lista de imágenes PIL"""
+    return convert_from_path(pdf_path, dpi=dpi)
+
+
+from .image_transform_utils import apply_image_adjustments
+
+
+def compute_position(pos_mode, width, height, margin=10):
+    """
+    Calcula la posición basada en un modo de posicionamiento (0-8)
+    que representa una grilla 3x3
+    """
+    row = pos_mode // 3
+    col = pos_mode % 3
+    
+    if row == 0:
+        y = height - margin
+    elif row == 1:
+        y = height / 2
+    else:
+        y = margin
+    
+    if col == 0:
+        x = margin
+    elif col == 1:
+        x = width / 2
+    else:
+        x = width - margin
+    
+    return (x, y)
+
+
+def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offset_y=0, w=0, h=0):
+    """
+    Dibuja el número de página en el canvas con la configuración especificada
+    """
+    if not config.enabled:
+        return
+    
+    text = config.pattern.replace("{NUM}", str(page_number))
+    text = text.replace("{COUNT}", str(total_pages))
+    
+    canvas.saveState()
+    try:
+        canvas.setFont(config.font_name, config.font_size)
+    except:
+        canvas.setFont("Helvetica", config.font_size)
+    
+    r = config.color.redF()
+    g = config.color.greenF()
+    b = config.color.blueF()
+    canvas.setFillColorRGB(r, g, b)
+    
+    (rel_x, rel_y) = compute_position(config.pos_mode, w, h, config.margin)
+    canvas.translate(offset_x + rel_x, offset_y + rel_y)
+    
+    if config.angle != 0:
+        canvas.rotate(config.angle)
+    
+    col = config.pos_mode % 3
+    if col == 1:
+        canvas.drawCentredString(0, 0, text)
+    elif col == 2:
+        canvas.drawRightString(0, 0, text)
+    else:
+        canvas.drawString(0, 0, text)
+    
+    canvas.restoreState()
+
+
+def apply_module_insertions(pages, modules):
+    """
+    PASO 2: Aplica solo los módulos de inserción de páginas en blanco
+    (páginas intermedias que SÍ deben numerarse)
+    
+    Args:
+        pages: Lista de páginas PIL
+        modules: Lista de módulos de inserción
+        
+    Returns:
+        Lista de páginas con inserciones aplicadas
+    """
+    if not modules:
+        return pages
+    
+    new_pages = pages.copy()
+    # Ordenar módulos por posición de inserción
+    sorted_modules = sorted(modules, key=lambda m: m["despues_de"])
+    offset = 0
+    
+    for module in sorted_modules:
+        pos = module["despues_de"] + offset
+        cantidad = module["cantidad"]
+        size = new_pages[0].size if new_pages else (595, 842)
+        
+        for _ in range(cantidad):
+            new_pages.insert(pos, Image.new("RGB", size, "white"))
+            offset += 1
+    
+    logging.info(f"Módulos de inserción aplicados: {offset} páginas agregadas")
+    return new_pages
+
+
+def add_cover_pages(pages, tapa_config, contratapa_config):
+    """
+    PASO 5: Agrega tapa y contratapa con sus páginas en blanco
+    (estas páginas NO deben numerarse)
+    
+    Args:
+        pages: Lista de páginas PIL (ya numeradas)
+        tapa_config: Configuración de tapa
+        contratapa_config: Configuración de contratapa
+        
+    Returns:
+        Lista de páginas con tapa/contratapa agregadas
+    """
+    from .image_utils import open_cover_image
+    
+    new_pages = pages.copy()
+    size = new_pages[0].size if new_pages else (595, 842)
+    
+    # Procesar Tapa
+    if tapa_config.get("agregar", False):
+        cover = None
+        if tapa_config.get("archivo"):
+            page_num = tapa_config.get("page_number", 1)
+            cover = open_cover_image(
+                tapa_config["archivo"], 
+                use_last=False,
+                page_number=page_num
+            )
+        if cover is None:
+            cover = Image.new("RGB", size, "white")
+        
+        # APLICAR AJUSTES
+        adj = tapa_config.get("adjustment")
+        if adj:
+            cover = apply_image_adjustments(cover, adj)
+        
+        new_pages.insert(0, cover)
+        
+        # Agregar páginas en blanco después de la tapa
+        cantidad_blancos = tapa_config.get("cantidad_blancos_despues", 1)
+        if tapa_config.get("pagina_blanco_despues", False) and cantidad_blancos > 0:
+            for i in range(cantidad_blancos):
+                new_pages.insert(1 + i, Image.new("RGB", size, "white"))
+            logging.info(f"Tapa: 1 página + {cantidad_blancos} página(s) en blanco")
+    
+    # Procesar Contratapa
+    if contratapa_config.get("agregar", False):
+        back = None
+        if contratapa_config.get("archivo"):
+            page_num = contratapa_config.get("page_number", 1)
+            back = open_cover_image(
+                contratapa_config["archivo"],
+                use_last=contratapa_config.get("use_last", False),
+                page_number=page_num
+            )
+        if back is None:
+            back = Image.new("RGB", size, "white")
+        
+        # APLICAR AJUSTES
+        adj = contratapa_config.get("adjustment")
+        if adj:
+            back = apply_image_adjustments(back, adj)
+        
+        # Primero insertar páginas en blanco
+        cantidad_blancos = contratapa_config.get("cantidad_blancos_antes", 1)
+        if contratapa_config.get("pagina_blanco_antes", False) and cantidad_blancos > 0:
+            for _ in range(cantidad_blancos):
+                new_pages.append(Image.new("RGB", size, "white"))
+            logging.info(f"Contratapa: {cantidad_blancos} página(s) en blanco + 1 página")
+        
+        # Luego agregar la contratapa al final (siempre debe ser la última)
+        new_pages.append(back)
+    
+    return new_pages
+
+
+def calculate_numbering_range(tapa_config, contratapa_config):
+    """
+    PASO 3: Calcula cuántas páginas omitir al inicio/final para la numeración
+    
+    Args:
+        tapa_config: Configuración de tapa
+        contratapa_config: Configuración de contratapa
+        
+    Returns:
+        (omit_first, omit_last) - Cantidad de páginas a omitir
+    """
+    omit_first = 0
+    omit_last = 0
+    
+    # Contar páginas de tapa
+    if tapa_config.get("agregar", False):
+        omit_first = 1  # La tapa misma
+        if tapa_config.get("pagina_blanco_despues", False):
+            cantidad_blancos = tapa_config.get("cantidad_blancos_despues", 1)
+            omit_first += cantidad_blancos
+    
+    # Contar páginas de contratapa
+    if contratapa_config.get("agregar", False):
+        omit_last = 1  # La contratapa misma
+        if contratapa_config.get("pagina_blanco_antes", False):
+            cantidad_blancos = contratapa_config.get("cantidad_blancos_antes", 1)
+            omit_last += cantidad_blancos
+    
+    logging.info(f"Numeración: omitir {omit_first} primeras, {omit_last} últimas")
+    return omit_first, omit_last
+
+
+def apply_blank_insertion_config(pages, config):
+    """
+    FLUJO ANTIGUO - Mantener por compatibilidad
+    Aplica la configuración completa de inserción de páginas
+    """
+    from .image_utils import open_cover_image
+    
+    new_pages = pages.copy()
+    
+    # Aplicar módulos
+    if config.get("modules"):
+        new_pages = apply_module_insertions(new_pages, config["modules"])
+    
+    # Procesar Tapa
+    if config.get("tapa", {}).get("agregar", False):
+        size = new_pages[0].size if new_pages else (595, 842)
+        cover = None
+        if config["tapa"].get("archivo"):
+            cover = open_cover_image(config["tapa"]["archivo"], use_last=False)
+        if cover is None:
+            cover = Image.new("RGB", size, "white")
+        new_pages.insert(0, cover)
+        if config["tapa"].get("pagina_blanco_despues", False):
+            cantidad = config["tapa"].get("cantidad_blancos_despues", 1)
+            for i in range(cantidad):
+                new_pages.insert(1 + i, Image.new("RGB", size, "white"))
+    
+    # Procesar Contratapa
+    if config.get("contratapa", {}).get("agregar", False):
+        size = new_pages[0].size if new_pages else (595, 842)
+        back = None
+        if config["contratapa"].get("archivo"):
+            back = open_cover_image(
+                config["contratapa"]["archivo"],
+                use_last=config["contratapa"].get("use_last", False)
+            )
+        if back is None:
+            back = Image.new("RGB", size, "white")
+        
+        # Primero insertar páginas en blanco
+        if config["contratapa"].get("pagina_blanco_antes", False):
+            cantidad = config["contratapa"].get("cantidad_blancos_antes", 1)
+            for _ in range(cantidad):
+                new_pages.append(Image.new("RGB", size, "white"))
+        
+        # Luego agregar la contratapa al final (siempre debe ser la última)
+        new_pages.append(back)
+    
+    return new_pages
+    
+
+def apply_pages_exclusion(pages, exclusion_config):
+    """
+    Excluye páginas del PDF original según la configuración
+    
+    Args:
+        pages: Lista de páginas (imágenes PIL)
+        exclusion_config: Objeto PagesExclusionConfig
+        
+    Returns:
+        Lista de páginas sin las páginas excluidas
+    """
+    if not exclusion_config.enabled:
+        return pages
+    
+    excluded_pages = exclusion_config.excluded_pages
+    
+    if not excluded_pages:
+        return pages
+    
+    # Crear nueva lista sin las páginas excluidas
+    # Las páginas están en base 1, pero el array es base 0
+    result = []
+    for i, page in enumerate(pages):
+        page_number = i + 1  # Convertir índice a número de página
+        if page_number not in excluded_pages:
+            result.append(page)
+    
+    import logging
+    logging.info(f"Páginas excluidas: {excluded_pages}")
+    logging.info(f"Total páginas después de exclusión: {len(result)} (de {len(pages)} originales)")
+    
+    return result
