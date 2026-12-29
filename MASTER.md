@@ -15,6 +15,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4, 
 | RF-006 | Anverso y reverso por separado | Dos PDF, sin archivo sobrante |
 | RF-007 | Vista previa de libro y de hojas | Coincide con el PDF generado |
 | RF-008 | Guardar y abrir configuración | Recupera las opciones, sin rutas de archivos |
+| RF-009 | Crear tapa y contratapa con plantillas (aprobado 2026-12-29) | Llenan la página en los 4 formatos, la vista previa coincide con el PDF y los datos se conservan |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance

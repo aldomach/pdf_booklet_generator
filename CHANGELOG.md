@@ -10,7 +10,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Generador de tapa y contratapa con tres plantillas, desde "Tapa y Contratapa > Crear con plantilla..."
 - Documentación de trabajo AMDS (perfil básico) y guía técnica `CLAUDE.md`
+- Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
 ### Corregido
 - El PDF original ya no se sobrescribe si su extensión no está en minúsculas (`.PDF`)
@@ -18,6 +20,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - El contador de páginas usa el cálculo propio de cada formato
 - La línea de corte se deshabilita en A5 y recuerda la preferencia para los demás formatos
 - La numeración respeta "Empezar a contar desde"
+- Las páginas, la tapa y la contratapa ya no se estiran en A5 y A6
+- La contratapa en PDF empieza en la última página
+- El diálogo de tapa y contratapa conserva la página, el giro y los espejos al reabrirlo, y elegir un archivo ya no reinicia el otro
+- Textos ilegibles con Windows en tema oscuro
 
 ---
 

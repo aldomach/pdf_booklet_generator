@@ -50,7 +50,7 @@ class ModulesDialog(QDialog):
             "Estas páginas SÍ serán numeradas."
         )
         info_label.setWordWrap(True)
-        info_label.setStyleSheet("background-color: #f0f8ff; padding: 10px; border: 1px solid #4682b4;")
+        info_label.setStyleSheet("background-color: #f0f8ff; color: black; padding: 10px; border: 1px solid #4682b4;")
         main_layout.addWidget(info_label)
         
         # Grupo Módulos

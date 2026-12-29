@@ -225,8 +225,10 @@ class PDFAdjustmentWidget(QWidget):
         self.slider_rotation.blockSignals(False)
         
         # Flip
-        self.check_flip_h.setChecked(self.config['flip_h'])
-        self.check_flip_v.setChecked(self.config['flip_v'])
+        # Leer ambos antes: el primer setChecked emite toggled y pisa la configuración
+        flip_h, flip_v = self.config['flip_h'], self.config['flip_v']
+        self.check_flip_h.setChecked(flip_h)
+        self.check_flip_v.setChecked(flip_v)
         
         # Scale
         self.spin_scale.blockSignals(True)
@@ -398,15 +400,21 @@ class PDFAdjustmentWidget(QWidget):
     def get_config(self):
         return self.config
 
-    def set_pages(self, pages):
-        """Establece las páginas y recarga la vista"""
+    def set_pages(self, pages, page_index=0):
+        """Establece las páginas y muestra la indicada (limitada al rango disponible)"""
         self.pages = pages
-        self.current_page_index = 0
+        self.current_page_index = max(0, min(page_index, len(pages) - 1))
+        
+        if not pages:
+            # Vaciar la vista y olvidar los elementos que la escena acaba de destruir
+            self.scene.clear()
+            for nombre in ("ref_rect_item", "page_container", "curr_transform_item"):
+                if hasattr(self, nombre):
+                    delattr(self, nombre)
+            self.lbl_page.setText("1 / 1")
+            return
+        
         self.load_current_page()
-        # Reset labels
-        self.lbl_page.setText(f"1 / {len(self.pages)}")
-        self.btn_prev.setEnabled(False)
-        self.btn_next.setEnabled(len(self.pages) > 1)
         
         # Ajustar zoom automáticamente después de cargar
         QTimer.singleShot(100, self.fit_view)

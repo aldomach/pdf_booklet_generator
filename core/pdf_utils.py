@@ -126,6 +126,7 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
         Lista de páginas con tapa/contratapa agregadas
     """
     from .image_utils import open_cover_image
+    from .cover_templates import generar_tapa, generar_contratapa
     
     new_pages = pages.copy()
     size = new_pages[0].size if new_pages else (595, 842)
@@ -133,7 +134,9 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
     # Procesar Tapa
     if tapa_config.get("agregar", False):
         cover = None
-        if tapa_config.get("archivo"):
+        if tapa_config.get("plantilla"):
+            cover = generar_tapa(tapa_config["plantilla"])
+        elif tapa_config.get("archivo"):
             page_num = tapa_config.get("page_number", 1)
             cover = open_cover_image(
                 tapa_config["archivo"], 
@@ -160,7 +163,9 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
     # Procesar Contratapa
     if contratapa_config.get("agregar", False):
         back = None
-        if contratapa_config.get("archivo"):
+        if contratapa_config.get("plantilla"):
+            back = generar_contratapa(contratapa_config["plantilla"])
+        elif contratapa_config.get("archivo"):
             page_num = contratapa_config.get("page_number", 1)
             back = open_cover_image(
                 contratapa_config["archivo"],

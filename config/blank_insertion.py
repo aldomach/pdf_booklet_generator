@@ -46,6 +46,10 @@ class BlankInsertionConfig:
                 del tapa_copy["archivo"]
             if "archivo" in contratapa_copy:
                 del contratapa_copy["archivo"]
+            # La plantilla se guarda, pero sin la ruta de su imagen
+            for cara in (tapa_copy, contratapa_copy):
+                if cara.get("plantilla"):
+                    cara["plantilla"]["imagen"] = None
             data["tapa"] = tapa_copy
             data["contratapa"] = contratapa_copy
         
@@ -82,6 +86,13 @@ class BlankInsertionConfig:
                 "cantidad_blancos_antes": 1,
                 "page_number": 1
             }
+    
+    def tiene_contenido_propio(self):
+        """Indica si alguna de las caras activas usa un archivo o una plantilla"""
+        return any(
+            cara.get("agregar", False) and bool(cara.get("archivo") or cara.get("plantilla"))
+            for cara in (self.tapa, self.contratapa)
+        )
     
     def get_config_dict(self):
         """Retorna el diccionario completo de configuración"""

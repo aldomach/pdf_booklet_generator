@@ -134,7 +134,7 @@ class BookletA5:
                 x = col * quad_width
                 y = page_height - (row + 1) * quad_height
                 img = pages[num - 1]
-                draw_image(c, img, x, y, quad_width, quad_height)
+                draw_image(c, img, x, y, quad_width, quad_height, maintain_aspect_ratio=True)
                 if dibujar_bordes:
                     c.rect(x, y, quad_width, quad_height, stroke=1, fill=0)
                 # Solo numerar si está dentro del rango (excluyendo páginas de ajuste)
@@ -161,7 +161,7 @@ class BookletA5:
                 x = col * quad_width
                 y = page_height - (row + 1) * quad_height
                 img = pages[num - 1]
-                draw_image(c, img, x, y, quad_width, quad_height)
+                draw_image(c, img, x, y, quad_width, quad_height, maintain_aspect_ratio=True)
                 if dibujar_bordes:
                     c.rect(x, y, quad_width, quad_height, stroke=1, fill=0)
                 if num > numbering_config.omit_first and num <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):

@@ -137,6 +137,10 @@ class BookletSection(QGroupBox):
         """Retorna el tipo seleccionado"""
         return self.type_combo.currentText()
     
+    def get_formato(self):
+        """Retorna el formato corto seleccionado: A5, A6, A7 o A8"""
+        return self.type_combo.currentText().split('(')[1].split(')')[0]
+    
     def get_pattern_text(self):
         """Retorna el texto del patrón seleccionado"""
         return self.pattern_combo.currentText()

@@ -24,7 +24,7 @@ class PageNumberingDialog(QDialog):
         info_box = QTextEdit()
         info_box.setReadOnly(True)
         info_box.setMaximumHeight(80)
-        info_box.setStyleSheet("background-color: #f0f8ff; border: 1px solid #4682b4;")
+        info_box.setStyleSheet("background-color: #f0f8ff; color: black; border: 1px solid #4682b4;")
         info_text = (
             "<b>ℹ️ Nota:</b> Las páginas agregadas de tapa y contratapa se omiten automáticamente. "
             "Use 'Omitir Primeras/Últimas' solo para omitir páginas del arcivo original"

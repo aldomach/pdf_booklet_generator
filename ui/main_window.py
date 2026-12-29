@@ -8,10 +8,10 @@ import tempfile
 import uuid
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QGridLayout, 
-    QFileDialog, QMessageBox
+    QFileDialog, QMessageBox, QApplication
 )
-from PySide6.QtGui import QDesktopServices, QAction
-from PySide6.QtCore import QUrl, Qt
+from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplication
+from PySide6.QtCore import QUrl, Qt, QSettings, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
 from core import pdf_to_images, BookletA5, BookletA4, BookletA7, BookletA8
@@ -148,6 +148,62 @@ class MainWindow(QMainWindow):
         self.accion_actualizar.setShortcut("F5")
         self.accion_actualizar.triggered.connect(self.update_preview)
         menu_ver.addAction(self.accion_actualizar)
+        
+        menu_ver.addSeparator()
+        self.crear_menu_tema(menu_ver)
+    
+    def crear_menu_tema(self, menu_ver):
+        """Agrega las opciones de tema y aplica el elegido en la sesión anterior"""
+        self.acciones_tema = {}
+        grupo = QActionGroup(self)
+        menu_tema = menu_ver.addMenu("Tema")
+        for clave, texto in (
+            ("sistema", "Igual que Windows"), ("claro", "Claro"), ("oscuro", "Oscuro")
+        ):
+            accion = QAction(texto, self, checkable=True)
+            accion.triggered.connect(lambda _, c=clave: self.aplicar_tema(c))
+            grupo.addAction(accion)
+            menu_tema.addAction(accion)
+            self.acciones_tema[clave] = accion
+        
+        accion_alternar = QAction("Cambiar entre claro y oscuro", self)
+        accion_alternar.setShortcut("Ctrl+T")
+        accion_alternar.triggered.connect(self.alternar_tema)
+        menu_ver.addAction(accion_alternar)
+        
+        # Diferido: la paleta nueva recién está disponible después de la señal
+        QGuiApplication.styleHints().colorSchemeChanged.connect(
+            lambda _: QTimer.singleShot(0, self.refrescar_estilos)
+        )
+        self.aplicar_tema(QSettings("aldo.net.ar", "PDF Booklet").value("tema", "sistema"))
+    
+    def aplicar_tema(self, tema):
+        """Aplica y recuerda el tema: 'sistema', 'claro' u 'oscuro'"""
+        esquemas = {
+            "sistema": Qt.ColorScheme.Unknown,
+            "claro": Qt.ColorScheme.Light,
+            "oscuro": Qt.ColorScheme.Dark
+        }
+        if tema not in esquemas:
+            tema = "sistema"
+        QGuiApplication.styleHints().setColorScheme(esquemas[tema])
+        self.acciones_tema[tema].setChecked(True)
+        QSettings("aldo.net.ar", "PDF Booklet").setValue("tema", tema)
+    
+    def refrescar_estilos(self):
+        """Reaplica los estilos propios: Qt no recalcula sus colores al cambiar el tema"""
+        # Recargar el estilo: al volver a oscuro, Qt deja el color de resalte igual al fondo
+        QApplication.setStyle(QApplication.style().objectName())
+        for widget in self.findChildren(QWidget):
+            estilo = widget.styleSheet()
+            if estilo:
+                widget.setStyleSheet("")
+                widget.setStyleSheet(estilo)
+    
+    def alternar_tema(self):
+        """Cambia al tema opuesto del que se está viendo"""
+        es_oscuro = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        self.aplicar_tema("claro" if es_oscuro else "oscuro")
     
     # Manejadores de señales
     def on_file_selected(self, file_path, total_pages):
@@ -279,13 +335,7 @@ class MainWindow(QMainWindow):
         if not self.current_pages_images:
             # Verificar si hay tapas o contratapas con archivos
             if self.pages_section.is_covers_enabled():
-                config_dict = self.blank_insertion_config.get_config_dict()
-                has_cover_files = (
-                    (config_dict.get("tapa", {}).get("agregar", False) and 
-                     config_dict.get("tapa", {}).get("archivo")) or
-                    (config_dict.get("contratapa", {}).get("agregar", False) and 
-                     config_dict.get("contratapa", {}).get("archivo"))
-                )
+                has_cover_files = self.blank_insertion_config.tiene_contenido_propio()
                 
                 if has_cover_files:
                     # Preparar páginas solo con tapas/contratapas
@@ -385,7 +435,8 @@ class MainWindow(QMainWindow):
         """Abre el diálogo de configuración de tapas"""
         dlg = BlankInsertionDialog(
             self.blank_insertion_config.get_config_dict(), 
-            self
+            self,
+            formato=self.booklet_section.get_formato()
         )
         if dlg.exec():
             self.blank_insertion_config.from_dict(dlg.result)
@@ -750,13 +801,7 @@ class MainWindow(QMainWindow):
             # Si hay tapas/contratapas con archivos, no generar páginas ficticias
             # Solo mostrar las tapas y sus páginas en blanco
             if self.pages_section.is_covers_enabled():
-                config_dict = self.blank_insertion_config.get_config_dict()
-                has_cover_files = (
-                    (config_dict.get("tapa", {}).get("agregar", False) and 
-                     config_dict.get("tapa", {}).get("archivo")) or
-                    (config_dict.get("contratapa", {}).get("agregar", False) and 
-                     config_dict.get("contratapa", {}).get("archivo"))
-                )
+                has_cover_files = self.blank_insertion_config.tiene_contenido_propio()
                 
                 if has_cover_files:
                     # Empezar con lista vacía, las tapas se agregarán en PASO 3

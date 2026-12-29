@@ -162,7 +162,7 @@ class AdvancedViewer(QWidget):
         # ============================================================
         toolbar_frame = QFrame()
         toolbar_frame.setFixedHeight(85)  # Altura fija para evitar reorganización
-        toolbar_frame.setStyleSheet("background-color: #f5f5f5; border: 1px solid #ccc;")
+        toolbar_frame.setStyleSheet("background-color: palette(window); border: 1px solid palette(mid);")
         
         toolbar_layout = QHBoxLayout(toolbar_frame)
         toolbar_layout.setSpacing(8)
@@ -173,7 +173,7 @@ class AdvancedViewer(QWidget):
         # ============================================================
         zoom_frame = QFrame()
         zoom_frame.setFixedSize(160, 30)  # ✅ CAMBIO: Invertir dimensiones (ancho x alto)
-        zoom_frame.setStyleSheet("background-color: white; border: 1px solid #aaa; border-radius: 3px;")
+        zoom_frame.setStyleSheet("background-color: palette(base); border: 1px solid palette(mid); border-radius: 3px;")
 
         zoom_container = QHBoxLayout(zoom_frame)  # ✅ CAMBIO: QVBoxLayout → QHBoxLayout
         zoom_container.setSpacing(5)  # ✅ CAMBIO: Más espacio horizontal

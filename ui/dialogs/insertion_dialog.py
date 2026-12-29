@@ -12,7 +12,9 @@ from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QColor # Not needed actually, widget handles it
 from PIL import Image
 from pdf2image import convert_from_path
+from core.cover_templates import PLANTILLAS, completar_datos, generar_tapa, generar_contratapa
 from ui.widgets.pdf_adjustment_widget import PDFAdjustmentWidget
+from ui.dialogs.cover_generator_dialog import CoverGeneratorDialog
 
 
 
@@ -21,8 +23,9 @@ from ui.widgets.pdf_adjustment_widget import PDFAdjustmentWidget
 class BlankInsertionDialog(QDialog):
     """Diálogo para configurar la inserción de tapa y contratapa"""
     
-    def __init__(self, current_config=None, parent=None):
+    def __init__(self, current_config=None, parent=None, formato="A5"):
         super().__init__(parent)
+        self.formato = formato
         self.setWindowTitle("Configurar Tapa y Contratapa")
         self.setMinimumSize(1100, 800) # Más grande para acomodar los ajustes
         self.resize(1100, 800)
@@ -83,28 +86,32 @@ class BlankInsertionDialog(QDialog):
         """Inicializa la interfaz del diálogo"""
         main_layout = QVBoxLayout(self)
         
+        self.btn_plantilla = QPushButton("Crear con plantilla...")
+        self.btn_plantilla.clicked.connect(self.crear_con_plantilla)
+        main_layout.addWidget(self.btn_plantilla, alignment=Qt.AlignmentFlag.AlignLeft)
+        
         # Tabs para Tapa y Contratapa
         self.tabs = QTabWidget()
         self.tabs.setStyleSheet("""
             QTabWidget::pane {
-                border: 1px solid #ccc;
-                background-color: #f9f9f9;
+                border: 1px solid palette(mid);
+                background-color: palette(base);
                 border-radius: 4px;
             }
             QTabBar::tab {
                 padding: 10px 30px;
                 font-size: 13px;
                 font-weight: bold;
-                background-color: #e1e1e1;
+                background-color: palette(window);
+                color: palette(window-text);
                 border-top-left-radius: 4px;
                 border-top-right-radius: 4px;
                 margin-right: 2px;
             }
             QTabBar::tab:selected {
-                background-color: #f9f9f9;
-                border: 1px solid #ccc;
-                border-bottom-color: #f9f9f9;
-                color: #0066cc;
+                background-color: palette(base);
+                border: 1px solid palette(mid);
+                border-bottom: 2px solid palette(highlight);
             }
         """)
         
@@ -228,8 +235,9 @@ class BlankInsertionDialog(QDialog):
         )
         if archivo:
             self.tapa_config["archivo"] = archivo
+            self.tapa_config.pop("plantilla", None)
             self.btn_select_tapa.setText(os.path.basename(archivo))
-            self.actualizar_widgets()
+            self.tapa_widget.set_pages(self.load_images(archivo))
     
     def seleccionar_contratapa(self):
         """Selecciona el archivo de contratapa"""
@@ -239,26 +247,68 @@ class BlankInsertionDialog(QDialog):
         )
         if archivo:
             self.contratapa_config["archivo"] = archivo
+            self.contratapa_config.pop("plantilla", None)
             self.btn_select_contratapa.setText(os.path.basename(archivo))
-            self.actualizar_widgets()
+            # Por defecto, la última página del PDF
+            pages = self.load_images(archivo)
+            self.contratapa_widget.set_pages(pages, len(pages) - 1)
+    
+    def crear_con_plantilla(self):
+        """Abre el generador y usa el resultado como tapa y/o contratapa"""
+        en_tapa = self.tapa_config.get("plantilla")
+        en_contratapa = self.contratapa_config.get("plantilla")
+        datos = en_tapa or en_contratapa
+        dlg = CoverGeneratorDialog(
+            copy.deepcopy(datos), self.formato,
+            usar_tapa=bool(en_tapa) or not datos,
+            usar_contratapa=bool(en_contratapa) or not datos,
+            parent=self
+        )
+        if not dlg.exec():
+            return
+        
+        for usar, cara, config, widget, check in (
+            (dlg.result["tapa"], "tapa", self.tapa_config, self.tapa_widget, self.check_tapa),
+            (dlg.result["contratapa"], "contratapa", self.contratapa_config,
+             self.contratapa_widget, self.check_contratapa)
+        ):
+            if usar:
+                config["plantilla"] = copy.deepcopy(dlg.result["datos"])
+                config["archivo"] = None
+                config["adjustment"] = {}
+                widget.set_config(None)
+                check.setChecked(True)
+                self.actualizar_cara(cara)
+            elif config.pop("plantilla", None):
+                self.actualizar_cara(cara)
     
     def actualizar_widgets(self):
-        """Carga las imágenes y las asigna a los widgets"""
-        # Tapa
-        file_tapa = self.tapa_config.get("archivo")
-        if file_tapa and os.path.exists(file_tapa):
-            pages = self.load_images(file_tapa)
-            self.tapa_widget.set_pages(pages)
-            if self.tapa_config.get("adjustment"):
-                self.tapa_widget.set_config(self.tapa_config.get("adjustment"))
+        """Restaura en los widgets el contenido, la página y los ajustes guardados"""
+        self.actualizar_cara("tapa")
+        self.actualizar_cara("contratapa")
+    
+    def actualizar_cara(self, cara):
+        """Restaura una cara ("tapa" o "contratapa") desde su configuración"""
+        if cara == "tapa":
+            config, widget, boton = self.tapa_config, self.tapa_widget, self.btn_select_tapa
+            generar = generar_tapa
+        else:
+            config, widget, boton = self.contratapa_config, self.contratapa_widget, self.btn_select_contratapa
+            generar = generar_contratapa
         
-        # Contratapa
-        file_contra = self.contratapa_config.get("archivo")
-        if file_contra and os.path.exists(file_contra):
-            pages = self.load_images(file_contra)
-            self.contratapa_widget.set_pages(pages)
-            if self.contratapa_config.get("adjustment"):
-                self.contratapa_widget.set_config(self.contratapa_config.get("adjustment"))
+        archivo = config.get("archivo")
+        if config.get("plantilla"):
+            nombre = PLANTILLAS[completar_datos(config["plantilla"])["plantilla"]]["nombre"]
+            boton.setText(f"Plantilla: {nombre}")
+            widget.set_pages([generar(config["plantilla"])])
+        elif not archivo:
+            boton.setText("Seleccionar PDF/Imagen")
+            widget.set_pages([])
+        elif os.path.exists(archivo):
+            widget.set_pages(self.load_images(archivo), config.get("page_number", 1) - 1)
+        
+        if config.get("adjustment"):
+            widget.set_config(config["adjustment"])
 
     def load_images(self, archivo):
         """Carga imágenes desde archivo"""

@@ -61,7 +61,7 @@ class PagesExclusionDialog(QDialog):
         info_text.setHtml("""
         <style>
             body { font-family: Arial; font-size: 10pt; }
-            code { background-color: #f0f0f0; padding: 2px 4px; border-radius: 2px; }
+            code { background-color: #f0f0f0; color: black; padding: 2px 4px; border-radius: 2px; }
             ul { margin-top: 5px; margin-bottom: 5px; }
             li { margin-bottom: 3px; }
         </style>
@@ -119,7 +119,7 @@ class PagesExclusionDialog(QDialog):
         visual_layout = QVBoxLayout()
         
         info_visual = QLabel("Haga clic en las páginas para excluirlas/incluirlas")
-        info_visual.setStyleSheet("background-color: #e7f3ff; padding: 8px; border: 1px solid #0066cc;")
+        info_visual.setStyleSheet("background-color: #e7f3ff; color: black; padding: 8px; border: 1px solid #0066cc;")
         visual_layout.addWidget(info_visual)
         
         # Visor básico
@@ -260,13 +260,13 @@ class PagesExclusionDialog(QDialog):
         if excluded_pages:
             pages_str = ", ".join(str(p) for p in excluded_pages)
             html += f"<b>✓ Páginas a excluir ({len(excluded_pages)}):</b><br>"
-            html += f"<span style='color: #0066cc;'>{pages_str}</span>"
+            html += f"<span style='color: #2b88d8;'>{pages_str}</span>"
         else:
             html += "<i>No se encontraron páginas válidas</i>"
         
         if errors:
-            html += "<br><br><b style='color: #cc0000;'>⚠ Errores:</b><br>"
-            html += "<br>".join(f"<span style='color: #cc0000;'>• {err}</span>" for err in errors)
+            html += "<br><br><b style='color: #e04040;'>⚠ Errores:</b><br>"
+            html += "<br>".join(f"<span style='color: #e04040;'>• {err}</span>" for err in errors)
         
         if self.total_pages > 0:
             html += f"<br><br><small><i>Total de páginas del documento: {self.total_pages}</i></small>"

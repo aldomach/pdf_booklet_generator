@@ -73,7 +73,7 @@ class PagesSection(QGroupBox):
         # Fila 5: Contadores
         row5 = QHBoxLayout()
         self.label_counters = QLabel("Agregadas Auto Ajuste:0 Usuario:0 Total:0")
-        self.label_counters.setStyleSheet("color: #666; font-size: 9px;")
+        self.label_counters.setStyleSheet("font-size: 9px;")
         row5.addWidget(self.label_counters)
         layout.addLayout(row5)
         

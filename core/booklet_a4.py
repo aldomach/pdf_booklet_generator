@@ -124,7 +124,7 @@ class BookletA4:
                 # Lado frontal
                 if sheet[0]:
                     img_left = pages[sheet[0] - 1]
-                    draw_image(c, img_left, 0, 0, half_width, page_height)
+                    draw_image(c, img_left, 0, 0, half_width, page_height, maintain_aspect_ratio=True)
                     if dibujar_bordes:
                         c.rect(0, 0, half_width, page_height, stroke=1, fill=0)
                     # Solo numerar si está dentro del rango (excluyendo páginas de ajuste)
@@ -135,7 +135,7 @@ class BookletA4:
                 
                 if len(sheet) > 1 and sheet[1]:
                     img_right = pages[sheet[1] - 1]
-                    draw_image(c, img_right, half_width, 0, half_width, page_height)
+                    draw_image(c, img_right, half_width, 0, half_width, page_height, maintain_aspect_ratio=True)
                     if dibujar_bordes:
                         c.rect(half_width, 0, half_width, page_height, stroke=1, fill=0)
                     if sheet[1] > numbering_config.omit_first and sheet[1] <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
@@ -159,7 +159,7 @@ class BookletA4:
             if len(sheet) > 2:
                 if sheet[2]:
                     img_left_back = pages[sheet[2] - 1]
-                    draw_image(c, img_left_back, 0, 0, half_width, page_height)
+                    draw_image(c, img_left_back, 0, 0, half_width, page_height, maintain_aspect_ratio=True)
                     if dibujar_bordes:
                         c.rect(0, 0, half_width, page_height, stroke=1, fill=0)
                     if sheet[2] > numbering_config.omit_first and sheet[2] <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
@@ -169,7 +169,7 @@ class BookletA4:
                 
                 if len(sheet) > 3 and sheet[3]:
                     img_right_back = pages[sheet[3] - 1]
-                    draw_image(c, img_right_back, half_width, 0, half_width, page_height)
+                    draw_image(c, img_right_back, half_width, 0, half_width, page_height, maintain_aspect_ratio=True)
                     if dibujar_bordes:
                         c.rect(half_width, 0, half_width, page_height, stroke=1, fill=0)
                     if sheet[3] > numbering_config.omit_first and sheet[3] <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
