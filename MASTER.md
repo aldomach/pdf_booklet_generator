@@ -1,0 +1,28 @@
+# Documento maestro
+Estado: borrador evolutivo, armado desde el código y `notas/`; pendiente de revisión del usuario.
+
+## Objetivo
+App de escritorio que convierte un PDF en un booklet listo para imprimir en A4, cortar y doblar.
+
+## Alcance actual (ya existe en la app)
+| ID | Requisito | Aceptación |
+|---|---|---|
+| RF-001 | Formatos A5, A6, A7 y A8 | Las hojas dobladas quedan en orden de lectura |
+| RF-002 | Mínimo de blancas de relleno | Múltiplo de 4 (A5), 8 (A6), 16 (A7), 32 (A8); contratapa siempre última |
+| RF-003 | Excluir páginas | Se quitan antes de cualquier otro paso |
+| RF-004 | Insertar blancas, tapa y contratapa | Aparecen en la posición pedida |
+| RF-005 | Numeración configurable | Tapas, sus blancas y el relleno no se numeran ni cuentan; `{COUNT}` es el último número impreso |
+| RF-006 | Anverso y reverso por separado | Dos PDF, sin archivo sobrante |
+| RF-007 | Vista previa de libro y de hojas | Coincide con el PDF generado |
+| RF-008 | Guardar y abrir configuración | Recupera las opciones, sin rutas de archivos |
+| SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
+
+## Fuera de alcance
+Lo que figure en INBOX sin aprobar.
+
+## Decisiones
+- Interfaz PySide6. La nota que pide un editor en Tkinter vale por sus funciones, no por la herramienta.
+- 2026-12-29: `{COUNT}` muestra el último número impreso (elegido por el usuario).
+
+## Preguntas pendientes
+- ¿Formato inicial A6 con 4 hojas, como piden las notas, o A5 como hoy?

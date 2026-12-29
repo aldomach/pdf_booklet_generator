@@ -1,0 +1,7 @@
+{
+  "standard": "AMDS",
+  "version": "1.0.0-rc.1",
+  "profile": "basic",
+  "task_source": "HANDOFF.md",
+  "focus_source": "HANDOFF.md"
+}

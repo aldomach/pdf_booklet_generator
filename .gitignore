@@ -90,6 +90,7 @@ $RECYCLE.BIN/
 # La única excepción es requirements.txt (que no es json).
 *.json
 !package.json
+!.amds.json
 
 # Archivos de configuración local específicos del usuario
 config_local.*
