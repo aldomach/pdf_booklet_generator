@@ -7,6 +7,20 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ---
 
+## [Sin publicar]
+
+### Agregado
+- Documentación de trabajo AMDS (perfil básico) y guía técnica `CLAUDE.md`
+
+### Corregido
+- El PDF original ya no se sobrescribe si su extensión no está en minúsculas (`.PDF`)
+- Separar anverso y reverso ya no muestra un error falso en Windows ni deja un archivo sobrante
+- El contador de páginas usa el cálculo propio de cada formato
+- La línea de corte se deshabilita en A5 y recuerda la preferencia para los demás formatos
+- La numeración respeta "Empezar a contar desde"
+
+---
+
 ## [1.4.0] - 2026-04-25
 
 ### Cambiado

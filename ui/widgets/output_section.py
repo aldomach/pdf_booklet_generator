@@ -25,17 +25,18 @@ class OutputSection(QGroupBox):
         row_lines.addWidget(QLabel("Líneas:"))
         self.fold_checkbox = QCheckBox("Doblado")
         self.fold_checkbox.setChecked(True)
-        self.fold_checkbox.toggled.connect(self.lines_changed.emit)
+        self.fold_checkbox.toggled.connect(lambda _: self.lines_changed.emit())
         row_lines.addWidget(self.fold_checkbox)
         
         self.cut_checkbox = QCheckBox("Corte")
         self.cut_checkbox.setChecked(True)
-        self.cut_checkbox.toggled.connect(self.lines_changed.emit)
+        self._corte_preferido = True  # Se restaura al salir de A5, que no usa corte
+        self.cut_checkbox.toggled.connect(lambda _: self.lines_changed.emit())
         row_lines.addWidget(self.cut_checkbox)
         
         self.border_checkbox = QCheckBox("Bordes pág.")
         self.border_checkbox.setChecked(False)
-        self.border_checkbox.toggled.connect(self.lines_changed.emit)
+        self.border_checkbox.toggled.connect(lambda _: self.lines_changed.emit())
         row_lines.addWidget(self.border_checkbox)
 
         row_lines.addStretch()
@@ -95,17 +96,26 @@ class OutputSection(QGroupBox):
     # Métodos de líneas
     def update_for_booklet_type(self, booklet_type):
         """Actualiza la visibilidad de las líneas según el tipo de booklet"""
-        if booklet_type == "Libro A5":
+        if "Libro (A5)" in booklet_type:
             # Para Doblar A4: solo línea de doblado, sin corte
+            if self.cut_checkbox.isEnabled():
+                self._corte_preferido = self.cut_checkbox.isChecked()
             self.cut_checkbox.setEnabled(False)
             self.cut_checkbox.setChecked(False)
-        else:
+        elif not self.cut_checkbox.isEnabled():
             # Para otros tipos: ambas líneas disponibles
             self.cut_checkbox.setEnabled(True)
+            self.cut_checkbox.setChecked(self._corte_preferido)
     
     def is_cut_enabled(self):
         """Retorna si la línea de corte está habilitada"""
         return self.cut_checkbox.isChecked()
+    
+    def get_cut_preference(self):
+        """Retorna la preferencia de corte del usuario, aunque A5 la tenga deshabilitada"""
+        if self.cut_checkbox.isEnabled():
+            return self.cut_checkbox.isChecked()
+        return self._corte_preferido
     
     def is_fold_enabled(self):
         """Retorna si la línea de doblado está habilitada"""
@@ -113,7 +123,9 @@ class OutputSection(QGroupBox):
     
     def set_cut_enabled(self, enabled):
         """Establece el estado de línea de corte"""
-        self.cut_checkbox.setChecked(enabled)
+        self._corte_preferido = enabled
+        if self.cut_checkbox.isEnabled():
+            self.cut_checkbox.setChecked(enabled)
     
     def set_fold_enabled(self, enabled):
         """Establece el estado de línea de doblado"""

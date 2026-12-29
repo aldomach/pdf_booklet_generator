@@ -427,40 +427,14 @@ class MainWindow(QMainWindow):
         total_con_usuario = total_despues_exclusion + paginas_usuario
         
         modo = self.booklet_section.get_type()
-        if modo == "Libro A6":
-            base = self.booklet_section.get_firma_size()
-            if total_con_usuario < base:
-                if total_con_usuario % 8 != 0:
-                    total_final = total_con_usuario + (8 - (total_con_usuario % 8))
-                else:
-                    total_final = total_con_usuario
-            else:
-                complete = (total_con_usuario // base) * base
-                remainder = total_con_usuario - complete
-                if remainder == 0:
-                    total_final = total_con_usuario
-                else:
-                    if remainder % 8 != 0:
-                        remainder += (8 - (remainder % 8))
-                    total_final = complete + remainder
+        if "Libro (A6)" in modo:
+            total_final = BookletA5.calcular_paginacion(total_con_usuario, self.booklet_section.get_firma_size())
+        elif "Pocket (A7)" in modo:
+            total_final = BookletA7.calcular_paginacion(total_con_usuario, self.booklet_section.get_firma_size())
+        elif "Mini (A8)" in modo:
+            total_final = BookletA8.calcular_paginacion(total_con_usuario, self.booklet_section.get_firma_size())
         else:
-            candidato = self.booklet_section.get_candidato()
-            if total_con_usuario % 4 != 0:
-                total_con_usuario_ajustado = total_con_usuario + (4 - (total_con_usuario % 4))
-            else:
-                total_con_usuario_ajustado = total_con_usuario
-            
-            if total_con_usuario_ajustado < candidato:
-                total_final = total_con_usuario_ajustado
-            else:
-                complete = (total_con_usuario_ajustado // candidato) * candidato
-                remainder = total_con_usuario_ajustado - complete
-                if remainder == 0:
-                    total_final = total_con_usuario_ajustado
-                else:
-                    if remainder % 4 != 0:
-                        remainder += (4 - (remainder % 4))
-                    total_final = complete + remainder
+            total_final = BookletA4.calcular_paginacion(total_con_usuario, self.booklet_section.get_candidato())
         
         paginas_automaticas = total_final - total_con_usuario
         
@@ -473,7 +447,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Información", "Primero selecciona un archivo PDF.")
             return
         
-        output_pdf = self.file_path.replace(".pdf", "_booklet.pdf")
+        output_pdf = os.path.splitext(self.file_path)[0] + "_booklet.pdf"
         dibujar_linea_corte = self.output_section.is_cut_enabled()
         dibujar_linea_doblar = self.output_section.is_fold_enabled()
         modo = self.booklet_section.get_type()
@@ -672,19 +646,21 @@ class MainWindow(QMainWindow):
                 for page in reversed_pages:
                     reverso_writer.add_page(page)
             
-            anverso_pdf = self.file_path.replace(".pdf", "_anverso.pdf")
-            reverso_pdf = self.file_path.replace(".pdf", "_reverso.pdf")
+            anverso_pdf = os.path.splitext(self.file_path)[0] + "_anverso.pdf"
+            reverso_pdf = os.path.splitext(self.file_path)[0] + "_reverso.pdf"
             
             with open(anverso_pdf, "wb") as f_out:
                 anverso_writer.write(f_out)
             with open(reverso_pdf, "wb") as f_out:
                 reverso_writer.write(f_out)
             
-            QMessageBox.information(
-                self, "Completado",
-                f"Booklets creados: {os.path.basename(anverso_pdf)} y {os.path.basename(reverso_pdf)}"
-            )
-            os.remove(full_pdf)
+        # Eliminar solo con el archivo ya cerrado: Windows no permite borrar archivos abiertos
+        os.remove(full_pdf)
+        
+        QMessageBox.information(
+            self, "Completado",
+            f"Booklets creados: {os.path.basename(anverso_pdf)} y {os.path.basename(reverso_pdf)}"
+        )
     
     # Guardar/Cargar configuración
     def guardar_configuracion(self):
@@ -698,7 +674,7 @@ class MainWindow(QMainWindow):
         data = {
             "tipo": self.booklet_section.get_type_index(),
             "patron": self.booklet_section.get_pattern_index(),
-            "cut_line": self.output_section.is_cut_enabled(),
+            "cut_line": self.output_section.get_cut_preference(),
             "fold_line": self.output_section.is_fold_enabled(),
             "modules_enabled": self.pages_section.is_modules_enabled(),
             "covers_enabled": self.pages_section.is_covers_enabled(),

@@ -46,8 +46,10 @@ def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offse
     if not config.enabled:
         return
     
-    text = config.pattern.replace("{NUM}", str(page_number))
-    text = text.replace("{COUNT}", str(total_pages))
+    # Desplazar también el total para que {COUNT} sea el último número impreso (ej: 5/14 ... 14/14)
+    desplazamiento = config.start_number - 1
+    text = config.pattern.replace("{NUM}", str(page_number + desplazamiento))
+    text = text.replace("{COUNT}", str(total_pages + desplazamiento))
     
     canvas.saveState()
     try:
