@@ -13,65 +13,34 @@ class BookletA5:
     @staticmethod
     def calcular_paginacion(total_paginas, base):
         """
-        Calcula el total final de páginas, ajustando:
-         - Si total_paginas < base: se redondea al siguiente múltiplo de 8.
-         - Si total_paginas >= base: se toman bloques completos de 'base' páginas y al resto se le
-           añade la mínima cantidad de páginas en blanco para que sea múltiplo de 8.
+        Calcula el total final de páginas.
+        Cada media hoja cortada lleva 4 páginas, así que alcanza con un múltiplo de 4:
+        si la última hoja queda por la mitad, la parte de abajo se descarta.
         """
-        if total_paginas < base:
-            if total_paginas % 8 != 0:
-                total_final = total_paginas + (8 - (total_paginas % 8))
-            else:
-                total_final = total_paginas
-            return total_final
-        else:
-            complete = (total_paginas // base) * base
-            remainder = total_paginas - complete
-            if remainder == 0:
-                return total_paginas
-            if remainder % 8 != 0:
-                remainder += (8 - (remainder % 8))
-            return complete + remainder
+        return max(4, (total_paginas + 3) // 4 * 4)
 
     @staticmethod
-    def generar_orden_imposicion(total_paginas, base, real_total):
+    def generar_orden_imposicion(total_paginas, firma_size):
         """
-        Genera el orden de imposición para BookletA5.
+        Genera el orden de imposición en firmas de 'firma_size' páginas; el resto forma una
+        sola firma más chica. Cada hoja ocupa 8 posiciones (4 del anverso y 4 del reverso);
+        None indica una posición vacía.
         """
-        patrones = {
-            8:  [8, 1, 6, 3, 2, 7, 4, 5],
-            16: [16, 1, 14, 3, 2, 15, 4, 13, 12, 5, 10, 7, 6, 11, 8, 9],
-            24: [24, 1, 22, 3, 2, 23, 4, 21, 20, 5, 18, 7, 6, 19, 8, 17, 16, 9, 14, 11, 10, 15, 12, 13],
-            32: [32, 1, 30, 3, 2, 31, 4, 29, 28, 5, 26, 7, 6, 27, 8, 25, 
-                 24, 9, 22, 11, 10, 23, 12, 21, 20, 13, 18, 15, 14, 19, 16, 17]
-        }
         orden = []
-        
-        if real_total < base:
-            num_blocks = total_paginas // 8
-            for i in range(num_blocks):
-                offset = i * 8
-                for num in patrones[8]:
-                    orden.append(num + offset)
-            return orden
-        else:
-            bloques_completos = real_total // base
-            complete = bloques_completos * base
-            for i in range(bloques_completos):
-                offset = i * base
-                patron = patrones.get(base, patrones[8])
-                for num in patron:
-                    orden.append(num + offset)
-            
-            remainder = total_paginas - complete
-            if remainder > 0:
-                num_blocks_remainder = remainder // 8
-                offset = complete
-                for j in range(num_blocks_remainder):
-                    off = offset + j * 8
-                    for num in patrones[8]:
-                        orden.append(num + off)
-            return orden
+        for offset in range(0, total_paginas, firma_size):
+            total = min(firma_size, total_paginas - offset)
+            for arriba in range(0, total // 2, 4):
+                anverso, reverso = [], []
+                # Media hoja de arriba y media de abajo, de afuera hacia adentro de la firma
+                for k in (arriba, arriba + 2):
+                    if k < total // 2:
+                        anverso += [offset + total - k, offset + 1 + k]
+                        reverso += [offset + 2 + k, offset + total - 1 - k]
+                    else:
+                        anverso += [None, None]
+                        reverso += [None, None]
+                orden += anverso + reverso
+        return orden
 
     @staticmethod
     def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None):
@@ -109,10 +78,7 @@ class BookletA5:
             numbering_config.omit_last += paginas_ajuste
             logging.info(f"Omisiones finales actualizadas: omit_last = {numbering_config.omit_last} (incluye {paginas_ajuste} de ajuste)")
         
-        patron_para_orden = base if real_total >= base else 8
-        logging.info(f"Usando patrón base: {patron_para_orden}")
-        
-        orden = BookletA5.generar_orden_imposicion(total_final, patron_para_orden, real_total)
+        orden = BookletA5.generar_orden_imposicion(total_final, base)
         logging.info(f"Orden de imposición generado: {len(orden)} páginas")
         
         packet = io.BytesIO()
@@ -129,6 +95,8 @@ class BookletA5:
             grupo = orden[i:i+8]
             # Primer lado
             for idx, num in enumerate(grupo[:4]):
+                if num is None:
+                    continue
                 col = idx % 2
                 row = 0 if idx < 2 else 1
                 x = col * quad_width
@@ -156,6 +124,8 @@ class BookletA5:
             
             # Segundo lado
             for idx, num in enumerate(grupo[4:]):
+                if num is None:
+                    continue
                 col = idx % 2
                 row = 0 if idx < 2 else 1
                 x = col * quad_width

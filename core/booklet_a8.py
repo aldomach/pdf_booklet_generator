@@ -16,12 +16,10 @@ class BookletA8:
     def calcular_paginacion(total_paginas, base):
         """
         Calcula el total final de páginas para Mini (A8).
-        Debe ser múltiplo de 32 (32 páginas por hoja A4, 16 pares).
+        Cada pieza cortada lleva 4 páginas, así que alcanza con un múltiplo de 4:
+        las piezas que sobran en la última hoja quedan vacías y se descartan.
         """
-        target = 32
-        if total_paginas > 32:
-            target = ((total_paginas - 1) // 32 + 1) * 32
-        return target
+        return max(4, (total_paginas + 3) // 4 * 4)
 
     @staticmethod
     def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None):
@@ -79,8 +77,6 @@ class BookletA8:
         # 16 items per sheet (8 Front, 8 Back). Items are VPs.
         # Each VP contains 2 pages (Stacked).
         
-        num_chunks = total_final // 32
-        
         # layout specs: (vp_index, type='R'/'L', x_factor, y_factor)
         # R = -90 deg. L = 90 deg.
         # x_factor * page_width. y_factor * page_height.
@@ -107,13 +103,14 @@ class BookletA8:
             (6, 'R', 0.0, 0.25)
         ]
         
-        for k_chunk in range(num_chunks):
-            offset = k_chunk * 32
+        # Firmas de 32 páginas; la última puede ser más corta
+        for offset in range(0, total_final, 32):
+            tam_firma = min(32, total_final - offset)
             
             # --- Draw FRONT ---
             for spec in front_specs:
                 BookletA8.draw_virtual_page_on_canvas(
-                    c, spec, offset, pages,
+                    c, spec, offset, tam_firma, pages,
                     vp_w, vp_h, page_width, page_height,
                     dibujar_bordes, numbering_config, total_numerables, total_real_pages, paginas_ajuste,
                     is_back=False
@@ -134,7 +131,7 @@ class BookletA8:
             # --- Draw BACK ---
             for spec in back_specs:
                 BookletA8.draw_virtual_page_on_canvas(
-                    c, spec, offset, pages,
+                    c, spec, offset, tam_firma, pages,
                     vp_w, vp_h, page_width, page_height,
                     dibujar_bordes, numbering_config, total_numerables, total_real_pages, paginas_ajuste,
                     is_back=True
@@ -156,7 +153,7 @@ class BookletA8:
             f.write(packet.getvalue())
 
     @staticmethod
-    def draw_virtual_page_on_canvas(c, spec, offset, pages, vp_w, vp_h, page_w, page_h, dibujar_bordes, numbering_config, total_numerables, real_total, paginas_ajuste, is_back=False):
+    def draw_virtual_page_on_canvas(c, spec, offset, tam_firma, pages, vp_w, vp_h, page_w, page_h, dibujar_bordes, numbering_config, total_numerables, real_total, paginas_ajuste, is_back=False):
         """
         Draws a Virtual Page (pair) onto the main canvas with transformation.
         VP is A7 Portrait (vp_w x vp_h).
@@ -165,15 +162,17 @@ class BookletA8:
         vp_idx, orientation, x_fac, y_fac = spec
         
         # Calculate Page Indices for this VP (Pair k)
-        # Even k: Top=32-k, Bot=k+1
-        # Odd k: Top=k+1, Bot=32-k
+        # Even k: Top=n-k, Bot=k+1
+        # Odd k: Top=k+1, Bot=n-k
+        if vp_idx >= tam_firma // 2:
+            return  # Pieza vacía: se descarta al cortar
         
-        p_top_rel = 32 - vp_idx if vp_idx % 2 == 0 else vp_idx + 1
-        p_bot_rel = vp_idx + 1 if vp_idx % 2 == 0 else 32 - vp_idx
+        p_top_rel = tam_firma - vp_idx if vp_idx % 2 == 0 else vp_idx + 1
+        p_bot_rel = vp_idx + 1 if vp_idx % 2 == 0 else tam_firma - vp_idx
         
-        # Correct Back Logic:
-        # Swap Top/Bot assignment to fix Inner/Outer placement mismatch
-        if is_back:
+        # En el anverso se intercambian las mitades para que las páginas impares queden a la
+        # derecha y el libro se abra de izquierda a derecha (el reverso ya sale espejado).
+        if not is_back:
              p_top_rel, p_bot_rel = p_bot_rel, p_top_rel
             
         p_top_idx = offset + p_top_rel - 1

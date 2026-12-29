@@ -15,14 +15,34 @@ class BookletA7:
     def calcular_paginacion(total_paginas, base):
         """
         Calcula el total final de páginas para Pocket (A7).
-        Debe ser múltiplo de 16 (16 páginas por hoja A4) si base >= 16.
+        Cada pieza cortada lleva 4 páginas, así que alcanza con un múltiplo de 4:
+        las piezas que sobran en la última hoja quedan vacías y se descartan.
         """
-        target = 16
-        if total_paginas > 16:
-            target = 32
-        if total_paginas > 32:
-            target = ((total_paginas - 1) // 16 + 1) * 16
-        return target
+        return max(4, (total_paginas + 3) // 4 * 4)
+
+    @staticmethod
+    def pagina_en_posicion(posicion, total):
+        """
+        Traduce una posición de la firma de 16 (base 0) a la página de una firma de 'total'
+        páginas. Retorna None si esa pieza queda vacía. Se llenan primero las piezas de afuera.
+        """
+        desde_afuera = min(posicion, 15 - posicion)
+        if desde_afuera >= total // 2:
+            return None
+        return posicion if posicion < 8 else total - 1 - desde_afuera
+
+    @staticmethod
+    def dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar):
+        """Corte: en 4 piezas A6 por los centros. Doblez: al medio de cada pieza."""
+        page_width, page_height = A4
+        c.setDash(1, 2)
+        if dibujar_linea_corte:
+            c.line(page_width/2, 0, page_width/2, page_height)
+            c.line(0, page_height/2, page_width, page_height/2)
+        if dibujar_linea_doblar:
+            for y in (page_height/4, page_height*3/4):
+                c.line(0, y, page_width, y)
+        c.setDash()
 
     @staticmethod
     def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None):
@@ -77,11 +97,9 @@ class BookletA7:
         
         total_numerables = total_real_pages - numbering_config.omit_first - (numbering_config.omit_last - paginas_ajuste)
         
-        # Process in chunks of 16
-        num_chunks = total_final // 16
-        
-        for k in range(num_chunks):
-            offset = k * 16
+        # Firmas de 16 páginas; la última puede ser más corta
+        for offset in range(0, total_final, 16):
+            tam_firma = min(16, total_final - offset)
             
             # --- FRONT SIDE ---
             # Mapping: (Index 0-15) -> (Row 0-3, Col 0-1, Rot)
@@ -100,8 +118,9 @@ class BookletA7:
             ]
             
             for p_idx, r, col, rot in front_map:
-                abs_idx = offset + p_idx
-                if abs_idx < len(pages):
+                pagina = BookletA7.pagina_en_posicion(p_idx, tam_firma)
+                if pagina is not None:
+                    abs_idx = offset + pagina
                     img = pages[abs_idx]
                     x = col * col_width
                     y = r * row_height
@@ -114,32 +133,7 @@ class BookletA7:
                     if page_num > numbering_config.omit_first and page_num <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
                         draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=x, offset_y=y, w=col_width, h=row_height)
 
-            # Lines Front
-            if dibujar_linea_corte:
-                c.setDash(1, 2)
-                # Vertical center
-                c.line(page_width/2, 0, page_width/2, page_height)
-                # Horizontal cuts at 1/4, 2/4, 3/4? 
-                # User said "Cortar A4 en 4 partes". So we cut Horizontal lines.
-                c.line(0, row_height, page_width, row_height)
-                c.line(0, row_height*2, page_width, row_height*2)
-                c.line(0, row_height*3, page_width, row_height*3)
-                c.setDash()
-            
-            # Fold lines?
-            # Fold is Vertical Center.
-            if dibujar_linea_doblar:
-                c.setDash(1, 2)
-                c.line(page_width/2, 0, page_width/2, page_height) # Same as cut vertical??
-                # No, map says Col 0 fold Col 1? 
-                # Booklet fold is Vertical (105mm).
-                # Vertical line is FOLD. Horizontal lines are CUT.
-                # Re-check output:
-                # Vertical Center is FOLD.
-                # Horizontal Lines are CUT.
-                # My cut logic above draws Horizontal lines.
-                pass
-            
+            BookletA7.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar)
             c.showPage()
             
             # --- BACK SIDE ---
@@ -155,8 +149,9 @@ class BookletA7:
             ]
             
             for p_idx, r, col, rot in back_map:
-                abs_idx = offset + p_idx
-                if abs_idx < len(pages):
+                pagina = BookletA7.pagina_en_posicion(p_idx, tam_firma)
+                if pagina is not None:
+                    abs_idx = offset + pagina
                     img = pages[abs_idx]
                     x = col * col_width
                     y = r * row_height
@@ -169,18 +164,7 @@ class BookletA7:
                     if page_num > numbering_config.omit_first and page_num <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
                         draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=x, offset_y=y, w=col_width, h=row_height)
 
-            # Lines Back
-            if dibujar_linea_corte:
-                c.setDash(1, 2)
-                c.line(0, row_height, page_width, row_height)
-                c.line(0, row_height*2, page_width, row_height*2)
-                c.line(0, row_height*3, page_width, row_height*3)
-                c.setDash()
-            if dibujar_linea_doblar:
-                c.setDash(1, 2)
-                c.line(page_width/2, 0, page_width/2, page_height)
-                c.setDash()
-
+            BookletA7.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar)
             c.showPage()
 
         c.save()

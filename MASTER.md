@@ -8,7 +8,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4, 
 | ID | Requisito | Aceptación |
 |---|---|---|
 | RF-001 | Formatos A5, A6, A7 y A8 | Las hojas dobladas quedan en orden de lectura |
-| RF-002 | Mínimo de blancas de relleno | Múltiplo de 4 (A5), 8 (A6), 16 (A7), 32 (A8); contratapa siempre última |
+| RF-002 | Relleno automático: el mínimo que permite el armado físico | Múltiplo de 4 en todos los formatos; las piezas sobrantes se descartan; contratapa siempre última. Las blancas que agrega el usuario no tienen límite ni cuentan para esta regla |
 | RF-003 | Excluir páginas | Se quitan antes de cualquier otro paso |
 | RF-004 | Insertar blancas, tapa y contratapa | Aparecen en la posición pedida |
 | RF-005 | Numeración configurable | Tapas, sus blancas y el relleno no se numeran ni cuentan; `{COUNT}` es el último número impreso |
@@ -24,6 +24,7 @@ Lo que figure en INBOX sin aprobar.
 ## Decisiones
 - Interfaz PySide6. La nota que pide un editor en Tkinter vale por sus funciones, no por la herramienta.
 - 2026-12-29: `{COUNT}` muestra el último número impreso (elegido por el usuario).
+- 2026-12-29: A6 se rellena a múltiplo de 4, no de 8 como decían las notas (elegido por el usuario).
 
 ## Preguntas pendientes
 - ¿Formato inicial A6 con 4 hojas, como piden las notas, o A5 como hoy?

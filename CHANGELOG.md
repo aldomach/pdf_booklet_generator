@@ -24,6 +24,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - La contratapa en PDF empieza en la última página
 - El diálogo de tapa y contratapa conserva la página, el giro y los espejos al reabrirlo, y elegir un archivo ya no reinicia el otro
 - Textos ilegibles con Windows en tema oscuro
+- A6, A7 y A8 agregan como máximo 3 páginas en blanco (antes hasta 7, 15 y 31); las piezas sobrantes quedan vacías
+- A6: las páginas que sobran forman un solo cuadernillo en vez de varios de 8
+- A7: las líneas de corte ya no pasan por los dobleces
+- A8: el libro se abre de izquierda a derecha
 
 ---
 

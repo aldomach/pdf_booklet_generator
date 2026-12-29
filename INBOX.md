@@ -1,9 +1,9 @@
 # Bandeja de ideas
-Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, ordenadas por prioridad sugerida. IDE-002, IDE-004 e IDE-025 pasaron a HANDOFF.
+Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, ordenadas por prioridad sugerida. IDE-002, IDE-004, IDE-007, IDE-025 e IDE-027 pasaron a HANDOFF.
 
 ## Anotaciones rápidas del usuario
 Escribir acá sin formato, una por línea. El agente las pasa a las tablas con su ID y las quita de esta lista.
-no agregar tantas hojas en blanco, revisar en las notas si hay algo sobre ese tema. si no, preguntame
+
 - 
 
 ## 1. Da un resultado incorrecto
@@ -13,7 +13,8 @@ no agregar tantas hojas en blanco, revisar en las notas si hay algo sobre ese te
 | IDE-001 | «Contar inversa» se guarda pero no se aplica | `core/pdf_utils.py` `apply_module_insertions` |
 | IDE-005 | Se numeran las blancas anteriores a la pág. 1 o posteriores a la última | `calculate_numbering_range` |
 | IDE-006 | Config incompleta: anverso/reverso, orden inverso, bordes, abrir PDF, ajustes, casilla de numeración | `main_window.py` `guardar_configuracion` y `abrir_configuracion` |
-| IDE-007 | En A6 el sobrante usa cuadernillos de 8, no el patrón más grande posible | `booklet_a5.py` `generar_orden_imposicion` |
+| IDE-028 | En A7 y A8 el número de página sale girado 90° respecto de la página | `draw_page_number` no recibe el giro de la celda |
+| IDE-029 | En A8 «Doblado» no dibuja ninguna línea | `booklet_a8.py`; el doblez va en x = 1/4 y 3/4 |
 
 ## 2. Vista de impresión
 | ID | Idea |
