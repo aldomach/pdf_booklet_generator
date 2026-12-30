@@ -181,6 +181,7 @@ class BookletA8:
         # Front uses ROTATE_90 (Head Left).
         # Back uses ROTATE_270 (Head Right) to counteract the inversion caused by L/R Canvas rotation relative to sheet flip.
         rot_mode = Image.ROTATE_270 if is_back else Image.ROTATE_90
+        giro = -90 if is_back else 90
         
         # Setup Transform
         c.saveState()
@@ -214,19 +215,7 @@ class BookletA8:
             # Numbering
             page_num = p_top_idx + 1
             if page_num > numbering_config.omit_first and page_num <= real_total - (numbering_config.omit_last - paginas_ajuste):
-                # If Back, rotate text 180 to match image orientation
-                if is_back:
-                    c.saveState()
-                    # Rotate 180 around center of slot
-                    cx = vp_w / 2
-                    cy = sub_h + sub_h / 2
-                    c.translate(cx, cy)
-                    c.rotate(180)
-                    c.translate(-cx, -cy)
-                    draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=0, offset_y=sub_h, w=vp_w, h=sub_h)
-                    c.restoreState()
-                else:
-                    draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=0, offset_y=sub_h, w=vp_w, h=sub_h)
+                draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=0, offset_y=sub_h, w=vp_w, h=sub_h, giro=giro)
 
         # --- Bottom Slot (Page Bottom) ---
         if p_bot_idx < len(pages):
@@ -239,18 +228,7 @@ class BookletA8:
                 
             page_num = p_bot_idx + 1
             if page_num > numbering_config.omit_first and page_num <= real_total - (numbering_config.omit_last - paginas_ajuste):
-                if is_back:
-                    c.saveState()
-                    # Rotate 180 around center of slot
-                    cx = vp_w / 2
-                    cy = sub_h / 2
-                    c.translate(cx, cy)
-                    c.rotate(180)
-                    c.translate(-cx, -cy)
-                    draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=0, offset_y=0, w=vp_w, h=sub_h)
-                    c.restoreState()
-                else:
-                    draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=0, offset_y=0, w=vp_w, h=sub_h)
+                draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=0, offset_y=0, w=vp_w, h=sub_h, giro=giro)
 
 
         c.restoreState()

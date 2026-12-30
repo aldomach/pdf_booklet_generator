@@ -4,10 +4,10 @@ Muestra el booklet final con tapa y contratapa siempre
 """
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, 
-    QLineEdit, QSlider, QScrollArea
+    QSlider, QScrollArea
 )
 from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve, Property
-from PySide6.QtGui import QPixmap, QIntValidator, QPainter, QColor, QPen, QTransform
+from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QTransform
 from PIL import Image
 from core.pdf_loader import PaginaPdf
 from core.simulation_utils import pagina_cargando
@@ -216,19 +216,6 @@ class AdvancedViewer(QWidget):
         self.btn_prev.setStyleSheet("font-size: 9pt; padding: 2px;")
         nav_container.addWidget(self.btn_prev)
         
-        spread_label = QLabel("Spread:")
-        spread_label.setStyleSheet("font-size: 9pt; font-weight: bold;")
-        spread_label.setFixedHeight(25)
-        nav_container.addWidget(spread_label)
-        
-        self.spread_input = QLineEdit()
-        self.spread_input.setFixedSize(45, 25)
-        self.spread_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.spread_input.setPlaceholderText("1")
-        self.spread_input.setStyleSheet("font-size: 9pt; padding: 2px;")
-        self.spread_input.returnPressed.connect(self.go_to_spread_from_input)
-        nav_container.addWidget(self.spread_input)
-        
         self.btn_next = QPushButton("▶")
         self.btn_next.clicked.connect(self.go_next)
         self.btn_next.setFixedSize(30, 25)
@@ -373,7 +360,6 @@ class AdvancedViewer(QWidget):
         
         left_img = None
         right_img = None
-        info_text = ""
         is_left_blank = False
         is_right_blank = False
         self.current_left_page_num = None
@@ -383,7 +369,6 @@ class AdvancedViewer(QWidget):
         if spread_idx == 0:
             left_img = None  # No mostrar página, dejar fondo visible
             right_img = self.pages[0]
-            info_text = "Tapa"
             is_left_blank = True
             is_right_blank = False
             self.current_right_page_num = 1
@@ -409,23 +394,11 @@ class AdvancedViewer(QWidget):
             else:
                 right_img = self._create_blank_page()
                 is_right_blank = True
-            
-            pages_info = []
-            if not is_left_blank:
-                pages_info.append(str(left_page_idx + 1))
-            if not is_right_blank:
-                pages_info.append(str(right_page_idx + 1))
-            
-            if pages_info:
-                info_text = f"Pág. {'-'.join(pages_info)}"
-            else:
-                info_text = "Páginas vacías"
         
         # SPREAD FINAL: CONTRATAPA
         else:
             left_img = self.pages[-1]
             right_img = None  # No mostrar página, dejar fondo visible
-            info_text = "Contratapa"
             is_left_blank = False
             is_right_blank = True
             self.current_left_page_num = total_pages
@@ -446,8 +419,19 @@ class AdvancedViewer(QWidget):
         QTimer.singleShot(0, self.left_page._update_display)
         QTimer.singleShot(0, self.right_page._update_display)
         
-        self.info_label.setText(f"{info_text} (Spread {spread_idx + 1}/{self.total_spreads})")
+        self.info_label.setText(self._describir_paginas())
         self.update_buttons()
+    
+    def _describir_paginas(self):
+        """Texto con las páginas a la vista, por ejemplo "Pág. 4-5 de 20" o "Tapa" """
+        textos = []
+        for numero in (self.current_left_page_num, self.current_right_page_num):
+            if numero:
+                tipo = self.pages[numero - 1].info.get("tipo_pagina")
+                textos.append({"tapa": "Tapa", "contratapa": "Contratapa"}.get(tipo, str(numero)))
+        if any(t.isdigit() for t in textos):
+            return f"Pág. {'-'.join(textos)} de {len(self.pages)}"
+        return " - ".join(textos)
     
     def _conseguir(self, pagina):
         """Imagen de una página; si es del PDF y no está lista, una provisoria"""
@@ -466,13 +450,6 @@ class AdvancedViewer(QWidget):
         self.btn_prev.setEnabled(self.current_spread > 0)
         self.btn_next.setEnabled(self.current_spread < self.total_spreads - 1)
         self.btn_last.setEnabled(self.current_spread < self.total_spreads - 1)
-        
-        if self.total_spreads > 0:
-            validator = QIntValidator(1, self.total_spreads, self.spread_input)
-            self.spread_input.setValidator(validator)
-            self.spread_input.setEnabled(True)
-        else:
-            self.spread_input.setEnabled(False)
     
     def _create_blank_page(self):
         """Crea una página en blanco"""
@@ -503,21 +480,6 @@ class AdvancedViewer(QWidget):
         if self.current_spread < self.total_spreads - 1:
             self.current_spread = self.total_spreads - 1
             self.update_display()
-    
-    def go_to_spread_from_input(self):
-        """Va al spread especificado en el campo de entrada"""
-        try:
-            spread_num = int(self.spread_input.text())
-            spread_index = spread_num - 1
-            
-            if 0 <= spread_index < self.total_spreads:
-                self.current_spread = spread_index
-                self.update_display()
-                self.spread_input.clear()
-            else:
-                self.spread_input.clear()
-        except ValueError:
-            self.spread_input.clear()
     
     def animate_flip(self, direction):
         """Anima el efecto de voltear página"""

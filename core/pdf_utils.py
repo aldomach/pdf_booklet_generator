@@ -75,9 +75,13 @@ def compute_position(pos_mode, width, height, margin=10):
     return (x, y)
 
 
-def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offset_y=0, w=0, h=0):
+def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offset_y=0, w=0, h=0, giro=0):
     """
     Dibuja el número de página en el canvas con la configuración especificada
+    
+    Args:
+        offset_x, offset_y, w, h: Celda donde está dibujada la página
+        giro: Grados (antihorario) que se giró la página en su celda: 0, 90 o -90
     """
     if not config.enabled:
         return
@@ -98,8 +102,13 @@ def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offse
     b = config.color.blueF()
     canvas.setFillColorRGB(r, g, b)
     
+    # Ubicarse en la página, derecha, aunque en la hoja esté girada
+    canvas.translate(offset_x + w / 2, offset_y + h / 2)
+    canvas.rotate(giro)
+    if giro % 180:
+        w, h = h, w
     (rel_x, rel_y) = compute_position(config.pos_mode, w, h, config.margin)
-    canvas.translate(offset_x + rel_x, offset_y + rel_y)
+    canvas.translate(rel_x - w / 2, rel_y - h / 2)
     
     if config.angle != 0:
         canvas.rotate(config.angle)
@@ -115,37 +124,53 @@ def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offse
     canvas.restoreState()
 
 
+def posicion_de_modulo(modulo, total):
+    """
+    Lugar (desde 0) donde se inserta un módulo de blancas en un PDF de 'total' páginas.
+    
+    El módulo dice "antes" o "después" de una página, contada desde el inicio o desde el final.
+    """
+    pagina = modulo["pagina"]
+    if modulo.get("inversa", False):
+        pagina = total - pagina + 1
+    lugar = pagina - 1 if modulo.get("lado", "despues") == "antes" else pagina
+    return max(0, min(total, lugar))
+
+
+def normalizar_modulo(modulo):
+    """
+    Completa un módulo guardado. Las versiones anteriores usaban "despues_de", y 0 era "antes de
+    la primera" (o después de la última, si era inversa).
+    """
+    completo = {"cantidad": 1, "pagina": 1, "lado": "despues", "inversa": False, **modulo}
+    if "despues_de" in completo:
+        pagina = completo.pop("despues_de")
+        completo["pagina"] = max(1, pagina)
+        if pagina == 0:
+            completo["lado"] = "despues" if completo["inversa"] else "antes"
+    return completo
+
+
 def apply_module_insertions(pages, modules):
     """
-    PASO 2: Aplica solo los módulos de inserción de páginas en blanco
-    (páginas intermedias que SÍ deben numerarse)
+    Inserta las páginas en blanco que pidió el usuario. Cuentan y llevan número como las demás.
     
     Args:
-        pages: Lista de páginas PIL
-        modules: Lista de módulos de inserción
-        
-    Returns:
-        Lista de páginas con inserciones aplicadas
+        pages: Páginas del PDF original, todas: las posiciones se cuentan sobre ellas
+        modules: Módulos de inserción (ver posicion_de_modulo)
     """
-    if not modules:
-        return pages
+    size = pages[0].size if pages else (595, 842)
+    blancas = {}
+    for module in modules:
+        module = normalizar_modulo(module)
+        lugar = posicion_de_modulo(module, len(pages))
+        blancas.setdefault(lugar, []).extend(pagina_blanca(size) for _ in range(module["cantidad"]))
     
-    new_pages = pages.copy()
-    # Ordenar módulos por posición de inserción
-    sorted_modules = sorted(modules, key=lambda m: m["despues_de"])
-    offset = 0
-    
-    for module in sorted_modules:
-        pos = module["despues_de"] + offset
-        cantidad = module["cantidad"]
-        size = new_pages[0].size if new_pages else (595, 842)
-        
-        for _ in range(cantidad):
-            new_pages.insert(pos, pagina_blanca(size))
-            offset += 1
-    
-    logging.info(f"Módulos de inserción aplicados: {offset} páginas agregadas")
-    return new_pages
+    resultado = []
+    for i in range(len(pages) + 1):
+        resultado += blancas.get(i, [])
+        resultado += pages[i:i + 1]
+    return resultado
 
 
 def crear_cara(config, cara, size=(595, 842)):

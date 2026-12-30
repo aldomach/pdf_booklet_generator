@@ -14,12 +14,8 @@ from PySide6.QtCore import QUrl, Qt, QSettings, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
 from core.booklet_builder import (
-    CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, guardar_libro, preparar_paginas
+    CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, contar_paginas, guardar_libro, preparar_paginas
 )
-from core.booklet_a4 import BookletA4
-from core.booklet_a5 import BookletA5
-from core.booklet_a7 import BookletA7
-from core.booklet_a8 import BookletA8
 from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
 from core.pdf_loader import PaginaPdf
 from core.pdf_utils import crear_cara
@@ -419,7 +415,7 @@ class MainWindow(QMainWindow):
         }
         
         from ui.dialogs.modules_dialog import ModulesDialog
-        dlg = ModulesDialog(config_temp, self)
+        dlg = ModulesDialog(config_temp, self, self.total_paginas_original)
         if dlg.exec():
             self.blank_insertion_config.modules = dlg.result.get("modules", [])
             self.actualizar_contador_paginas()
@@ -446,47 +442,9 @@ class MainWindow(QMainWindow):
             self.total_paginas_final = 0
             return
         
-        total_despues_exclusion = self.total_paginas_original
-        if self.pages_section.is_exclusion_enabled():
-            excluded_count = len(self.pages_exclusion_config.excluded_pages)
-            total_despues_exclusion = self.total_paginas_original - excluded_count
-        
-        paginas_usuario = 0
-        
-        if self.pages_section.is_modules_enabled():
-            config_dict = self.blank_insertion_config.get_config_dict()
-            for module in config_dict.get("modules", []):
-                paginas_usuario += module.get("cantidad", 0)
-        
-        if self.tapas_en_libro():
-            config_dict = self.blank_insertion_config.get_config_dict()
-            
-            if config_dict.get("tapa", {}).get("agregar", False):
-                paginas_usuario += 1
-                if config_dict["tapa"].get("pagina_blanco_despues", False):
-                    paginas_usuario += config_dict["tapa"].get("cantidad_blancos_despues", 1)
-            
-            if config_dict.get("contratapa", {}).get("agregar", False):
-                paginas_usuario += 1
-                if config_dict["contratapa"].get("pagina_blanco_antes", False):
-                    paginas_usuario += config_dict["contratapa"].get("cantidad_blancos_antes", 1)
-        
-        total_con_usuario = total_despues_exclusion + paginas_usuario
-        
-        modo = self.booklet_section.get_type()
-        if "Libro (A6)" in modo:
-            total_final = BookletA5.calcular_paginacion(total_con_usuario, self.booklet_section.get_firma_size())
-        elif "Pocket (A7)" in modo:
-            total_final = BookletA7.calcular_paginacion(total_con_usuario, self.booklet_section.get_firma_size())
-        elif "Mini (A8)" in modo:
-            total_final = BookletA8.calcular_paginacion(total_con_usuario, self.booklet_section.get_firma_size())
-        else:
-            total_final = BookletA4.calcular_paginacion(total_con_usuario, self.booklet_section.get_candidato())
-        
-        paginas_automaticas = total_final - total_con_usuario
-        self.total_paginas_final = total_final
-        
-        self.pages_section.update_counters(paginas_automaticas, paginas_usuario, total_final)
+        agregadas, relleno, total = contar_paginas(self.total_paginas_original, self.opciones_libro())
+        self.total_paginas_final = total
+        self.pages_section.update_counters(relleno, agregadas, total)
     
     # Procesamiento de PDF
     def opciones_libro(self):

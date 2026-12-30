@@ -21,7 +21,7 @@ from .image_utils import contar_paginas_pdf
 from .pdf_loader import ConversorPorBloques, PaginaPdf, PaginasBajoDemanda, convertir_paginas
 from .pdf_utils import (
     COLORES_LINEAS, add_cover_pages, apply_module_insertions, calculate_numbering_range,
-    crear_cara, pagina_blanca
+    crear_cara, normalizar_modulo, pagina_blanca
 )
 from .simulation_utils import pagina_simulada
 
@@ -64,7 +64,7 @@ class OpcionesLibro:
 
 def preparar_paginas(paginas, opciones, crear=crear_cara):
     """
-    Aplica exclusiones, blancas, tapas y relleno, en ese orden.
+    Aplica blancas, exclusiones, tapas y relleno.
     
     Args:
         crear: Función que genera la tapa y la contratapa
@@ -72,9 +72,12 @@ def preparar_paginas(paginas, opciones, crear=crear_cara):
     Returns:
         (páginas, cantidad antes del relleno, que no se numera)
     """
-    excluidas = set(opciones.excluidas)
-    paginas = [pagina for i, pagina in enumerate(paginas, 1) if i not in excluidas]
-    paginas = apply_module_insertions(paginas, opciones.modulos)
+    # Las blancas se ubican sobre el PDF original, para que "después de la 10" sea siempre la 10
+    # del PDF aunque se excluyan páginas anteriores
+    excluidas = {id(pagina) for i, pagina in enumerate(paginas, 1) if i in set(opciones.excluidas)}
+    paginas = [
+        pagina for pagina in apply_module_insertions(paginas, opciones.modulos) if id(pagina) not in excluidas
+    ]
     
     tapas = opciones.tapas
     if tapas:
@@ -88,6 +91,22 @@ def preparar_paginas(paginas, opciones, crear=crear_cara):
     posicion = reales - 1 if con_contratapa else reales
     paginas[posicion:posicion] = [pagina_blanca(size, "relleno") for _ in range(relleno)]
     return paginas, reales
+
+
+def contar_paginas(total_pdf, opciones):
+    """
+    Cuenta las páginas del libro sin armarlo.
+    
+    Returns:
+        (agregadas por el usuario, de relleno, total)
+    """
+    originales = total_pdf - sum(1 for n in set(opciones.excluidas) if 1 <= n <= total_pdf)
+    agregadas = sum(normalizar_modulo(modulo)["cantidad"] for modulo in opciones.modulos)
+    if opciones.tapas:
+        agregadas += sum(calculate_numbering_range(opciones.tapas["tapa"], opciones.tapas["contratapa"]))
+    reales = originales + agregadas
+    total = CLASES[opciones.formato].calcular_paginacion(reales, opciones.firma)
+    return agregadas, total - reales, total
 
 
 def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_hoja=None):

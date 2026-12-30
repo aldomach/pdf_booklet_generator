@@ -1,167 +1,157 @@
 """
 Diálogo de configuración de módulos de inserción de páginas blancas
 """
-import copy
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel, QPushButton,
-    QCheckBox, QSpinBox, QDialogButtonBox, QScrollArea, QWidget, QFrame
+    QComboBox, QSpinBox, QDialogButtonBox, QScrollArea, QWidget, QFrame
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
+
+from core.pdf_utils import normalizar_modulo, posicion_de_modulo
+
+
+class ModuloWidget(QFrame):
+    """Un módulo: cuántas páginas agregar y dónde"""
+    
+    eliminar = Signal(object)
+    
+    def __init__(self, modulo, total, parent=None):
+        super().__init__(parent)
+        self.total = total
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        layout = QVBoxLayout(self)
+        fila = QHBoxLayout()
+        
+        self.spin_cantidad = QSpinBox()
+        self.spin_cantidad.setRange(1, 999)
+        self.combo_lado = QComboBox()
+        self.combo_lado.addItem("antes", "antes")
+        self.combo_lado.addItem("después", "despues")
+        self.spin_pagina = QSpinBox()
+        self.spin_pagina.setRange(1, 9999)
+        self.combo_desde = QComboBox()
+        self.combo_desde.addItem("contando desde el inicio", False)
+        self.combo_desde.addItem("contando desde el final", True)
+        btn_eliminar = QPushButton("Eliminar")
+        btn_eliminar.clicked.connect(lambda: self.eliminar.emit(self))
+        
+        for parte in (
+            "Agregar", self.spin_cantidad, "en blanco", self.combo_lado, "de la página",
+            self.spin_pagina, self.combo_desde
+        ):
+            fila.addWidget(QLabel(parte) if isinstance(parte, str) else parte)
+        fila.addStretch()
+        fila.addWidget(btn_eliminar)
+        layout.addLayout(fila)
+        
+        self.label_resultado = QLabel()
+        layout.addWidget(self.label_resultado)
+        
+        self.spin_cantidad.setValue(modulo["cantidad"])
+        self.spin_pagina.setValue(modulo["pagina"])
+        self.combo_lado.setCurrentIndex(self.combo_lado.findData(modulo["lado"]))
+        self.combo_desde.setCurrentIndex(self.combo_desde.findData(modulo["inversa"]))
+        self.spin_cantidad.valueChanged.connect(self.describir)
+        self.spin_pagina.valueChanged.connect(self.describir)
+        self.combo_lado.currentIndexChanged.connect(self.describir)
+        self.combo_desde.currentIndexChanged.connect(self.describir)
+        self.describir()
+    
+    def get_modulo(self):
+        return {
+            "cantidad": self.spin_cantidad.value(),
+            "pagina": self.spin_pagina.value(),
+            "lado": self.combo_lado.currentData(),
+            "inversa": self.combo_desde.currentData()
+        }
+    
+    def describir(self):
+        """Explica dónde van a quedar, según las páginas del PDF abierto"""
+        if not self.total:
+            self.label_resultado.hide()
+            return
+        modulo = self.get_modulo()
+        lugar = posicion_de_modulo(modulo, self.total)
+        if lugar == 0:
+            texto = "Quedan al principio, antes de la página 1."
+        elif lugar == self.total:
+            texto = f"Quedan al final, después de la página {self.total}."
+        else:
+            texto = f"Quedan entre las páginas {lugar} y {lugar + 1}."
+        if modulo["pagina"] > self.total:
+            texto = f"⚠ El PDF tiene {self.total} páginas. {texto}"
+        self.label_resultado.setText(texto)
 
 
 class ModulesDialog(QDialog):
-    """Diálogo simplificado para configurar solo módulos de inserción"""
+    """Diálogo para configurar las páginas en blanco que se insertan en el libro"""
     
-    def __init__(self, current_config=None, parent=None):
+    def __init__(self, current_config=None, parent=None, total_paginas=0):
+        """
+        Args:
+            total_paginas: Páginas del PDF abierto, para explicar dónde queda cada módulo
+        """
         super().__init__(parent)
-        self.setWindowTitle("Configurar Módulos de Inserción")
-        self.setMinimumSize(700, 400)
-        
-        # Guardar configuración
-        if current_config is not None:
-            self.original_config = current_config
-            self.config = copy.deepcopy(current_config)
-        else:
-            self.original_config = {}
-            self.config = {"modules": []}
-        
-        # CRÍTICO: Limpiar referencias de widgets de la configuración
-        # Solo mantener los datos puros (sin referencias a widgets Qt)
-        clean_modules = []
-        for m in self.config.get("modules", []):
-            clean_modules.append({
-                "despues_de": m.get("despues_de", 0),
-                "cantidad": m.get("cantidad", 1),
-                "inversa": m.get("inversa", False)
-            })
-        
-        self.modules = []  # Lista temporal de módulos con widgets
-        self.modules_data = clean_modules  # Datos limpios
-        
+        self.setWindowTitle("Insertar Páginas Blancas")
+        self.setMinimumSize(760, 400)
+        self.original_config = current_config or {}
+        self.total_paginas = total_paginas
+        self.modulos = []
         self.init_ui()
+        
+        # Sin módulos todavía, ofrecer uno para completar
+        for modulo in self.original_config.get("modules", []) or [{}]:
+            self.agregar_modulo(modulo)
     
     def init_ui(self):
         """Inicializa la interfaz del diálogo"""
         main_layout = QVBoxLayout(self)
         
-        # Información
         info_label = QLabel(
-            "Los módulos permiten insertar páginas en blanco en posiciones específicas del documento.\n"
-            "Estas páginas SÍ serán numeradas."
+            "Las páginas se cuentan sobre el PDF original, y se insertan antes de numerar: "
+            "las blancas también cuentan y llevan número."
         )
         info_label.setWordWrap(True)
         info_label.setStyleSheet("background-color: #f0f8ff; color: black; padding: 10px; border: 1px solid #4682b4;")
         main_layout.addWidget(info_label)
         
-        # Grupo Módulos
-        modules_group = QGroupBox("Módulos de Inserción")
-        modules_layout = QVBoxLayout()
-        
-        self.modules_container = QWidget()
-        self.modules_container_layout = QVBoxLayout()
-        self.modules_container_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.modules_container.setLayout(self.modules_container_layout)
-        
+        grupo = QGroupBox("Módulos de Inserción")
+        layout_grupo = QVBoxLayout(grupo)
+        contenedor = QWidget()
+        self.layout_modulos = QVBoxLayout(contenedor)
+        self.layout_modulos.setAlignment(Qt.AlignmentFlag.AlignTop)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setWidget(self.modules_container)
-        modules_layout.addWidget(scroll)
+        scroll.setWidget(contenedor)
+        layout_grupo.addWidget(scroll)
+        btn_agregar = QPushButton("➕ Agregar Módulo")
+        btn_agregar.clicked.connect(lambda: self.agregar_modulo({}))
+        layout_grupo.addWidget(btn_agregar)
+        main_layout.addWidget(grupo)
         
-        btn_add_module = QPushButton("➕ Agregar Módulo")
-        btn_add_module.clicked.connect(self.agregar_modulo)
-        modules_layout.addWidget(btn_add_module)
-        
-        modules_group.setLayout(modules_layout)
-        main_layout.addWidget(modules_group)
-        
-        # Cargar módulos existentes (solo datos limpios)
-        for mod_data in self.modules_data:
-            self.agregar_modulo_existente(mod_data)
-        
-        # Botones Aceptar/Cancelar
-        self.button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
+        self.button_box = QDialogButtonBox()
+        self.button_box.addButton("Aceptar", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.button_box.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
-        
-        self.setLayout(main_layout)
     
-    def agregar_modulo(self):
-        """Agrega un nuevo módulo de inserción"""
-        self.agregar_modulo_existente({
-            "despues_de": 0,
-            "cantidad": 1,
-            "inversa": False
-        })
-    
-    def agregar_modulo_existente(self, modulo_data):
-        """Agrega un módulo existente a la UI"""
-        modulo_widget = QFrame()
-        modulo_widget.setFrameShape(QFrame.Shape.StyledPanel)
-        layout = QHBoxLayout()
-        
-        lbl_despues = QLabel("Después de la página:")
-        spin_despues = QSpinBox()
-        spin_despues.setRange(0, 9999)
-        spin_despues.setValue(modulo_data.get("despues_de", 0))
-        
-        lbl_cantidad = QLabel("Agregar:")
-        spin_cantidad = QSpinBox()
-        spin_cantidad.setRange(1, 999)
-        spin_cantidad.setValue(modulo_data.get("cantidad", 1))
-        
-        lbl_paginas = QLabel("página(s) en blanco")
-        
-        check_inversa = QCheckBox("Contar inversa")
-        check_inversa.setChecked(modulo_data.get("inversa", False))
-        
-        btn_eliminar = QPushButton("🗑️ Eliminar")
-        btn_eliminar.clicked.connect(lambda: self.eliminar_modulo(modulo_widget))
-        
-        layout.addWidget(lbl_despues)
-        layout.addWidget(spin_despues)
-        layout.addWidget(lbl_cantidad)
-        layout.addWidget(spin_cantidad)
-        layout.addWidget(lbl_paginas)
-        layout.addWidget(check_inversa)
-        layout.addWidget(btn_eliminar)
-        modulo_widget.setLayout(layout)
-        
-        # Crear un diccionario temporal solo para este diálogo
-        modulo_temp = {
-            "widget": modulo_widget,
-            "spin_despues": spin_despues,
-            "spin_cantidad": spin_cantidad,
-            "check_inversa": check_inversa
-        }
-        
-        self.modules_container_layout.addWidget(modulo_widget)
-        self.modules.append(modulo_temp)
+    def agregar_modulo(self, modulo):
+        """Agrega un módulo a la lista"""
+        widget = ModuloWidget(normalizar_modulo(modulo), self.total_paginas)
+        widget.eliminar.connect(self.eliminar_modulo)
+        self.layout_modulos.addWidget(widget)
+        self.modulos.append(widget)
     
     def eliminar_modulo(self, widget):
         """Elimina un módulo de la lista"""
-        for modulo in self.modules:
-            if modulo["widget"] == widget:
-                self.modules_container_layout.removeWidget(widget)
-                widget.deleteLater()
-                self.modules.remove(modulo)
-                break
+        self.modulos.remove(widget)
+        self.layout_modulos.removeWidget(widget)
+        widget.deleteLater()
     
     def accept(self):
         """Guarda la configuración y acepta"""
-        # Extraer solo los datos limpios (sin referencias a widgets)
-        final_modules = []
-        for m in self.modules:
-            final_modules.append({
-                "despues_de": m["spin_despues"].value(),
-                "cantidad": m["spin_cantidad"].value(),
-                "inversa": m["check_inversa"].isChecked()
-            })
-        
-        self.config["modules"] = final_modules
-        self.result = self.config
+        self.result = {**self.original_config, "modules": [widget.get_modulo() for widget in self.modulos]}
         super().accept()
     
     def reject(self):

@@ -129,7 +129,7 @@ class BookletA7:
                     
                     page_num = abs_idx + 1
                     if page_num > numbering_config.omit_first and page_num <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
-                        draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=x, offset_y=y, w=col_width, h=row_height)
+                        draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=x, offset_y=y, w=col_width, h=row_height, giro=rot)
 
             BookletA7.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas)
             c.showPage()
@@ -160,7 +160,7 @@ class BookletA7:
                     
                     page_num = abs_idx + 1
                     if page_num > numbering_config.omit_first and page_num <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
-                        draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=x, offset_y=y, w=col_width, h=row_height)
+                        draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=x, offset_y=y, w=col_width, h=row_height, giro=rot)
 
             BookletA7.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas)
             c.showPage()
