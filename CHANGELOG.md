@@ -31,6 +31,10 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - A8: el libro se abre de izquierda a derecha
 - A8: la opción "Doblado" dibuja la línea de doblez
 - La vista de impresión ya no intercambia los rojos y los azules
+- Las vistas previas muestran la página real, con la imagen adentro y sus márgenes
+- La escala de "Ajustar" y de las tapas ahora cambia el PDF
+- Girar una imagen ya no deja esquinas negras, y combinar giro con espejo da lo mismo que muestra el diálogo
+- Las imágenes con transparencia usan fondo blanco
 
 ---
 

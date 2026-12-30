@@ -183,9 +183,7 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
             cover = Image.new("RGB", size, "white")
         
         # APLICAR AJUSTES
-        adj = tapa_config.get("adjustment")
-        if adj:
-            cover = apply_image_adjustments(cover, adj)
+        cover = apply_image_adjustments(cover, tapa_config.get("adjustment"))
         
         new_pages.insert(0, marcar_pagina(cover, "tapa"))
         
@@ -212,9 +210,7 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
             back = Image.new("RGB", size, "white")
         
         # APLICAR AJUSTES
-        adj = contratapa_config.get("adjustment")
-        if adj:
-            back = apply_image_adjustments(back, adj)
+        back = apply_image_adjustments(back, contratapa_config.get("adjustment"))
         
         # Primero insertar páginas en blanco
         cantidad_blancos = contratapa_config.get("cantidad_blancos_antes", 1)

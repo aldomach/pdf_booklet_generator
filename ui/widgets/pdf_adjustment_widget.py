@@ -5,8 +5,8 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox
 )
 from PySide6.QtCore import Qt, Signal, QRectF, QTimer
-from PySide6.QtGui import QImage, QPixmap, QTransform, QIcon, QAction, QColor, QPen
-from PIL import Image
+from PySide6.QtGui import QImage, QPixmap, QTransform, QColor, QPen, QPainterPath
+from core.image_transform_utils import aplanar, tamano_pagina, tamano_girado
 from .custom_widgets import ResetSlider
 
 
@@ -46,6 +46,10 @@ class PDFAdjustmentWidget(QWidget):
         self.view.setBackgroundBrush(QColor("#404040")) # Dark Gray Background
         self.view.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         viewport_layout.addWidget(self.view)
+        
+        nota = QLabel("El marco rojo es el borde de la página. Lo que queda afuera no se imprime.")
+        nota.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        viewport_layout.addWidget(nota)
         
         main_layout.addLayout(viewport_layout, stretch=1)
         
@@ -290,10 +294,8 @@ class PDFAdjustmentWidget(QWidget):
         pil_img = self.pages[self.current_page_index]
         
         # Convert PIL to QPixmap
-        # Ensure RGB
-        if pil_img.mode != "RGB":
-            pil_img = pil_img.convert("RGB")
-            
+        pil_img = aplanar(pil_img)
+        
         data = pil_img.tobytes("raw", "RGB")
         width, height = pil_img.width, pil_img.height
         bytes_per_line = width * 3  # RGB888 is 3 bytes per pixel
@@ -305,43 +307,36 @@ class PDFAdjustmentWidget(QWidget):
         
         self.scene.clear()
         
-        # Dimensions
-        w = pixmap.width()
-        h = pixmap.height()
+        # Página real, centrada en 0,0
+        w, h = tamano_pagina(width, height)
+        self.tamano_marco = (w, h)
+        pagina = QRectF(-w/2, -h/2, w, h)
         
-        # 1. Reference Frame (Original Page Outline) - Static
-        # Represents the original page size/position before transformation
-        # Centered at 0,0
-        self.ref_rect_item = QGraphicsRectItem(QRectF(-w/2, -h/2, w, h))
-        pen_ref = QPen(Qt.GlobalColor.red) # Red
-        pen_ref.setStyle(Qt.PenStyle.DashLine)
-        pen_ref.setWidth(2)
-        self.ref_rect_item.setPen(pen_ref)
-        self.ref_rect_item.setZValue(10) # In front of everything
-        self.scene.addItem(self.ref_rect_item)
-        
-        # 2. Page Container (The "Paper") - Dynamic (Transformed)
-        # Represents the sheet of paper being transformed (Rotated/Scaled)
-        self.page_container = QGraphicsRectItem(QRectF(-w/2, -h/2, w, h))
+        self.page_container = QGraphicsRectItem(pagina)
         self.page_container.setBrush(QColor("white"))
-        self.page_container.setPen(QPen(Qt.GlobalColor.black, 1))
-        
-        # Shadow Effect to distinguish from background
+        self.page_container.setPen(QPen(Qt.PenStyle.NoPen))
         shadow = QGraphicsDropShadowEffect()
         shadow.setBlurRadius(20)
         shadow.setColor(QColor(0, 0, 0, 150))
         shadow.setOffset(0, 0)
         self.page_container.setGraphicsEffect(shadow)
-        
         self.scene.addItem(self.page_container)
         
-        # 3. Image Content (The PDF Page Image)
-        # Placed inside the container
-        pixmap_item = QGraphicsPixmapItem(pixmap, parent=self.page_container)
-        pixmap_item.setPos(-w/2, -h/2) # Relative to container
+        # Imagen: es lo único que se mueve con los ajustes
+        self.image_item = QGraphicsPixmapItem(pixmap)
+        self.image_item.setOffset(-width/2, -height/2)
+        self.image_item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+        self.scene.addItem(self.image_item)
         
-        # Track item for transformation (we transform the container now)
-        self.curr_transform_item = self.page_container
+        # Oscurecer lo que sobresale de la página
+        afuera = QPainterPath()
+        afuera.addRect(QRectF(-w*10, -h*10, w*20, h*20))
+        afuera.addRect(pagina)
+        self.scene.addPath(afuera, QPen(Qt.PenStyle.NoPen), QColor(64, 64, 64, 190))
+        
+        pen_marco = QPen(Qt.GlobalColor.red, 2, Qt.PenStyle.DashLine)
+        pen_marco.setCosmetic(True)  # Mismo grosor con cualquier zoom
+        self.scene.addRect(pagina, pen_marco)
         
         # Center view initial with margin
         self.view.setSceneRect(QRectF(-w, -h, w*2, h*2))
@@ -355,37 +350,24 @@ class PDFAdjustmentWidget(QWidget):
         self.btn_next.setEnabled(self.current_page_index < len(self.pages) - 1)
 
     def update_view_transform(self):
-        if not hasattr(self, 'curr_transform_item'):
+        """Ubica la imagen en la página con la misma cuenta que apply_image_adjustments"""
+        if not hasattr(self, 'image_item'):
             return
-            
-        # Get config
+        
         rot = self.config['rotation']
-        flip_h = self.config['flip_h']
-        flip_v = self.config['flip_v']
-        scale = self.config['scale']
+        pixmap = self.image_item.pixmap()
+        ancho, alto = tamano_girado(pixmap.width(), pixmap.height(), rot)
+        pagina_w, pagina_h = self.tamano_marco
+        escala = min(pagina_w / ancho, pagina_h / alto) * self.config['scale']
         
-        # Build transform
-        # Pivot is (0,0) because our item is centered there.
-        
-        # Reset transform
-        self.curr_transform_item.setTransform(QTransform())
-        
+        # Qt aplica primero la escala (con los espejos) y después el giro
         trans = QTransform()
-        
-        # Since item center is 0,0, no need to translate origin.
-        
-        # Rotate (QTransform rotates CW for positive angles)
         trans.rotate(rot)
-        
-        # Scale (includes Flip)
-        sx = -scale if flip_h else scale
-        sy = -scale if flip_v else scale
-        trans.scale(sx, sy)
-        
-        self.curr_transform_item.setTransform(trans)
-        
-        # Fit view (optional, might disrupt user zoom)
-        # self.view.fitInView(self.curr_pixmap_item, Qt.AspectRatioMode.KeepAspectRatio)
+        trans.scale(
+            -escala if self.config['flip_h'] else escala,
+            -escala if self.config['flip_v'] else escala
+        )
+        self.image_item.setTransform(trans)
 
     def prev_page(self):
         if self.current_page_index > 0:
@@ -408,7 +390,7 @@ class PDFAdjustmentWidget(QWidget):
         if not pages:
             # Vaciar la vista y olvidar los elementos que la escena acaba de destruir
             self.scene.clear()
-            for nombre in ("ref_rect_item", "page_container", "curr_transform_item"):
+            for nombre in ("page_container", "image_item"):
                 if hasattr(self, nombre):
                     delattr(self, nombre)
             self.lbl_page.setText("1 / 1")

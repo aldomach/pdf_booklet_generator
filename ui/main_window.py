@@ -269,19 +269,10 @@ class MainWindow(QMainWindow):
             self.current_pages_images = []
             return
             
-        # Optimización: Solo procesar si hay cambios
-        is_default = (self.adjustment_config['rotation'] == 0 and 
-                      not self.adjustment_config['flip_h'] and 
-                      not self.adjustment_config['flip_v'] and 
-                      self.adjustment_config['scale'] == 1.0)
-        
-        if is_default:
-            self.current_pages_images = self.original_pages_images.copy()
-        else:
-            self.current_pages_images = [
-                apply_image_adjustments(img, self.adjustment_config) 
-                for img in self.original_pages_images
-            ]
+        self.current_pages_images = [
+            apply_image_adjustments(img, self.adjustment_config) 
+            for img in self.original_pages_images
+        ]
     
     def on_exclusion_changed(self, enabled):
         """Manejador cuando cambia la exclusión de páginas"""
@@ -517,14 +508,7 @@ class MainWindow(QMainWindow):
             
             # APLICAR AJUSTES DE PRE-IMPORTACIÓN
             from core.image_transform_utils import apply_image_adjustments
-            is_default = (self.adjustment_config['rotation'] == 0 and 
-                          not self.adjustment_config['flip_h'] and 
-                          not self.adjustment_config['flip_v'] and 
-                          self.adjustment_config['scale'] == 1.0)
-            
-            if not is_default:
-                logging.info("PASO 1.5: Aplicando ajustes de pre-importación (Rotation/Scale)...")
-                paginas = [apply_image_adjustments(p, self.adjustment_config) for p in paginas]
+            paginas = [apply_image_adjustments(p, self.adjustment_config) for p in paginas]
             
             total_original = len(paginas)
             logging.info(f"PDF original: {total_original} páginas")
