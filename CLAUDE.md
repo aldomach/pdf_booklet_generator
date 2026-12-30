@@ -18,7 +18,7 @@ python main.py                    # run the app (from the repo root; imports are
 Poppler must be installed separately and be on `PATH` (`pdf2image` shells out to it).
 
 ```bash
-python -m unittest discover -s tests -t .                                   # all tests, about 1 min
+python -m unittest discover -s tests -t .                                   # all tests, about 5 min; run files in parallel
 python -m unittest tests.test_ventana.TestGenerar.test_el_original_no_se_toca  # a single test
 ```
 
@@ -63,11 +63,11 @@ Steps 2-6 live in `booklet_builder.preparar_paginas`, shared by the final PDF (`
 
 `total_real_pages` is the page count before padding. It is passed to `crear_pdf` so padding is left out of numbering.
 
-Pages inserted from other files are numbered from `SEPARACION` up, so `Documento` (`core/pdf_loader.py`) can treat every file as one document. Global adjustments apply only to the original PDF.
+Pages inserted from other files are numbered from `SEPARACION` up, so `Documento` (`core/pdf_loader.py`) can treat every file as one document. Adjustments apply only to the original PDF and can differ per page: `ajuste_de` picks the one for a page (chosen pages, then odd/even, then general), so place PDF pages with `ubicar`, never by calling `apply_image_adjustments` with the whole config.
 
 ### Covers and extra outputs
 
-`ui/dialogs/insertion_dialog.py` edits front cover, back cover and spine. Templates are JSON files in `plantillas/` (format in `plantillas/LEEME.md`), drawn by `core/cover_templates.py` with Qt. Book data (title, author, etc.) is shared by the three faces; `datos["lugares"]` says on which faces each item goes, and a template only shows it if it has an element for it there. A new text field goes in `CAMPOS` and `LUGARES_INICIALES`, in `GRUPOS_LIBRO` (the dialog) and in every template, usually inside a `columna`; image files go in `IMAGENES` and `IMAGENES_PLANTILLA`. Each face keeps its previous files in `otros_archivos` (see `poner_archivo`), so the user can switch back. Color palettes live in `core/palettes.py`; the user's own go in `ui/preferencias.py` settings, never in a project. Always call `preferencias.abrir()`, which tests replace. The spine only appears in the cover sheet or on its own page (`core/cover_sheet.py`). `core/print_shop.py` writes single pages with bleed and crop marks. `SalidaLibro` decides file names; the source PDF must never be written.
+`ui/dialogs/insertion_dialog.py` edits front cover, back cover and spine. Templates are JSON files in `plantillas/` (format in `plantillas/LEEME.md`), drawn by `core/cover_templates.py` with Qt. Book data (title, author, etc.) is shared by the three faces; `datos["lugares"]` says on which faces each item goes, and a template only shows it if it has an element for it there. A new text field goes in `CAMPOS` and `LUGARES_INICIALES`, in `GRUPOS_LIBRO` (the dialog) and in every template, usually inside a `columna`; image files go in `IMAGENES` and `IMAGENES_PLANTILLA`. Each face keeps its previous files in `otros_archivos` (see `poner_archivo`), so the user can switch back. Color palettes live in `core/palettes.py`; the user's own go in `ui/preferencias.py` settings, never in a project. Always call `preferencias.abrir()`, which tests replace. File pickers go through `ui/file_dialogs.py` (Linux does not add extensions). `ui/printing.py` prints a PDF at real size. The spine only appears in the cover sheet or on its own page (`core/cover_sheet.py`). `core/print_shop.py` writes single pages with bleed and crop marks. `SalidaLibro` decides file names; the source PDF must never be written.
 
 Settings and projects share one JSON format; `ESQUEMA` in `config/project_config.py` lists every accepted key, so new options must be added there as well as in `reunir_opciones`, `aplicar_opciones` and `PARTES`. `config/partes.py` cuts a saved dict to the parts the user ticked (`recortar`) and merges them over the current state (`combinar`); files without `"partes"` are older ones that hold everything. Book data and cover design live together in each face's `plantilla` and in `blank_insertion["libro"]`; `CLAVES_DATOS` tells them apart.
 
@@ -75,7 +75,7 @@ Settings and projects share one JSON format; `ESQUEMA` in `config/project_config
 
 ### Preview
 
-`PreviewSection` has two tabs: `AdvancedViewer` (open-book view) and `SheetViewer` (imposed sheets, front/back). Nothing is converted up front: `FuentePaginas` and `ColaVisible` (`ui/page_source.py`) fetch only what is on screen, in the background, and thumbnails and sheets request their content from `paintEvent`. The sheet view takes a snapshot of the options when the user presses "Actualizar Vista"; the button turns orange when `estado_hojas()` differs from it. Simulation mode shows numbered pages, the easiest way to check imposition order. Preview quality (`CALIDADES`) never affects the final PDF.
+`PreviewSection` has two tabs: `AdvancedViewer` (open-book view) and `SheetViewer` (imposed sheets, front/back). Nothing is converted up front: `FuentePaginas` and `ColaVisible` (`ui/page_source.py`) fetch only what is on screen, in the background, and thumbnails and sheets request their content from `paintEvent`. The sheet view takes a snapshot of the options when the user presses "Actualizar Vista"; the button turns orange when `estado_hojas()` differs from it. Simulation mode shows numbered pages, the easiest way to check imposition order. `ReadingViewer` (reading mode) subclasses `AdvancedViewer` and overrides only how the book is drawn (`crear_area_libro`, `poner_imagenes`, `aplicar_zoom`, `animar`). Preview quality (`CALIDADES`) never affects the final PDF.
 
 Background work goes through `Trabajos` (`ui/background.py`); jobs must not touch widgets.
 

@@ -15,7 +15,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 | RF-006 | Anverso y reverso por separado | Dos PDF, sin archivo sobrante |
 | RF-007 | Vista previa de libro y de hojas | Coincide con el PDF generado |
 | RF-008 | Configuraciones y proyectos | Recuperan todas las opciones; el proyecto, también los archivos. Al guardar y al abrir se eligen las partes; las no marcadas no cambian (2026-12-30). Uno incompatible se avisa y no cambia nada |
-| RF-009 | Crear tapa y contratapa con plantillas (aprobado 2026-12-29) | Llenan la página en los 4 formatos, la vista previa coincide con el PDF y los datos se conservan |
+| RF-009 | Crear tapa y contratapa con plantillas, hoy 8 (aprobado 2026-12-29) | Llenan la página en los 4 formatos, la vista previa coincide con el PDF y los datos se conservan |
 | RF-010 | Lomo con plantilla y pliego de tapa (aprobado 2026-12-29) | Usa los mismos colores, letras y textos; el pliego sale a tamaño real, con marcas de corte y doblez, en la hoja que elija el usuario. Las tapas van dentro del libro o aparte, a elección |
 | RF-011 | Agregar plantillas sin tocar la app (aprobado 2026-12-29) | Un archivo nuevo en `plantillas/` aparece en la ventana; uno con errores se saltea y se avisa |
 | RF-012 | La app responde siempre (aprobado 2026-12-29) | Las vistas convierten solo lo visible; generar muestra el avance, se puede cancelar y deja seguir configurando. La calidad de vista no cambia el PDF |
@@ -26,6 +26,9 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 | RF-017 | Más datos del libro: tomo, colaboradores, frase, biografía con foto, editorial, edición, lugar y año, web y precio (aprobado 2026-12-30) | Se eligen por cara con casillas; los vacíos no dejan hueco y las tapas ya hechas no cambian |
 | RF-018 | Buscar los datos del libro en un catálogo abierto (2026-12-30) | Solo consulta cuando el usuario lo pide; se elige qué dato e imagen usar, y si cada cara va con plantilla o imagen completa; no se reemplaza lo cargado, ni una cara con archivo, sin marcarlo. Muestra parecidos si está mal escrito. "Es otro libro" vacía todo lo que no se traiga, sin tocar el diseño |
 | RF-019 | Programa para Windows sin instalar Python ni poppler (aprobado 2026-12-30) | `empaquetar.py` lo crea y comprueba que haga un libro sin usar nada de la computadora |
+| RF-020 | Modo lectura (pedido 2026-12-30) | Misma página, edición e "Ir a" que la vista principal; al cerrar, la principal queda en esa página |
+| RF-021 | Ajustes por página (pedido 2026-12-30) | Mandan las elegidas, después pares o impares y al final el general; se cuentan sobre el PDF original. Vistas y libro coinciden |
+| RF-022 | Imprimir las tapas desde su ventana (pedido 2026-12-30) | Salen a tamaño real; si la hoja elegida es chica, avisa |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance

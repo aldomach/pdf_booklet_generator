@@ -12,8 +12,8 @@ from ui.main_window import MainWindow
 
 def preparar_empaquetada():
     """En la aplicación empaquetada (ver empaquetar.py) poppler viene adentro, y no hay consola"""
-    if not getattr(sys, "frozen", False):
-        return
+    if not getattr(sys, "frozen", False) or os.name != "nt":
+        return  # En Linux se usa el poppler del sistema
     import pdf2image.pdf2image
     
     carpeta = os.path.join(sys._MEIPASS, "poppler", "Library", "bin")

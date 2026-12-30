@@ -14,6 +14,7 @@ from pypdf import PdfReader
 from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 import ui.main_window as modulo
+from ui import file_dialogs
 
 
 class PruebaVentana(unittest.TestCase):
@@ -1228,3 +1229,22 @@ class TestAjustesPorPagina(PruebaVentana):
             "scale": "x", "pares": {"scale": 2, "otro": 1}, "impares": 3, "especiales": [1, {"paginas": 2}, {"paginas": ["a"]}]
         })
         self.assertEqual(limpio, {**SIN_AJUSTES, "pares": {**SIN_AJUSTES, "scale": 2}})
+
+
+class TestElegirArchivos(PruebaVentana):
+    def test_como_en_linux(self):
+        """Ahí la extensión distingue mayúsculas y no se agrega sola"""
+        self.assertEqual(file_dialogs.filtro("PDF", "pdf"), "PDF (*.pdf)" if os.name == "nt" else "PDF (*.pdf *.PDF)")
+        with mock.patch.object(file_dialogs.os, "name", "posix"):
+            self.assertEqual(file_dialogs.filtro("PDF", "pdf"), "PDF (*.pdf *.PDF)")
+        
+        def guardar(ruta, contestar=None):
+            respuesta = mock.patch.object(QMessageBox, "question", lambda *a: contestar)
+            with self.elegir_para_guardar(ruta), respuesta:
+                return file_dialogs.guardar_como(self.ventana, "", "", "PDF", "pdf")
+        
+        self.assertEqual(guardar(""), "")
+        self.assertEqual(guardar(self.pdf), self.pdf)  # Con extensión ya preguntó el sistema
+        self.assertEqual(guardar(self.ruta("nuevo")), self.ruta("nuevo.pdf"))
+        self.assertEqual(guardar(self.ruta("libro"), QMessageBox.StandardButton.No), "")
+        self.assertEqual(guardar(self.ruta("libro"), QMessageBox.StandardButton.Yes), self.pdf)

@@ -11,7 +11,8 @@ Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 - **Páginas:** excluir, insertar en blanco o de otros archivos, y numerar.
 - **Salidas:** el libro, anverso y reverso por separado, un pliego de tapa para envolver el libro, y un PDF para gráfica con sangrado y marcas de corte.
 - **Texto nítido:** opción que conserva el texto original, sin convertirlo en imagen. El archivo pesa mucho menos y se crea en segundos.
-- **Vista previa** del libro abierto y de las hojas como se imprimen.
+- **Vista previa** del libro abierto y de las hojas como se imprimen, y **modo lectura** para hojearlo en pantalla completa (F11).
+- **Ajustar las páginas:** giro, escala y posición para todas, las pares, las impares o las que se elijan.
 - **Proyectos y configuraciones:** se elige qué partes guardar y qué partes abrir; los datos del libro también se guardan solos.
 - **Buscar el libro en internet:** trae título, autor, sinopsis, editorial, ISBN, tapas y más desde Open Library, y la biografía y foto del autor desde Wikipedia. Cada cara se crea con plantilla o usa la imagen completa.
 
@@ -32,16 +33,18 @@ pip install -r requirements.txt
 python main.py
 ```
 
-### Programa para Windows, sin instalar nada
+### Programa listo para usar
 
 `python empaquetar.py` (con `pip install pyinstaller` y poppler instalado) crea la carpeta `dist/PDFBooklet` y comprueba que funcione. Se usa abriendo `PDFBooklet.exe`; para llevarla a otra computadora hay que copiar la carpeta entera. Incluye poppler, que es software libre con licencia GPL: tenerlo en cuenta si se distribuye.
+
+El mismo comando en Linux crea el programa para Linux (`dist/PDFBooklet/PDFBooklet`), que sí necesita `poppler-utils`. En Linux todavía no se probó. Las letras Georgia y Arial no suelen estar: se usan otras parecidas, o se instalan con `ttf-mscorefonts-installer`.
 
 ## Uso rápido
 
 1. **Seleccionar PDF.**
 2. Elegir la **hoja** de la impresora, el **libro** y el **patrón** (cuántas hojas lleva cada cuadernillo). "Comparar..." muestra cómo queda con cada uno.
 3. Tildar lo que haga falta en **Páginas** y completar cada "Config".
-4. Revisar la vista previa. En "Páginas del Libro", el botón **Editar acá** inserta o excluye páginas en ese lugar.
+4. Revisar la vista previa. En "Páginas del Libro", el botón **Editar acá** inserta o excluye páginas en ese lugar, e "Ir a..." lleva a una página del libro.
 5. **Generar PDF Booklet.** Se guarda al lado del original, como `nombre_booklet.pdf`.
 
 ### Imprimir y armar

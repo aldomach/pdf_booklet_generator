@@ -1,7 +1,8 @@
 """
-Crea la aplicación para Windows en dist/PDFBooklet: se usa sin instalar Python ni poppler.
+Crea la aplicación en dist/PDFBooklet, para el sistema donde se corre: se usa sin instalar Python.
+En Windows tampoco hace falta poppler; en Linux se usa el del sistema (paquete poppler-utils).
 
-Uso: python empaquetar.py   (necesita PyInstaller, y poppler instalado para copiarlo)
+Uso: python empaquetar.py [carpeta]   (por defecto dist; sirve otra si el programa anterior está abierto. Necesita PyInstaller, y poppler instalado para copiarlo)
 """
 import os
 import shutil
@@ -10,6 +11,7 @@ import sys
 import tempfile
 
 NOMBRE = "PDFBooklet"
+EN_WINDOWS = os.name == "nt"
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PROGRAMAS_POPPLER = ("pdftoppm.exe", "pdfinfo.exe", "pdftocairo.exe")
 # Están en muchas instalaciones de Python, pero la aplicación no los usa
@@ -21,6 +23,8 @@ def archivos_de_poppler():
     programa = shutil.which("pdftoppm")
     if not programa:
         sys.exit("No se encontró poppler. Instalalo y agregalo al PATH.")
+    if not EN_WINDOWS:
+        return []  # Sus bibliotecas dependen de cada distribución: copiarlas trae más problemas
     carpeta = os.path.dirname(os.path.realpath(programa))
     archivos = [
         (os.path.join(carpeta, nombre), "poppler/Library/bin") for nombre in os.listdir(carpeta)
@@ -32,12 +36,13 @@ def archivos_de_poppler():
 
 
 def comprobar(programa):
-    """Hace un libro con la aplicación recién creada, sin que pueda usar Python ni poppler de esta computadora"""
-    windows = os.environ["SystemRoot"]
-    entorno = {
-        **{clave: valor for clave, valor in os.environ.items() if not clave.upper().startswith(("PYTHON", "QT_"))},
-        "PATH": os.pathsep.join([os.path.join(windows, "System32"), windows])
-    }
+    """Hace un libro con la aplicación recién creada, sin que pueda usar Python ni, en Windows, poppler de acá"""
+    entorno = {clave: valor for clave, valor in os.environ.items() if not clave.upper().startswith(("PYTHON", "QT_"))}
+    if EN_WINDOWS:
+        windows = os.environ["SystemRoot"]
+        entorno["PATH"] = os.pathsep.join([os.path.join(windows, "System32"), windows])
+    else:
+        entorno["QT_QPA_PLATFORM"] = "offscreen"  # Que ande también sin escritorio
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as carpeta:
         subprocess.run([programa, "--comprobar", carpeta], env=entorno, timeout=120)
         resultado = os.path.join(carpeta, "resultado.txt")
@@ -54,9 +59,10 @@ def comprobar(programa):
 def main():
     import PyInstaller.__main__
     
+    destino_final = os.path.abspath(sys.argv[1]) if sys.argv[1:] else os.path.join(AQUI, "dist")
     opciones = [
         os.path.join(AQUI, "main.py"), "--name", NOMBRE, "--windowed", "--noconfirm", "--clean",
-        "--distpath", os.path.join(AQUI, "dist"), "--workpath", os.path.join(AQUI, "build"),
+        "--distpath", destino_final, "--workpath", os.path.join(AQUI, "build"),
         "--specpath", os.path.join(AQUI, "build"),
         "--add-data", f"{os.path.join(AQUI, 'plantillas')}{os.pathsep}plantillas",
         # ReportLab los carga por nombre, y PyInstaller no se da cuenta. Los usa el código QR
@@ -68,7 +74,7 @@ def main():
     for modulo in SIN_USO:
         opciones += ["--exclude-module", modulo]
     PyInstaller.__main__.run(opciones)
-    programa = os.path.join(AQUI, "dist", NOMBRE, NOMBRE + ".exe")
+    programa = os.path.join(destino_final, NOMBRE, NOMBRE + (".exe" if EN_WINDOWS else ""))
     resultado = comprobar(programa)
     if resultado != "bien":
         sys.exit(f"\nSe creó, pero no funciona: {resultado}")

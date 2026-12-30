@@ -14,12 +14,13 @@ from PySide6.QtCore import Qt, Signal
 from core.image_utils import contar_paginas_pdf
 from core.page_ranges import leer_rangos
 from core.pdf_utils import normalizar_modulo, posicion_de_modulo
+from ui.file_dialogs import filtro
 
 
 def elegir_archivo_a_insertar(parent):
     """Pregunta de qué archivo insertar páginas. Retorna "" si se cancela"""
     return QFileDialog.getOpenFileName(
-        parent, "Insertar páginas de un archivo", "", "PDF/Imágenes (*.pdf *.png *.jpg *.jpeg *.bmp *.webp)"
+        parent, "Insertar páginas de un archivo", "", filtro("PDF/Imágenes", "pdf", "png", "jpg", "jpeg", "bmp", "webp")
     )[0]
 
 

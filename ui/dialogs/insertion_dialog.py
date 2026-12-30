@@ -32,6 +32,7 @@ from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf, pisa_alguno
 from ui import preferencias
 from ui.background import Trabajos
 from ui.dialogs.book_search_dialog import BookSearchDialog
+from ui.file_dialogs import filtro, guardar_como
 from ui.printing import imprimir_pdf
 from ui.widgets.cover_faces_view import CoverFacesView
 from ui.widgets.custom_widgets import pil_a_pixmap
@@ -719,7 +720,7 @@ class BlankInsertionDialog(QDialog):
 
     def guardar_datos(self):
         """Guarda los datos del libro, con sus casillas y dónde están sus imágenes"""
-        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar datos del libro", "datos_libro.json", "Datos JSON (*.json)")
+        ruta = guardar_como(self, "Guardar datos del libro", "datos_libro.json", "Datos JSON", "json")
         if not ruta or self.lo_usa_el_libro(ruta):
             return
         try:
@@ -818,7 +819,7 @@ class BlankInsertionDialog(QDialog):
         """Selecciona la imagen o PDF de la cara elegida"""
         archivo, _ = QFileDialog.getOpenFileName(
             self, f"Seleccionar {self.cara}", "",
-            "PDF/Imágenes (*.pdf *.png *.jpg *.jpeg *.bmp *.webp)"
+            filtro("PDF/Imágenes", "pdf", "png", "jpg", "jpeg", "bmp", "webp")
         )
         if archivo:
             self.poner_archivo(self.cara, archivo)
@@ -851,7 +852,7 @@ class BlankInsertionDialog(QDialog):
     def seleccionar_imagen(self, clave="imagen"):
         """Selecciona una imagen de la plantilla: la principal o la foto del autor"""
         archivo, _ = QFileDialog.getOpenFileName(
-            self, "Seleccionar imagen", "", "Imágenes (*.png *.jpg *.jpeg *.bmp *.webp)"
+            self, "Seleccionar imagen", "", filtro("Imágenes", "png", "jpg", "jpeg", "bmp", "webp")
         )
         if archivo:
             self.set_imagen(archivo, clave)
@@ -1093,7 +1094,7 @@ class BlankInsertionDialog(QDialog):
 
     def elegir_destino(self, titulo, sugerido):
         """Pregunta dónde guardar. Retorna "" si se cancela o si pisaría un archivo del libro"""
-        archivo, _ = QFileDialog.getSaveFileName(self, titulo, sugerido, "Archivos PDF (*.pdf)")
+        archivo = guardar_como(self, titulo, sugerido, "Archivos PDF", "pdf")
         return "" if not archivo or self.lo_usa_el_libro(archivo) else archivo
 
     def imprimir_pliego(self):

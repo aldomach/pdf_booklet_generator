@@ -10,6 +10,7 @@ from PySide6.QtCore import QStandardPaths, Signal
 
 from core.image_utils import contar_paginas_pdf
 from ui import preferencias
+from ui.file_dialogs import filtro
 
 SIN_ARCHIVO = "Ningún archivo elegido"
 
@@ -93,7 +94,7 @@ class PDFSection(QGroupBox):
     def seleccionar_archivo(self):
         """Abre el diálogo para seleccionar un archivo PDF"""
         file_name, _ = QFileDialog.getOpenFileName(
-            self, "Selecciona el PDF", self.carpeta_inicial(), "Archivos PDF (*.pdf)"
+            self, "Selecciona el PDF", self.carpeta_inicial(), filtro("Archivos PDF", "pdf")
         )
         if file_name:
             self.abrir(file_name)

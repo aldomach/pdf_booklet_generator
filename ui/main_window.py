@@ -29,6 +29,7 @@ from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
 from ui import preferencias
 from ui.background import Trabajos
+from ui.file_dialogs import guardar_como
 from ui.page_source import ColaVisible, FuentePaginas
 from ui.dialogs.parts_dialog import PartsDialog
 from ui.dialogs.pattern_dialog import PatternDialog
@@ -235,7 +236,7 @@ class MainWindow(QMainWindow):
         grupo = QActionGroup(self)
         menu_tema = menu_ver.addMenu("Tema")
         for clave, texto in (
-            ("sistema", "Igual que Windows"), ("claro", "Claro"), ("oscuro", "Oscuro")
+            ("sistema", "Igual que el sistema"), ("claro", "Claro"), ("oscuro", "Oscuro")
         ):
             accion = QAction(texto, self, checkable=True)
             accion.triggered.connect(lambda _, c=clave: self.aplicar_tema(c))
@@ -757,7 +758,7 @@ class MainWindow(QMainWindow):
         if pisa_alguno([salida.libro, *salida.archivos()], self.archivos_protegidos()):
             QMessageBox.warning(self, "Advertencia", "Se reemplazaría un archivo que usa el libro. Elegí otro nombre.")
             return False
-        # Por el nombre elegido ya preguntó Windows; por los que lo acompañan, no
+        # Por el nombre elegido ya preguntó el sistema; por los que lo acompañan, no
         existen = [os.path.basename(r) for r in salida.archivos() if r != salida.libro and os.path.exists(r)]
         return not existen or QMessageBox.question(
             self, "Ya existen", "Con ese nombre también se reemplazan:\n" + "\n".join(existen) + "\n\n¿Reemplazarlos?",
@@ -859,7 +860,7 @@ class MainWindow(QMainWindow):
             "Guardar configuración", self.reunir_opciones(True), PARTES, sin_marcar=("archivos", "pdf")
         )
         if partes:
-            ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Configuración", "", "Config JSON (*.json)")
+            ruta = guardar_como(self, "Guardar Configuración", "", "Config JSON", "json")
             if ruta:
                 self.guardar_en(ruta, partes)
     
@@ -888,7 +889,7 @@ class MainWindow(QMainWindow):
         if not partes:
             return
         sugerida = os.path.splitext(self.file_path)[0] + "_proyecto.json" if self.file_path else ""
-        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Proyecto", sugerida, "Proyecto JSON (*.json)")
+        ruta = guardar_como(self, "Guardar Proyecto", sugerida, "Proyecto JSON", "json")
         if ruta and self.guardar_en(ruta, partes):
             self.set_ruta_proyecto(ruta, partes)
     

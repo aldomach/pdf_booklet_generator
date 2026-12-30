@@ -10,6 +10,13 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Modo lectura: el libro en una ventana grande o en pantalla completa, con hojas que se curvan al pasarlas. Se maneja con el mouse o el teclado, y también permite editar en el lugar
+- Ir a una página del libro escribiendo su número, en la vista y en el modo lectura
+- "Ajustar PDF": ajustes propios para las páginas pares, las impares o las que se elijan
+- Cuatro estilos de tapa: "Cartel", "Franja lateral", "Revista" y "Etiqueta de cuaderno"
+- Imprimir o guardar en PDF la tapa y la contratapa, sueltas o en pliego, desde su ventana y a tamaño real
+- "Seleccionar PDF" empieza en Documentos; con "Recordar carpeta", en la del último PDF
+- Preparado para Linux, todavía sin probar ahí: `empaquetar.py` crea el programa del sistema donde se corre
 - Imprimir en hoja carta y oficio, y libros apaisados en todas las hojas. Las tapas, las vistas y la salida para gráfica toman la forma de cada libro
 - Programa para Windows que se usa sin instalar Python ni poppler (`empaquetar.py`)
 - Al buscar en internet, la foto del autor llega antes que las tapas y no se descarga dos veces
@@ -88,6 +95,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - El PDF final pesa cerca de un 20 % menos, con el mismo dibujo
 
 ### Cambiado
+- La ventana de tapas se abre en "Datos del libro"
 - Ventana de tapas: tapa, contratapa y lomo en una sola pestaña, junto con el diseño, las letras y los colores. Los controles tienen más lugar y no se pueden achicar hasta cortarse
 - Ventana principal: el archivo PDF ocupa un renglón a todo el ancho, y "Crear PDF" pasa abajo, también a lo ancho
 - `pypdf` reemplaza a `PyPDF2`, que ya no tiene mantenimiento; los libros salen iguales
