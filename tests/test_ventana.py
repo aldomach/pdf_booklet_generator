@@ -9,6 +9,7 @@ from core.formatos import HOJAS_LIBRO
 from tests.ayudas import app, carpeta_temporal, crear_pdf, esperar, usar_preferencias_en
 from PIL import Image
 from pypdf import PdfReader
+from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 import ui.main_window as modulo
 
@@ -417,7 +418,8 @@ class TestInsertar(PruebaVentana):
     def test_datos_del_libro(self):
         from ui.dialogs import BlankInsertionDialog
         dialogo = BlankInsertionDialog({}, self.ventana)
-        self.assertEqual(dialogo.pestana, "tapa")
+        self.assertEqual((dialogo.pestana, dialogo.cara), ("libro", "tapa"))
+        dialogo.elegir_cara("tapa")
         dialogo.radio_plantilla.setChecked(True)
         dialogo.btn_ir_a_datos.click()
         self.assertEqual(dialogo.pestana, "libro")
@@ -1095,3 +1097,33 @@ class TestPaletas(PruebaVentana):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCarpetaInicial(PruebaVentana):
+    def carpeta_al_elegir(self, ventana):
+        carpetas = []
+        with mock.patch.object(QFileDialog, "getOpenFileName", lambda *a: carpetas.append(a[2]) or ("", "")):
+            ventana.pdf_section.seleccionar_archivo()
+        return os.path.normpath(carpetas[0])
+    
+    def test_documentos_o_la_ultima(self):
+        documentos = os.path.normpath(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
+        self.ventana.pdf_section.abrir(self.pdf)
+        self.assertEqual(self.carpeta_al_elegir(self.ventana), documentos)
+        self.ventana.pdf_section.check_recordar.setChecked(True)
+        self.assertEqual(self.carpeta_al_elegir(self.ventana), os.path.normpath(self.carpeta))
+        
+        # Se acuerda al volver a abrir la aplicación, y también si cambia de carpeta
+        otra = self.nueva_ventana()
+        self.assertTrue(otra.pdf_section.check_recordar.isChecked())
+        self.assertEqual(self.carpeta_al_elegir(otra), os.path.normpath(self.carpeta))
+        nueva = os.path.join(self.carpeta, "nueva")
+        os.mkdir(nueva)
+        otra.pdf_section.abrir(shutil.copy(self.pdf, nueva))
+        self.assertEqual(self.carpeta_al_elegir(otra), nueva)
+        
+        # Si la carpeta ya no está, o se destilda, vuelve a Documentos
+        shutil.rmtree(nueva)
+        self.assertEqual(self.carpeta_al_elegir(otra), documentos)
+        otra.pdf_section.check_recordar.setChecked(False)
+        self.assertEqual(self.carpeta_al_elegir(self.nueva_ventana()), documentos)

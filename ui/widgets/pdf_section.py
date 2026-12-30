@@ -3,10 +3,13 @@ Widget para la sección de selección de archivo PDF
 """
 import os
 import logging
-from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QSizePolicy
-from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QSizePolicy
+)
+from PySide6.QtCore import QStandardPaths, Signal
 
 from core.image_utils import contar_paginas_pdf
+from ui import preferencias
 
 SIN_ARCHIVO = "Ningún archivo elegido"
 
@@ -30,6 +33,14 @@ class PDFSection(QGroupBox):
         self.select_button = QPushButton("Seleccionar PDF")
         self.select_button.clicked.connect(self.seleccionar_archivo)
         row.addWidget(self.select_button)
+        
+        self.check_recordar = QCheckBox("Recordar carpeta")
+        self.check_recordar.setToolTip(
+            "Marcada: la próxima vez empieza en la carpeta del último PDF.\nSin marcar: empieza en Documentos."
+        )
+        self.check_recordar.setChecked(preferencias.abrir().value("pdf/recordar_carpeta", False, type=bool))
+        self.check_recordar.toggled.connect(self.on_recordar_cambiado)
+        row.addWidget(self.check_recordar)
         
         self.label = QLabel(SIN_ARCHIVO)
         # Un nombre largo se corta en lugar de agrandar la ventana; completo está en la ayuda
@@ -60,10 +71,29 @@ class PDFSection(QGroupBox):
         """)
         row.addWidget(self.btn_adjust)
     
+    def carpeta_inicial(self):
+        """Dónde empezar a buscar el PDF: la última carpeta, si se pidió recordarla, o Documentos"""
+        ultima = preferencias.abrir().value("pdf/carpeta", "")
+        if self.check_recordar.isChecked() and os.path.isdir(ultima):
+            return ultima
+        return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    
+    def on_recordar_cambiado(self, recordar):
+        preferencias.abrir().setValue("pdf/recordar_carpeta", recordar)
+        self.recordar_carpeta()
+    
+    def recordar_carpeta(self):
+        """Anota la carpeta del PDF abierto. Sin la casilla, borra la que había"""
+        recuerdo = preferencias.abrir()
+        if not self.check_recordar.isChecked():
+            recuerdo.remove("pdf/carpeta")
+        elif self.file_path:
+            recuerdo.setValue("pdf/carpeta", os.path.dirname(os.path.abspath(self.file_path)))
+    
     def seleccionar_archivo(self):
         """Abre el diálogo para seleccionar un archivo PDF"""
         file_name, _ = QFileDialog.getOpenFileName(
-            self, "Selecciona el PDF", "", "Archivos PDF (*.pdf)"
+            self, "Selecciona el PDF", self.carpeta_inicial(), "Archivos PDF (*.pdf)"
         )
         if file_name:
             self.abrir(file_name)
@@ -78,6 +108,7 @@ class PDFSection(QGroupBox):
             return False
         
         self.file_path = file_name
+        self.recordar_carpeta()
         self.total_paginas_original = total
         self.label.setText(os.path.basename(file_name))
         self.label.setToolTip(file_name)

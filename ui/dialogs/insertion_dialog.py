@@ -122,7 +122,7 @@ class BlankInsertionDialog(QDialog):
         # Cantidad de páginas de cada archivo (0 si no hay o no se puede abrir)
         self.imagenes, self.miniaturas = {}, {}
         self.paginas = {cara: self.abrir_archivo(cara) for cara in CARAS}
-        self.cara = self.pestana = "tapa"
+        self.cara, self.pestana = "tapa", "libro"
         self.mostrando = False  # True mientras se cargan los controles, para ignorar sus señales
         self.inicio_arrastre = None
 
@@ -134,7 +134,7 @@ class BlankInsertionDialog(QDialog):
 
         self.acomodada = False
         self.init_ui()
-        self.elegir_cara("tapa")
+        self.elegir_pestana("libro")
 
     # Interfaz
     def init_ui(self):

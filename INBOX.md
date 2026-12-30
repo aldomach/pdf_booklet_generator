@@ -3,7 +3,8 @@ Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, orden
 
 ## Anotaciones rápidas del usuario
 Escribir acá sin formato, una por línea. El agente las pasa a las tablas con su ID y las quita de esta lista.
-
+en las vista pagina del libro permitir ir a pagina escribiendo el numero ,en este caso va a la pagina del libro no del pdf original. 
+la vista para leer el libro IDE-065 puede tener exactamente lo mismo o mas cosas que la pestaña de la ventana principal, ya que seria bueno poder ir a a pagina en ambos y "edicar acá"
 - 
 
 ## Pendientes
