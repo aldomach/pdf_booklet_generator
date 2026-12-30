@@ -78,8 +78,12 @@ class TestBusqueda(unittest.TestCase):
             reemplazo.start()
             self.addCleanup(reemplazo.stop)
         
-        def pedir(ruta, sitio=book_search.SITIO, **_parametros):
+        self.busquedas = {}  # Resultados según el texto; si no está, los de RESPUESTAS
+        
+        def pedir(ruta, sitio=book_search.SITIO, **parametros):
             self.pedidos.append(ruta)
+            if parametros.get("q") in self.busquedas:
+                return {"docs": self.busquedas[parametros["q"]]}
             if sitio in self.wikipedia:
                 return self.wikipedia[sitio]
             respuesta = RESPUESTAS.get(ruta, {})
@@ -114,6 +118,56 @@ class TestBusqueda(unittest.TestCase):
         esperar(dialogo)
         return dialogo
     
+    def test_mal_escrito(self):
+        """Usa la ortografía corregida y, si no alcanza, libros con palabras parecidas"""
+        otros = [{"key": f"/works/OL{n}W", "title": t} for n, t in ((7, "Cosas"), (8, "El principio"), (9, "El Principito"))]
+        self.busquedas = {"el prinsipito": [], "el principito": otros[2:], "prinsipito OR principito": otros}
+        self.wikipedia = {book_search.WIKIPEDIA: {"query": {"searchinfo": {"suggestion": "el principito"}}}}
+        libros = book_search.buscar_libros("¡el prinsipito!")
+        self.assertEqual([libro["titulo"] for libro in libros], ["El Principito", "El principio", "Cosas"])
+        self.assertTrue(all(libro["parecido"] for libro in libros))
+        # Sin corrección también encuentra, y no repite los que coinciden
+        self.wikipedia = {book_search.WIKIPEDIA: {}}
+        self.busquedas = {"el principito": otros[2:], "principito": [], "principito~2": otros}
+        libros = book_search.buscar_libros("el principito")
+        self.assertEqual([(libro["titulo"], libro["parecido"]) for libro in libros], [
+            ("El Principito", False), ("El principio", True), ("Cosas", True)
+        ])
+        self.assertEqual(book_search.buscar_libros("¿?"), [])
+    
+    def test_parecidos_en_la_ventana(self):
+        self.busquedas = {"rayela": []}
+        dialogo = BookSearchDialog(self.trabajos, {}, {"titulo": "rayela"})
+        dialogo.buscar()
+        esperar(dialogo)
+        self.assertGreater(dialogo.lista.count(), 0)
+        self.assertIn("más parecidos", dialogo.estado.text())
+    
+    def test_marcar_todo(self):
+        dialogo = self.abierto({"titulo": "Mío"})
+        marcar, desmarcar = dialogo.botones_marcar
+        marcar.click()
+        self.assertTrue(all(c.isChecked() for c in dialogo.casillas.values()))
+        self.assertIn("frase", dialogo.casillas)
+        desmarcar.click()
+        self.assertFalse(any(c.isChecked() for c in dialogo.casillas.values()))
+    
+    def test_otro_libro(self):
+        self.assertTrue(BookSearchDialog(self.trabajos, {}, {"titulo": " "}).check_nuevo.isHidden())
+        dialogo = self.abierto({"titulo": "Mío", "foto_autor": "vieja.jpg"}, caras_propias={
+            "tapa": "archivo", "contratapa": "desactivada"
+        })
+        self.assertEqual(dialogo.combos["foto_autor"].currentData(), NO_CAMBIAR)
+        self.assertEqual(dialogo.combos["tapa"].currentData(), NO_CAMBIAR)
+        dialogo.check_nuevo.setChecked(True)
+        self.assertTrue(all(c.isChecked() for c in dialogo.casillas.values()))
+        self.assertEqual(dialogo.combos["foto_autor"].currentData(), grande(21, "a"))
+        self.assertEqual(dialogo.combos["tapa"].currentData(), PLANTILLA)
+        self.assertEqual(dialogo.combos["contratapa"].currentData(), NO_CAMBIAR)
+        dialogo.check_nuevo.setChecked(False)
+        self.assertFalse(dialogo.casillas["titulo"].isChecked())
+        self.assertFalse(dialogo.libro_nuevo)
+    
     def test_wikipedia(self):
         self.wikipedia = WIKIPEDIA
         libro = book_search.traer_libro(book_search.buscar_libros("obra")[0])
@@ -140,7 +194,7 @@ class TestBusqueda(unittest.TestCase):
         )
     
     def test_plantilla_o_como_estaba(self):
-        dialogo = self.abierto(caras_propias=["contratapa"])
+        dialogo = self.abierto(caras_propias={"contratapa": "archivo"})
         self.assertEqual(dialogo.combos["tapa"].currentData(), PLANTILLA)
         self.assertEqual(dialogo.combos["contratapa"].currentData(), NO_CAMBIAR)
         self.assertFalse(dialogo.casillas["frase"].isChecked())

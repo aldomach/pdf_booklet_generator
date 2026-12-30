@@ -1,15 +1,17 @@
 """
 Datos e imágenes de libros de Open Library (openlibrary.org), un catálogo abierto y gratuito, y
-biografía y foto del autor de la Wikipedia en español.
+biografía, foto del autor y corrección de lo mal escrito de la Wikipedia en español.
 
 Solo se consulta cuando el usuario lo pide, y se envía nada más que lo que escribió para buscar.
 Las funciones que consultan tardan: se usan en segundo plano.
 """
+import difflib
 import io
 import json
 import os
 import re
 import ssl
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +29,8 @@ IMAGENES = "https://covers.openlibrary.org"
 ESPERA = 20  # segundos
 TAMANO_MAXIMO = 8 * 1024 * 1024
 MAXIMO_TAPAS = 12
+POCOS_RESULTADOS = 5  # Con menos, se buscan también libros parecidos
+MAXIMO_PARECIDOS = 15
 LARGO_BIOGRAFIA = 700  # Lo que entra en una contratapa sin achicar demasiado la letra
 FORMATOS_IMAGEN = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
 IDIOMAS = {
@@ -120,11 +124,12 @@ def _pedir_wikipedia(autor):
 
 def buscar_libros(texto):
     """
-    Busca por ISBN, título o autor.
+    Busca por ISBN, título o autor. Si encuentra poco, agrega al final libros parecidos, por si
+    hay algo mal escrito.
     
     Returns:
-        Lista de {"obra", "titulo", "autores", "anio", "ediciones", "edicion"}; "edicion" solo
-        viene si se buscó por ISBN
+        Lista de {"obra", "titulo", "autores", "anio", "ediciones", "edicion", "parecido"}; "edicion"
+        solo viene si se buscó por ISBN, y "parecido" indica que no coincide con lo escrito
     """
     isbn = normalizar_isbn(texto)
     if isbn:
@@ -134,15 +139,86 @@ def buscar_libros(texto):
         obras = edicion.get("works") or [{}]
         return [{
             "obra": obras[0].get("key"), "titulo": edicion.get("title", ""), "autores": [],
-            "anio": _anio(edicion), "ediciones": 1, "edicion": edicion
+            "anio": _anio(edicion), "ediciones": 1, "edicion": edicion, "parecido": False
         }]
+    palabras = re.findall(r"\w+", texto)
+    if not palabras:
+        return []
+    libros = _buscar_texto(" ".join(palabras))
+    if len(libros) < POCOS_RESULTADOS:
+        vistos = {libro["obra"] for libro in libros}
+        try:
+            parecidos = _buscar_parecidos(palabras)
+        except SinConexion:
+            if not libros:
+                raise
+            parecidos = []
+        libros += [{**libro, "parecido": True} for libro in parecidos if libro["obra"] not in vistos]
+    return libros
+
+
+def _buscar_texto(consulta):
+    """Libros que tienen todas las palabras"""
     encontrados = _pedir(
-        "/search.json", q=texto, limit=30, lang="es", fields="key,title,author_name,first_publish_year,edition_count"
+        "/search.json", q=consulta, limit=30, lang="es", fields="key,title,author_name,first_publish_year,edition_count"
     )
     return [{
         "obra": libro.get("key"), "titulo": libro.get("title", ""), "autores": libro.get("author_name", []),
-        "anio": libro.get("first_publish_year"), "ediciones": libro.get("edition_count", 0), "edicion": None
+        "anio": libro.get("first_publish_year"), "ediciones": libro.get("edition_count", 0), "edicion": None,
+        "parecido": False
     } for libro in encontrados.get("docs", [])]
+
+
+def _buscar_parecidos(palabras):
+    """Prueba con la ortografía corregida y, si no alcanza, con libros que tengan solo algunas palabras"""
+    corregidas = re.findall(r"\w+", _corregir(" ".join(palabras)))
+    libros = _buscar_texto(" ".join(corregidas)) if corregidas else []
+    if len(libros) >= POCOS_RESULTADOS:
+        return libros
+    todas = list(dict.fromkeys(palabra.lower() for palabra in (*palabras, *corregidas)))
+    largas = [palabra for palabra in todas if len(palabra) > 3] or todas
+    try:
+        # Si ninguna palabra existe, "palabra~2" admite hasta dos letras distintas
+        sueltos = _buscar_texto(" OR ".join(largas)) or _buscar_texto(
+            " OR ".join(f"{p}~{2 if len(p) > 5 else 1}" for p in largas)
+        )
+    except SinConexion:
+        if not libros:
+            raise
+        sueltos = []
+    vistos = {libro["obra"] for libro in libros}
+    sueltos = [libro for libro in sueltos if libro["obra"] not in vistos]
+    sueltos.sort(key=lambda libro: -_parecido(corregidas or palabras, libro))
+    return libros + sueltos[:MAXIMO_PARECIDOS]
+
+
+def _corregir(texto):
+    """Lo que sugiere Wikipedia para algo mal escrito, o "" si no sugiere nada"""
+    try:
+        respuesta = _pedir(
+            "/w/api.php", WIKIPEDIA, action="query", list="search", srsearch=texto, srlimit=1, srinfo="suggestion",
+            format="json", formatversion=2
+        )
+    except SinConexion:
+        return ""
+    return ((respuesta.get("query") or {}).get("searchinfo") or {}).get("suggestion", "")
+
+
+def _parecido(palabras, libro):
+    """
+    Cuánto se parece lo buscado al título y el autor. Compara en los dos sentidos, para que
+    un título larguísimo no gane solo por tener más palabras.
+    """
+    def separar(texto):
+        sin_acentos = re.sub(r"[\u0300-\u036f]", "", unicodedata.normalize("NFD", texto.lower()))
+        return re.findall(r"\w+", sin_acentos)
+    
+    def cubiertas(unas, otras):
+        mejores = [max(difflib.SequenceMatcher(None, una, otra).ratio() for otra in otras) for una in unas]
+        return sum(valor for valor in mejores if valor > 0.6) / len(unas)  # Menos que eso es casualidad
+    
+    buscadas, del_libro = separar(" ".join(palabras)), separar(" ".join([libro["titulo"], *libro["autores"]]))
+    return cubiertas(buscadas, del_libro) + cubiertas(del_libro, buscadas) if del_libro else 0
 
 
 def traer_libro(libro):

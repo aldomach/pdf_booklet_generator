@@ -577,18 +577,25 @@ class BlankInsertionDialog(QDialog):
         """Busca el libro en internet"""
         etiquetas = {clave: etiqueta for _, datos in GRUPOS_LIBRO for clave, etiqueta, *_ in datos}
         actuales = {clave: self.datos[clave] for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}
-        propias = [c for c in CARAS if not self.caras[c]["agregar"] or (
-            self.caras[c]["origen"] == "archivo" and self.caras[c]["archivo"]
-        )]
+        propias = {}
+        for cara in CARAS:
+            if not self.caras[cara]["agregar"]:
+                propias[cara] = "desactivada"
+            elif self.caras[cara]["origen"] == "archivo" and self.caras[cara]["archivo"]:
+                propias[cara] = "archivo"
         dialogo = BookSearchDialog(self.trabajos, etiquetas, actuales, self, propias)
         if dialogo.exec():
             for cara, eleccion in dialogo.caras.items():
                 self.caras[cara]["agregar"] = True
                 if eleccion == "plantilla":
+                    if dialogo.libro_nuevo:
+                        self.poner_archivo(cara, None)  # Era del libro anterior
                     self.caras[cara]["origen"] = "plantilla"
                 else:
                     self.usar_imagen_completa(cara, eleccion)
             nuevos = dialogo.result
+            if dialogo.libro_nuevo:
+                nuevos = {**{clave: "" for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}, **nuevos}
             self.poner_datos({**nuevos, "ajuste_imagen": {}} if "imagen" in nuevos else nuevos)
 
     def usar_imagen_completa(self, cara, archivo):

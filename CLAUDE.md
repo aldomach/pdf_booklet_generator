@@ -70,7 +70,7 @@ Pages inserted from other files are numbered from `SEPARACION` up, so `Documento
 
 Settings and projects share one JSON format; `ESQUEMA` in `config/project_config.py` lists every accepted key, so new options must be added there as well as in `reunir_opciones`, `aplicar_opciones` and `PARTES`. `config/partes.py` cuts a saved dict to the parts the user ticked (`recortar`) and merges them over the current state (`combinar`); files without `"partes"` are older ones that hold everything. Book data and cover design live together in each face's `plantilla` and in `blank_insertion["libro"]`; `CLAVES_DATOS` tells them apart.
 
-`core/book_search.py` queries Open Library, plus Spanish Wikipedia (through the author's Wikidata id) for biography and photo, only on user request; tests replace `_pedir` and `_descargar` and never connect. It uses certifi because Python on Windows fails with expired certificates in the system store; never disable verification. Images are saved in the user's Pictures folder, never overwriting.
+`core/book_search.py` queries Open Library, plus Spanish Wikipedia (through the author's Wikidata id) for biography, photo and spelling suggestions when few books match, only on user request; tests replace `_pedir` and `_descargar` and never connect. It uses certifi because Python on Windows fails with expired certificates in the system store; never disable verification. Images are saved in the user's Pictures folder, never overwriting.
 
 ### Preview
 

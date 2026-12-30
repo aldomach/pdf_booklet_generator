@@ -24,7 +24,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 | RF-015 | Texto nítido, opcional | Se ve igual que con imágenes, pero con el texto original; si una página no lo permite (notas, formularios, protección), va como imagen |
 | RF-016 | Dibujo de cómo se imprime y se arma el libro elegido (aprobado 2026-12-30) | Cambia con la hoja y el libro; coincide con el armado real |
 | RF-017 | Más datos del libro: tomo, colaboradores, frase, biografía con foto, editorial, edición, lugar y año, web y precio (aprobado 2026-12-30) | Se eligen por cara con casillas; los vacíos no dejan hueco y las tapas ya hechas no cambian |
-| RF-018 | Buscar los datos del libro en un catálogo abierto (2026-12-30) | Solo consulta cuando el usuario lo pide; se elige qué dato e imagen usar, y si cada cara va con plantilla o imagen completa; no se reemplaza lo cargado, ni una cara con archivo, sin marcarlo |
+| RF-018 | Buscar los datos del libro en un catálogo abierto (2026-12-30) | Solo consulta cuando el usuario lo pide; se elige qué dato e imagen usar, y si cada cara va con plantilla o imagen completa; no se reemplaza lo cargado, ni una cara con archivo, sin marcarlo. Muestra parecidos si está mal escrito. "Es otro libro" vacía todo lo que no se traiga, sin tocar el diseño |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance

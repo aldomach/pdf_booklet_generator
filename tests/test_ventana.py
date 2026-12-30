@@ -790,19 +790,20 @@ class TestDatosDelLibro(PruebaVentana):
         self.assertEqual(dos.campos["autor"].text(), "")
         self.assertTrue(dos.casillas["titulo", "contratapa"].isChecked())
     
-    def buscar(self, dialogo, result, caras):
+    def buscar(self, dialogo, result, caras, nuevo=False):
         """Reemplaza la ventana de búsqueda por lo que el usuario habría elegido; retorna sus argumentos"""
         from unittest import mock
         with mock.patch("ui.dialogs.insertion_dialog.BookSearchDialog") as busqueda:
             busqueda.return_value.exec.return_value = True
             busqueda.return_value.result, busqueda.return_value.caras = result, caras
+            busqueda.return_value.libro_nuevo = nuevo
             dialogo.buscar_datos()
         return busqueda.call_args[0]
     
     def test_buscar_marca_la_plantilla(self):
         dialogo = self.dialogo()
         propias = self.buscar(dialogo, {"titulo": "Hallado"}, {"tapa": "plantilla", "contratapa": "plantilla"})[-1]
-        self.assertEqual(propias, [])
+        self.assertEqual(propias, {})
         self.assertEqual(dialogo.campos["titulo"].text(), "Hallado")
         dialogo.elegir_cara("contratapa")
         self.assertTrue(dialogo.radio_plantilla.isChecked())
@@ -826,8 +827,27 @@ class TestDatosDelLibro(PruebaVentana):
         self.assertIn("imagen de tapa es chica", dialogo.label_aviso.text())
         self.assertNotIn("imagen de contratapa es chica", dialogo.label_aviso.text())
         # Buscar de nuevo no propone cambiar lo que ya tiene archivo
-        self.assertEqual(self.buscar(dialogo, {}, {})[-1], ["tapa", "contratapa"])
+        self.assertEqual(self.buscar(dialogo, {}, {})[-1], {"tapa": "archivo", "contratapa": "archivo"})
         self.assertEqual(dialogo.caras["tapa"]["archivo"], ruta)
+    
+    def test_buscar_otro_libro_borra_lo_cargado(self):
+        foto = self.ruta("f.png")
+        Image.new("RGB", (50, 50), "blue").save(foto)
+        for nuevo in (False, True):
+            dialogo = self.dialogo()
+            dialogo.campos["autor"].setText("Anterior")
+            dialogo.campos["biografia"].setPlainText("De otro")
+            dialogo.set_imagen(foto)
+            dialogo.usar_imagen_completa("tapa", foto)
+            dialogo.datos["color_fondo"] = "#123456"
+            self.buscar(dialogo, {"titulo": "Nuevo"}, {"tapa": "plantilla"}, nuevo)
+            self.assertEqual(dialogo.campos["titulo"].text(), "Nuevo")
+            self.assertEqual(dialogo.campos["autor"].text(), "" if nuevo else "Anterior")
+            self.assertEqual(dialogo.campos["biografia"].toPlainText(), "" if nuevo else "De otro")
+            self.assertEqual(dialogo.datos["imagen"], None if nuevo else foto)
+            self.assertEqual(dialogo.caras["tapa"]["archivo"], None if nuevo else foto)
+            self.assertEqual(dialogo.datos["color_fondo"], "#123456")
+        self.assertTrue(os.path.exists(foto))
     
     def test_abrir_algo_sin_datos(self):
         ruta = self.ruta("c.json")

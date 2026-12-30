@@ -10,6 +10,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Buscar en internet encuentra libros aunque estén mal escritos, con botones para marcar o desmarcar todo y la opción "Es otro libro", que borra los datos ya cargados
 - Buscar en internet también trae imágenes de tapa, foto y biografía del autor (Wikipedia en español), y elige por cada cara si se crea con plantilla o usa la imagen completa. Las imágenes quedan en `Imágenes/PDF Booklet`
 - Aviso si la imagen de una tapa es chica para el tamaño del libro
 - Elegir qué se guarda y qué se abre, en configuraciones y proyectos; lo que no se marca queda como está
