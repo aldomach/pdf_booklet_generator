@@ -26,7 +26,9 @@ def convertir_paginas(archivo, numeros, dpi):
             tramos.append([numero])
     
     def convertir(tramo):
-        return zip(tramo, convert_from_path(archivo, dpi=dpi, first_page=tramo[0], last_page=tramo[-1]))
+        return zip(tramo, convert_from_path(
+            archivo, dpi=dpi, first_page=tramo[0], last_page=tramo[-1], use_cropbox=True  # Lo que muestra un visor
+        ))
     
     with ThreadPoolExecutor(HILOS) as hilos:
         return {numero: imagen for parte in hilos.map(convertir, tramos) for numero, imagen in parte}

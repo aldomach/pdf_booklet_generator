@@ -129,8 +129,10 @@ def dibujar_con_borde(c, imagen, x, y, ancho, alto, izquierda=0, derecha=0, arri
     Dibuja una imagen y prolonga hacia afuera los colores de su borde, para que al doblar o
     cortar apenas corrido no se vea el papel blanco.
     """
-    w, h = imagen.size
     draw_image(c, imagen, x, y, ancho, alto)
+    if izquierda or derecha or arriba or abajo:
+        imagen = imagen.convertir() if hasattr(imagen, "dibujar") else imagen
+    w, h = imagen.size
     for recorte, px, py, pw, ph in (
         ((0, 0, 1, h), x - izquierda, y, izquierda, alto),
         ((w - 1, 0, w, h), x + ancho, y, derecha, alto),

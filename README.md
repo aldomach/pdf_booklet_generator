@@ -10,6 +10,7 @@ Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 - **Tapa, contratapa y lomo:** con una imagen, un PDF o una plantilla. Las plantillas llevan título, autor, foto, sinopsis, código QR e ISBN.
 - **Páginas:** excluir, insertar en blanco o de otros archivos, y numerar.
 - **Salidas:** el libro, anverso y reverso por separado, un pliego de tapa para envolver el libro, y un PDF para gráfica con sangrado y marcas de corte.
+- **Texto nítido:** opción que conserva el texto original, sin convertirlo en imagen. El archivo pesa mucho menos y se crea en segundos.
 - **Vista previa** del libro abierto y de las hojas como se imprimen.
 - **Proyectos:** guardan todas las opciones y los archivos usados.
 
@@ -88,6 +89,7 @@ Cada plantilla es un archivo en la carpeta `plantillas/`. El formato está en [p
 
 - **No se puede abrir ningún PDF:** falta poppler, o su carpeta `bin` no está en el PATH.
 - **No se puede guardar:** cerrar el PDF generado antes de volver a crearlo.
+- **El archivo pesa mucho o tarda en crearse:** probar con "Texto nítido".
 - **La vista previa va lenta:** elegir "Rápida" en "Calidad de vista". El PDF final sale igual.
 
 ## Desarrollo

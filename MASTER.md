@@ -21,6 +21,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4, 
 | RF-012 | La app responde siempre (aprobado 2026-12-29) | Las vistas convierten solo lo visible; generar muestra el avance, se puede cancelar y deja seguir configurando. La calidad de vista no cambia el PDF |
 | RF-013 | PDF para gráfica | Páginas sueltas a tamaño final, con sangrado, margen de seguridad y marcas de corte |
 | RF-014 | Comparar patrones | Muestra cuadernillos, hojas y blancas de cada uno, y sugiere uno |
+| RF-015 | Texto nítido, opcional | Se ve igual que con imágenes, pero con el texto original; si una página no lo permite (notas, formularios, protección), va como imagen |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance
@@ -34,5 +35,6 @@ Lo que figure en INBOX sin aprobar.
 - 2026-12-29: «después de la página 10» es siempre la 10 del PDF original, aunque se excluyan otras (tomada por el agente; confirmar).
 
 ## Preguntas pendientes
+- ¿«Texto nítido» activado por defecto? Hoy viene apagado hasta que el usuario lo pruebe en papel.
 - ¿Formato inicial A6 con 4 hojas, como piden las notas, o A5 como hoy?
 - El PDF para gráfica son páginas sueltas, que es lo más común. ¿Tu gráfica las pide así o ya armadas en pliegos?

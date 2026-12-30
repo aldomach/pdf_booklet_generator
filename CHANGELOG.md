@@ -10,6 +10,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- "Texto nítido": usa las páginas originales sin convertirlas en imagen. En un libro de 300 páginas, menos de 1 s y 0,3 MB en lugar de 55 s y 155 MB
 - Proyectos (opciones y archivos), menú Archivo completo con atajos, y "Guardar como" si el libro ya existe
 - Insertar páginas en blanco o de otro PDF o imagen, antes o después de una página, desde el inicio o desde el final
 - "Editar acá" en el visor: insertar o excluir páginas en el lugar que se está mirando
@@ -31,6 +32,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
 ### Corregido
+- Los PDF con páginas recortadas se ven como en cualquier visor, sin lo que el recorte oculta
 - Los números de página salen derechos en A7 y A8
 - Los rangos como `-5:-1` (las últimas cinco) no funcionaban
 - El patrón de 2 hojas de A7 no hacía nada

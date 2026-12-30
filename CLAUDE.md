@@ -17,7 +17,7 @@ python main.py                    # run the app (from the repo root; imports are
 Poppler must be installed separately and be on `PATH` (`pdf2image` shells out to it).
 
 ```bash
-python -m unittest discover -s tests -t .                                   # all tests, about 30 s
+python -m unittest discover -s tests -t .                                   # all tests, about 1 min
 python -m unittest tests.test_ventana.TestGenerar.test_el_original_no_se_toca  # a single test
 ```
 
@@ -27,7 +27,7 @@ Nothing calls `logging.basicConfig`, so the many `logging.info` progress message
 
 ## Architecture
 
-Every page is a rasterized PIL image. The pipeline works on a list where source pages are `PaginaPdf` placeholders, converted only when drawn or shown (`core/pdf_loader.py`), and a `Booklet*` class draws them onto A4 with ReportLab. No vector content or text survives into the output.
+By default every page is a rasterized PIL image. The pipeline works on a list where source pages are `PaginaPdf` placeholders, converted only when drawn or shown (`core/pdf_loader.py`), and a `Booklet*` class draws them onto A4 with ReportLab. With "Texto nítido" (`SalidaLibro.nitido`), `core/vector_pages.py` places the original pages instead: a `PaginaVectorial` mimics the image methods the imposition classes use (`size`, `rotate`, `transpose`), records where it was drawn, and `incrustar` adds the real page afterwards. Any new image method used on a page while drawing needs an equivalent there.
 
 - `config/`: state objects with `to_dict`/`from_dict`, saved as JSON by `ProjectConfig`.
 - `core/`: page-list transformations (`pdf_utils.py`), image helpers, one imposition class per format, and `booklet_builder.py`, which runs the whole pipeline without touching widgets.

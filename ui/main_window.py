@@ -500,7 +500,7 @@ class MainWindow(QMainWindow):
             libro=os.path.splitext(self.file_path)[0] + "_booklet.pdf",
             pliego=seccion.son_tapas_aparte(), lomo_al_final=seccion.va_lomo_al_final(),
             separar=seccion.is_split_enabled(), reverso_al_reves=seccion.is_reverse_order_enabled(),
-            grafica=seccion.get_grafica()
+            grafica=seccion.get_grafica(), nitido=seccion.check_nitido.isChecked()
         )
         if not sobrescribir and not self.elegir_salida(salida):
             return

@@ -4,6 +4,7 @@ correr en segundo plano; lo que el usuario eligió llega en OpcionesLibro.
 """
 import copy
 import itertools
+import logging
 import os
 import tempfile
 from dataclasses import dataclass, field, replace
@@ -18,12 +19,15 @@ from .booklet_a8 import BookletA8
 from .cover_sheet import agregar_hoja_lomo, crear_pliego_tapa
 from .print_shop import crear_pdf_grafica
 from .image_utils import contar_paginas_pdf
-from .pdf_loader import ConversorPorBloques, PaginaPdf, PaginasBajoDemanda, ubicar
+from .pdf_loader import (
+    SEPARACION, ConversorPorBloques, PaginaPdf, PaginasBajoDemanda, es_del_libro, ubicar
+)
 from .pdf_utils import (
     COLORES_LINEAS, add_cover_pages, apply_module_insertions, calculate_numbering_range,
     crear_cara, cantidad_de_modulo, pagina_blanca
 )
 from .simulation_utils import pagina_simulada
+from .vector_pages import FuenteVectorial, NoSePuedeIncrustar, incrustar
 
 # El nombre de la clase no coincide con el del formato: viene de un esquema anterior
 CLASES = {"A5": BookletA4, "A6": BookletA5, "A7": BookletA7, "A8": BookletA8}
@@ -216,22 +220,67 @@ class VistaHojas:
 
 
 def crear_libro(documento, ajuste, opciones, salida, avance):
-    """Genera el libro y, si se pidió, la versión para gráfica (ver SalidaLibro)"""
+    """
+    Genera el libro y, si se pidió, la versión para gráfica (ver SalidaLibro).
+    
+    Returns:
+        Aviso para el usuario, o ""
+    """
+    if salida.nitido:
+        try:
+            _crear_libro(documento, ajuste, opciones, salida, avance, FuenteVectorial(documento, SEPARACION))
+            return ""
+        except NoSePuedeIncrustar as e:
+            logging.warning(f"No se puede usar texto nítido: {e}")
+            _crear_libro(documento, ajuste, opciones, salida, avance)
+            return "\nEste PDF no permite texto nítido: se guardó como imagen."
+    _crear_libro(documento, ajuste, opciones, salida, avance)
+    return ""
+
+
+def _crear_libro(documento, ajuste, opciones, salida, avance, vectorial=None):
+    """
+    Args:
+        vectorial: FuenteVectorial para colocar las páginas originales, o None para convertirlas
+                   en imágenes
+    """
     total = contar_paginas_pdf(documento.archivo)
     paginas, reales = preparar_paginas([PaginaPdf(i) for i in range(1, total + 1)], opciones)
     convertir = ConversorPorBloques(documento, total, 150, ajuste)
-    dibujadas, a_dibujar = itertools.count(1), len(paginas) * (2 if salida.grafica else 1)
+    # Cada página se dibuja una vez por archivo; las originales, además, se incrustan
+    pasos, a_dibujar = itertools.count(1), len(paginas) * (2 if salida.grafica else 1) * (2 if vectorial else 1)
+    registro = []
+    
+    def avanzar():
+        avance(min(next(pasos), a_dibujar), a_dibujar)
     
     def conseguir(pagina, _indice):
-        avance(min(next(dibujadas), a_dibujar), a_dibujar)
-        return convertir(pagina.numero) if isinstance(pagina, PaginaPdf) else pagina
+        avanzar()
+        if not isinstance(pagina, PaginaPdf):
+            return pagina
+        numero = pagina.numero
+        if vectorial and vectorial.sirve(numero):
+            propio = ajuste if es_del_libro(numero) else None
+            # Para los bordes alcanza con poca calidad
+            return vectorial.pagina(
+                numero, propio, registro, lambda: ubicar(documento.convertir([numero], 50)[numero], numero, propio)
+            )
+        return convertir(numero)
+    
+    def terminar(pdf):
+        if registro:
+            incrustar(pdf, registro, vectorial, avanzar)
+            os.replace(pdf + ".tmp", pdf)
+            registro.clear()
     
     paginas = PaginasBajoDemanda(paginas, conseguir)
     dibujar_hojas(paginas, reales, opciones, salida.libro)
+    terminar(salida.libro)
     if salida.grafica:
         crear_pdf_grafica(
             paginas, reales, preparar_numeracion(opciones), opciones.formato, salida.ruta_grafica, *salida.grafica
         )
+        terminar(salida.ruta_grafica)
 
 
 def separar_caras(pdf, anverso, reverso, reverso_al_reves):
@@ -259,6 +308,7 @@ class SalidaLibro:
     lomo_al_final: bool = False
     separar: bool = False
     reverso_al_reves: bool = False
+    nitido: bool = False  # Colocar las páginas originales en lugar de convertirlas en imagen
     grafica: tuple = None  # (sangrado, margen) en mm, para crear también el PDF para gráfica
     
     def _junto_al_libro(self, final):
@@ -297,10 +347,11 @@ def guardar_libro(documento, ajuste, opciones, config_tapas, salida, avance):
     """
     nombre = os.path.basename
     libro = salida.libro
-    crear_libro(documento, ajuste, opciones, salida, avance)
+    aviso = crear_libro(documento, ajuste, opciones, salida, avance)
     avance(0, 0)
     
-    aviso = f"\nPara gráfica: {nombre(salida.ruta_grafica)}" if salida.grafica else ""
+    if salida.grafica:
+        aviso = f"\nPara gráfica: {nombre(salida.ruta_grafica)}{aviso}"
     if salida.lomo_al_final:
         agregar_hoja_lomo(libro, config_tapas, opciones.formato)
         aviso += "\nEl lomo está en la última hoja."

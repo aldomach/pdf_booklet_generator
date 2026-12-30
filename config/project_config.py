@@ -13,7 +13,7 @@ NUMERO = (int, float)
 ESQUEMA = {
     "tipo": int, "patron": int, "cut_line": bool, "fold_line": bool, "bordes": bool,
     "modules_enabled": bool, "covers_enabled": bool, "exclusion_enabled": bool,
-    "separar_caras": bool, "reverso_al_reves": bool, "abrir_pdf": bool,
+    "separar_caras": bool, "reverso_al_reves": bool, "abrir_pdf": bool, "nitido": bool,
     "salida_tapas": {"tapas": str, "lomo_al_final": bool},
     "grafica": {"crear": bool, "sangrado": int, "margen": int},
     "ajuste": {

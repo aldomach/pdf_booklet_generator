@@ -50,6 +50,10 @@ def draw_image(canvas, img, x, y, width, height, maintain_aspect_ratio=False, ro
                     offset_x = (width - final_w) / 2
                     offset_y = (height - final_h) / 2
             
+            if hasattr(img, "dibujar"):
+                # Página original del PDF (ver vector_pages)
+                img.dibujar(canvas, x + offset_x, y + offset_y, final_w, final_h)
+                return
             if img.mode != "RGB":
                 img = img.convert("RGB")
             canvas.drawImage(ImageReader(img), x + offset_x, y + offset_y, width=final_w, height=final_h)
@@ -78,7 +82,7 @@ def abrir_pagina_pdf(archivo, numero, dpi):
 @lru_cache(maxsize=8)
 def _convertir_pagina(archivo, _modificado, numero, dpi):
     """La fecha en la clave evita usar una versión vieja del archivo"""
-    return convert_from_path(archivo, dpi=dpi, first_page=numero, last_page=numero)[0]
+    return convert_from_path(archivo, dpi=dpi, first_page=numero, last_page=numero, use_cropbox=True)[0]
 
 
 def open_cover_image(archivo, use_last=False, page_number=1):

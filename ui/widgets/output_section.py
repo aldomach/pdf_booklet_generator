@@ -122,6 +122,13 @@ class OutputSection(QGroupBox):
         self.open_checkbox.setChecked(True)
         row_bottom.addWidget(self.open_checkbox)
         
+        self.check_nitido = QCheckBox("Texto nítido")
+        self.check_nitido.setToolTip(
+            "Usa las páginas originales en lugar de convertirlas en imagen: el texto sale nítido a\n"
+            "cualquier tamaño, y el archivo es mucho más liviano y rápido de crear.\n"
+            "Si un PDF no lo permite, se guarda como imagen."
+        )
+        row_bottom.addWidget(self.check_nitido)
         row_bottom.addStretch()
         
         self.process_button = QPushButton("Generar PDF Booklet")
@@ -172,6 +179,7 @@ class OutputSection(QGroupBox):
             "separar_caras": self.is_split_enabled(),
             "reverso_al_reves": self.reverso_inverso_checkbox.isChecked(),
             "abrir_pdf": self.should_open_pdf(),
+            "nitido": self.check_nitido.isChecked(),
             "salida_tapas": self.get_opciones_tapas(),
             "grafica": {
                 "crear": self.check_grafica.isChecked(),
@@ -187,6 +195,7 @@ class OutputSection(QGroupBox):
         self.set_split_enabled(opciones.get("separar_caras", False))
         self.reverso_inverso_checkbox.setChecked(opciones.get("reverso_al_reves", True))
         self.set_open_pdf(opciones.get("abrir_pdf", True))
+        self.check_nitido.setChecked(opciones.get("nitido", False))
         self.set_opciones_tapas(opciones.get("salida_tapas", {}))
         grafica = opciones.get("grafica", {})
         self.check_grafica.setChecked(grafica.get("crear", False))
