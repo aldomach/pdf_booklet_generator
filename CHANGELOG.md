@@ -10,7 +10,11 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
-- La vista del libro muestra los números de página donde van a salir, y el lomo al costado de las tapas. "Por fuera" muestra contratapa, lomo y tapa desplegados
+- Vista "3D": el libro terminado, con sus medidas reales y el grosor de su lomo o de sus hojas. Se gira arrastrándolo
+- "Solo las tapas", en la ventana principal: imprimir o guardar tapa, contratapa y lomo sin crear el libro
+- El lomo se puede guardar en otro PDF, además de al final del mismo
+- Las ventanas con muchos controles se pueden maximizar
+- La vista del libro muestra los números de página donde van a salir. "Por fuera" muestra contratapa, lomo y tapa desplegados
 - En la ventana de tapas, "Recordar carpetas": una para las imágenes, otra para los datos y otra para los PDF
 - Modo lectura: la vista previa, con sus dos pestañas, en una ventana grande o en pantalla completa
 - Las hojas se curvan al pasarlas, también en la ventana principal. Se maneja con el mouse o el teclado
@@ -62,6 +66,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
 ### Corregido
+- Las vistas usaban mucha memoria con libros largos: en uno de 240 páginas en calidad Alta, de unos 2,1 GB a 0,65 GB
 - Al abrir los datos del libro, su imagen se cargaba pero no se veía: ninguna cara quedaba usando la plantilla
 - Los datos del libro se perdían al aceptar si ninguna cara usaba una plantilla
 - Generar anverso y reverso por separado ya no borra el libro entero que existía

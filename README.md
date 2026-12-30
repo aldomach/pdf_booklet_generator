@@ -11,7 +11,7 @@ Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 - **Páginas:** excluir, insertar en blanco o de otros archivos, y numerar.
 - **Salidas:** el libro, anverso y reverso por separado, un pliego de tapa para envolver el libro, y un PDF para gráfica con sangrado y marcas de corte.
 - **Texto nítido:** opción que conserva el texto original, sin convertirlo en imagen. El archivo pesa mucho menos y se crea en segundos.
-- **Vista previa** del libro abierto y de las hojas como se imprimen, y **modo lectura** para hojearlo en pantalla completa (F11). Muestra también los números de página, el lomo y las tapas por fuera.
+- **Vista previa** del libro abierto y de las hojas como se imprimen, y **modo lectura** para hojearlo en pantalla completa (F11). Muestra también los números de página, las tapas por fuera y el libro terminado en 3D.
 - **Ajustar las páginas:** giro, escala y posición para todas, las pares, las impares o las que se elijan.
 - **Proyectos y configuraciones:** se elige qué partes guardar y qué partes abrir; los datos del libro también se guardan solos.
 - **Buscar el libro en internet:** trae título, autor, sinopsis, editorial, ISBN, tapas y más desde Open Library, y la biografía y foto del autor desde Wikipedia. Cada cara se crea con plantilla o usa la imagen completa.

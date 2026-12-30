@@ -26,9 +26,10 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 | RF-017 | Más datos del libro: tomo, colaboradores, frase, biografía con foto, editorial, edición, lugar y año, web y precio (aprobado 2026-12-30) | Se eligen por cara con casillas; los vacíos no dejan hueco y las tapas ya hechas no cambian |
 | RF-018 | Buscar los datos del libro en un catálogo abierto (2026-12-30) | Solo consulta cuando el usuario lo pide; se elige qué dato e imagen usar, y si cada cara va con plantilla o imagen completa; no se reemplaza lo cargado, ni una cara con archivo, sin marcarlo. Muestra parecidos si está mal escrito. "Es otro libro" vacía todo lo que no se traiga, sin tocar el diseño |
 | RF-019 | Programa para Windows sin instalar Python ni poppler (aprobado 2026-12-30) | `empaquetar.py` lo crea y comprueba que haga un libro sin usar nada de la computadora |
-| RF-020 | Modo lectura (pedido 2026-12-30) | Es la misma vista previa, con sus dos pestañas, en una ventana grande; al cerrar vuelve a la principal en la misma página. Muestra números, lomo y tapas por fuera |
+| RF-020 | Modo lectura (pedido 2026-12-30) | Es la misma vista previa, con sus dos pestañas, en una ventana grande; al cerrar vuelve a la principal en la misma página. Muestra números, tapas por fuera y el libro en 3D |
 | RF-021 | Ajustes por página (pedido 2026-12-30) | Mandan las elegidas, después pares o impares y al final el general; se cuentan sobre el PDF original. Vistas y libro coinciden |
-| RF-022 | Imprimir las tapas desde su ventana (pedido 2026-12-30) | Salen a tamaño real; si la hoja elegida es chica, avisa |
+| RF-022 | Imprimir o guardar las tapas y el lomo sin crear el libro, desde su ventana o la principal (pedido 2026-12-30) | Salen a tamaño real; si la hoja elegida es chica, avisa |
+| RF-023 | Libro en 3D (pedido 2026-12-30) | Ancho, alto y grosor en proporción real: el grosor es el del lomo o, sin lomo, el que suman las hojas según el papel elegido |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance
