@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QGridLayout, QGroupBox,
 from core.formatos import HOJAS_LIBRO, nombre_libro, patrones
 from core.pdf_utils import COLORES_LINEAS
 from ui.widgets.format_diagram import FormatDiagram
+from ui.widgets.custom_widgets import permitir_maximizar
 
 
 class BookletHelpDialog(QDialog):
@@ -13,6 +14,7 @@ class BookletHelpDialog(QDialog):
     
     def __init__(self, parent=None, hoja="a4"):
         super().__init__(parent)
+        permitir_maximizar(self)
         self.setWindowTitle("Cómo se arma cada libro")
         self.setMinimumWidth(940)
         layout = QVBoxLayout(self)

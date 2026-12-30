@@ -1,11 +1,28 @@
+import io
+
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QScrollArea, QGridLayout, QLabel, 
     QHBoxLayout, QRadioButton, QButtonGroup,
     QSpinBox, QGroupBox, QPushButton
 )
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from core.pdf_utils import COLORES_LINEAS
-from ui.widgets.custom_widgets import ResetSlider, pil_a_pixmap
+from ui.widgets.custom_widgets import ResetSlider
+
+
+def comprimir_hoja(caras):
+    """
+    Guarda las dos caras de una hoja como PNG: ocupan diez veces menos que las imágenes, y así
+    se pueden recordar todas las de un libro largo
+    """
+    comprimidas = []
+    for cara in caras:
+        archivo = io.BytesIO()
+        cara.save(archivo, "PNG", compress_level=1)
+        comprimidas.append(archivo.getvalue())
+    return tuple(comprimidas)
+
 
 class SheetViewer(QWidget):
     """
@@ -106,6 +123,7 @@ class SheetViewer(QWidget):
         # Scroll Area
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.verticalScrollBar().valueChanged.connect(self.soltar_las_que_no_se_ven)
         
         self.content_widget = QWidget()
         self.grid_layout = QGridLayout(self.content_widget)
@@ -168,7 +186,7 @@ class SheetViewer(QWidget):
         Muestra las hojas; cada una se arma recién cuando queda a la vista.
         
         Args:
-            hojas: ColaVisible que las consigue: índice -> (anverso, reverso)
+            hojas: ColaVisible que las consigue: índice -> lo que retorna comprimir_hoja
         """
         self.clean_layout()
         if self.hojas:
@@ -181,9 +199,15 @@ class SheetViewer(QWidget):
                 self.items.append(item)
                 self.grid_layout.addWidget(item, i, cara)
     
+    def soltar_las_que_no_se_ven(self):
+        for item in self.items:
+            if item.pixmap and item.visibleRegion().isEmpty():
+                item.soltar()
+    
     def hoja_llego(self, indice):
         for item in self.items[indice * 2:indice * 2 + 2]:
-            item.mostrar()
+            if not item.visibleRegion().isEmpty():
+                item.mostrar()
     
     def on_update_clicked(self):
         self.update_requested.emit()
@@ -242,8 +266,14 @@ class SheetItemWidget(QWidget):
         caras = self.hojas.obtener(self.indice)
         if caras:
             self.lista = True
-            self.pixmap = pil_a_pixmap(caras[self.cara])
+            self.pixmap = QPixmap()
+            self.pixmap.loadFromData(caras[self.cara], "PNG")
             self.update_image()
+    
+    def soltar(self):
+        """Libera la imagen; al volver a verse se abre de nuevo. Conserva su tamaño, para no mover las demás"""
+        self.lista, self.pixmap = False, None
+        self.lbl_img.clear()
         
     def set_zoom(self, zoom):
         self.zoom = zoom

@@ -22,7 +22,7 @@ from core.booklet_builder import (
     CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, comparar_patrones, contar_paginas, guardar_libro, preparar_numeracion,
     preparar_paginas
 )
-from core.cover_sheet import ancho_lomo_activo, imagen_lomo, opciones_de_hoja
+from core.cover_sheet import ancho_lomo_activo, anchos_lomo, imagen_lomo, opciones_de_hoja
 from core.image_utils import pisa_alguno, se_puede_abrir
 from core.image_transform_utils import SIN_AJUSTES, limpiar_ajuste
 from core.formatos import HOJAS_LIBRO, medida_cara, medida_libro, proporcion
@@ -31,13 +31,15 @@ from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
 from ui import preferencias
 from ui.background import Trabajos
-from ui.file_dialogs import guardar_como
+from ui.cover_output import SalidaTapas
+from ui.file_dialogs import carpeta_inicial, guardar_como
 from ui.page_source import ColaVisible, FuentePaginas
 from ui.dialogs.parts_dialog import PartsDialog
 from ui.dialogs.pattern_dialog import PatternDialog
 from ui.dialogs.modules_dialog import ModulesDialog, elegir_archivo_a_insertar, paginas_de_modulo
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
 from ui.viewers import ReadingWindow
+from ui.viewers.sheet_viewer import comprimir_hoja
 from ui.widgets import (
     PDFSection, BookletSection, OutputSection,
     PagesSection, PreviewSection
@@ -132,6 +134,10 @@ class MainWindow(QMainWindow):
         self.output_section.lines_changed.connect(self.on_lines_changed)
         self.output_section.tapas_changed.connect(self.update_preview)
         self.output_section.hoja_changed.connect(self.on_hoja_changed)
+        self.salida_tapas = SalidaTapas(
+            self, self.blank_insertion_config.get_config_dict, self.booklet_section.get_formato, self.elegir_destino_tapas
+        )
+        self.output_section.btn_tapas.setMenu(self.salida_tapas.crear_menu(self.output_section.btn_tapas))
         grid_layout.addWidget(self.output_section, 2, 0, 1, 2)
         
         # Distribución equitativa de columnas
@@ -505,6 +511,8 @@ class MainWindow(QMainWindow):
         paginas, reales = self.prepare_pages_for_booklet()
         visor, opciones = self.preview_section.viewer, self.opciones_libro()
         visor.set_numeracion(preparar_numeracion(opciones, paginas), reales, medida_libro(opciones.formato)[1])
+        medidas = tuple(medida / mm for medida in medida_libro(opciones.formato))
+        visor.set_medidas(medidas, anchos_lomo(len(paginas), self.blank_insertion_config.lomo["papel"])[0])
         visor.set_tapas(self.tapas_para_vista())
         self.preview_section.load_pages(paginas, excluidas)
     
@@ -531,7 +539,7 @@ class MainWindow(QMainWindow):
         ancho = ancho_lomo_activo(config)
         lomo = self.recordar("lomo", [config, formato], lambda: imagen_lomo(config, formato)) if ancho else None
         return {
-            **tapas, "lomo": lomo, "ancho_lomo": ancho * mm / medida_libro(formato)[0], "en_libro": self.tapas_en_libro()
+            **tapas, "lomo": lomo, "ancho_lomo": ancho * mm / medida_libro(formato)[0]
         }
     
     def tapas_en_libro(self):
@@ -694,6 +702,7 @@ class MainWindow(QMainWindow):
         salida = SalidaLibro(
             libro=os.path.splitext(self.file_path)[0] + "_booklet.pdf",
             pliego=seccion.son_tapas_aparte(), lomo_al_final=seccion.va_lomo_al_final(),
+            lomo_aparte=seccion.va_lomo_aparte(),
             separar=seccion.is_split_enabled(), reverso_al_reves=seccion.is_reverse_order_enabled(),
             grafica=seccion.get_grafica(), nitido=seccion.check_nitido.isChecked()
         )
@@ -730,6 +739,18 @@ class MainWindow(QMainWindow):
             "generar", "Generando el libro", lambda hilo: guardar_libro(*argumentos, hilo.informar),
             terminar, fallar, al_cancelar=lambda: seccion.set_generando(False)
         )
+    
+    def elegir_destino_tapas(self, titulo, sugerido):
+        """Dónde guardar las tapas: al principio, al lado del PDF y con su nombre. "" si se cancela"""
+        if self.file_path:
+            sugerido = f"{os.path.splitext(self.file_path)[0]}_{sugerido}"
+        else:
+            sugerido = os.path.join(carpeta_inicial("", False), sugerido)
+        ruta = guardar_como(self, titulo, sugerido, "Archivos PDF", "pdf")
+        if ruta and pisa_alguno([ruta], self.archivos_protegidos()):
+            QMessageBox.warning(self, "Advertencia", "Ese archivo lo usa el libro. Elegí otro nombre.")
+            return ""
+        return ruta
     
     def archivos_protegidos(self):
         """Los que usa el libro, aunque estén desactivados: nunca se escriben"""
@@ -1032,7 +1053,7 @@ class MainWindow(QMainWindow):
         )
         hojas = ColaVisible(
             self.trabajos, "hojas", "Armando las hojas",
-            lambda indices: {i: vista.crear(i) for i in indices}, por_tanda=2, parent=self
+            lambda indices: {i: comprimir_hoja(vista.crear(i)) for i in indices}, por_tanda=2, parent=self
         )
         self.preview_section.sheet_viewer.mostrar_hojas(hojas, vista.cantidad, vista.apaisada)
         self.estado_hojas_mostrado = self.estado_hojas()

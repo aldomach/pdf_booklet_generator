@@ -17,7 +17,7 @@ from .booklet_a4 import BookletA4
 from .booklet_a5 import BookletA5
 from .booklet_a7 import BookletA7
 from .booklet_a8 import BookletA8
-from .cover_sheet import agregar_hoja_lomo, crear_pliego_tapa
+from .cover_sheet import agregar_hoja_lomo, crear_pdf_lomo, crear_pliego_tapa
 from .formatos import ARMADOS, HOJAS_LIBRO, clave_armado, medida_cara, proporcion
 from .image_transform_utils import ajuste_de
 from .print_shop import crear_pdf_grafica
@@ -339,6 +339,7 @@ class SalidaLibro:
     libro: str
     pliego: bool = False
     lomo_al_final: bool = False
+    lomo_aparte: bool = False
     separar: bool = False
     reverso_al_reves: bool = False
     nitido: bool = False  # Colocar las páginas originales en lugar de convertirlas en imagen
@@ -351,6 +352,10 @@ class SalidaLibro:
     @property
     def ruta_pliego(self):
         return self._junto_al_libro("_tapa.pdf")
+    
+    @property
+    def ruta_lomo(self):
+        return self._junto_al_libro("_lomo.pdf")
     
     @property
     def ruta_grafica(self):
@@ -372,7 +377,7 @@ class SalidaLibro:
         """Todos los que van a quedar guardados, primero el libro"""
         return [
             *(self.rutas_caras if self.separar else [self.libro]),
-            *([self.ruta_pliego] if self.pliego else []), *([self.ruta_grafica] if self.grafica else [])
+            *([self.ruta_pliego] if self.pliego else []), *([self.ruta_lomo] if self.lomo_aparte else []), *([self.ruta_grafica] if self.grafica else [])
         ]
 
 
@@ -405,6 +410,9 @@ def _guardar_libro(documento, ajuste, opciones, config_tapas, salida, avance):
     if salida.lomo_al_final:
         agregar_hoja_lomo(libro, config_tapas, opciones.formato)
         aviso += "\nEl lomo está en la última hoja."
+    if salida.lomo_aparte:
+        crear_pdf_lomo(config_tapas, opciones.formato, salida.ruta_lomo, HOJAS_LIBRO[opciones.hoja].medidas)
+        aviso += f"\nLomo: {nombre(salida.ruta_lomo)}. Imprimilo al 100 % (sin ajustar a la página)."
     if salida.pliego:
         pliego = salida.ruta_pliego
         hoja = crear_pliego_tapa(config_tapas, opciones.formato, pliego)

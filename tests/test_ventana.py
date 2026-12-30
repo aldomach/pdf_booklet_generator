@@ -1,4 +1,5 @@
 """La ventana principal: abrir, generar, guardar y recuperar"""
+import io
 import json
 import os
 import shutil
@@ -207,7 +208,7 @@ class TestNoPerderArchivos(PruebaVentana):
         antes = open(self.pdf, "rb").read()
         
         def guardar_encima(dialogo):
-            dialogo.guardar_pliego()
+            dialogo.salida.guardar_pliego()
             return False
         
         with mock.patch.object(BlankInsertionDialog, "exec", guardar_encima), self.elegir_para_guardar(self.pdf):
@@ -343,7 +344,8 @@ class TestInsertar(PruebaVentana):
         esperar(v, lambda: len(visor.hojas.hechos) == 3)
         libro = pdf_to_images(self.ruta("libro_booklet.pdf"), dpi=72)
         for i in range(3):
-            self.assertEqual(self.colores(visor.hojas.hechos[i]), self.colores(libro[i * 2:i * 2 + 2]))
+            caras = [Image.open(io.BytesIO(cara)) for cara in visor.hojas.hechos[i]]
+            self.assertEqual(self.colores(caras), self.colores(libro[i * 2:i * 2 + 2]))
         
         numero = v.prepare_pages_for_booklet()[0][3].numero
         esperar(v, lambda: v.fuente.imagen(numero) is not None)
@@ -538,7 +540,7 @@ class TestGuardar(PruebaVentana):
             getattr(v.pages_section, f"set_{casilla}_enabled")(True)
         v.output_section.set_opciones({
             "cut_line": False, "fold_line": False, "bordes": True, "separar_caras": True,
-            "reverso_al_reves": False, "abrir_pdf": False, "salida_tapas": {"tapas": "aparte", "lomo_al_final": True}
+            "reverso_al_reves": False, "abrir_pdf": False, "salida_tapas": {"tapas": "aparte", "lomo_al_final": True, "lomo_aparte": False}
         })
         v.adjustment_config.update(rotation=90, x=5)
         return tapa
@@ -1293,7 +1295,7 @@ class TestElegirArchivos(PruebaVentana):
         with abrir(""), guardar(""):
             d.seleccionar_archivo()
             d.abrir_datos()
-            d.guardar_pliego()
+            d.salida.guardar_pliego()
             d.check_recordar.setChecked(False)
             d.seleccionar_imagen("foto_autor")
         self.assertEqual([os.path.normpath(r) for r in empezaron], [
@@ -1301,3 +1303,117 @@ class TestElegirArchivos(PruebaVentana):
             os.path.join(documentos, "pliego_tapa.pdf"), documentos
         ])
         self.assertFalse(BlankInsertionDialog({}, self.ventana).check_recordar.isChecked())
+
+
+class TestTapasSolas(PruebaVentana):
+    def con_tapas(self, lomo=True):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        datos, config = {"plantilla": "minimal", "titulo": "Uno"}, v.blank_insertion_config
+        for cara in (config.tapa, config.contratapa):
+            cara.update(origen="plantilla", plantilla=datos)
+        config.lomo.update(agregar=lomo, ancho=8, plantilla=datos)
+        v.pages_section.set_covers_enabled(True)
+        v.update_preview()
+        return v
+    
+    def medidas(self, nombre):
+        return [tuple(round(float(m)) for m in p.mediabox[2:]) for p in PdfReader(self.ruta(nombre)).pages]
+    
+    def test_lomo_en_otro_pdf_o_al_final(self):
+        v = self.con_tapas()
+        seccion = v.output_section
+        self.assertFalse(seccion.check_lomo.isChecked())  # Solo si se pide
+        self.generar(sobrescribir=True)
+        self.assertFalse(os.path.exists(self.ruta("libro_lomo.pdf")))
+        solo = len(self.medidas("libro_booklet.pdf"))
+        
+        seccion.check_lomo.setChecked(True)
+        self.generar(sobrescribir=True)
+        self.assertEqual(self.medidas("libro_lomo.pdf"), [(595, 842)])
+        self.assertEqual(len(self.medidas("libro_booklet.pdf")), solo)
+        self.assertIn("libro_lomo.pdf", self.avisos[-1][2])
+        
+        os.remove(self.ruta("libro_lomo.pdf"))
+        seccion.combo_lomo.setCurrentIndex(1)
+        self.generar(sobrescribir=True)
+        self.assertEqual(len(self.medidas("libro_booklet.pdf")), solo + 2)  # La hoja y su reverso
+        self.assertFalse(os.path.exists(self.ruta("libro_lomo.pdf")))
+        for indice in (0, 1):  # Se recuerda en la configuración
+            seccion.combo_lomo.setCurrentIndex(indice)
+            otra = self.nueva_ventana()
+            otra.output_section.set_opciones(seccion.get_opciones())
+            self.assertEqual(otra.output_section.get_opciones_tapas(), seccion.get_opciones_tapas())
+    
+    def test_desde_la_ventana_principal(self):
+        v = self.con_tapas()
+        boton, propuestas = v.output_section.btn_tapas, []
+        self.assertTrue(boton.isVisibleTo(v))
+        opciones = {a.text(): a for a in boton.menu().actions() if a.text()}
+        elegir = mock.patch.object(QFileDialog, "getSaveFileName", lambda *a: propuestas.append(a[2]) or (a[2], ""))
+        with elegir:
+            for texto in opciones:
+                if texto.startswith("Guardar"):
+                    opciones[texto].trigger()
+        self.assertEqual([os.path.basename(r) for r in propuestas], ["libro_tapas.pdf", "libro_pliego_tapa.pdf", "libro_lomo.pdf"])
+        self.assertEqual([len(self.medidas(os.path.basename(r))) for r in propuestas], [2, 1, 1])
+        self.assertEqual([a[0] for a in self.avisos], ["information"] * 3)
+        with self.elegir_para_guardar(self.pdf):
+            v.salida_tapas.guardar_caras()
+        self.assertEqual((self.avisos[-1][0], len(PdfReader(self.pdf).pages)), ("warning", 6))
+        
+        impresos = []
+        with mock.patch("ui.cover_output.imprimir_pdf", lambda archivo, titulo, hoja, padre: impresos.append(
+            (titulo, hoja, len(PdfReader(archivo).pages))
+        )):
+            for texto in opciones:
+                if texto.startswith("Imprimir"):
+                    opciones[texto].trigger()
+        self.assertEqual(impresos, [
+            ("Tapa y contratapa", "A4", 2), ("Pliego de tapa", "oficio (Legal, 216 × 356 mm)", 1), ("Lomo", "A4", 1)
+        ])
+        v.blank_insertion_config.lomo["agregar"] = False
+        boton.menu().aboutToShow.emit()
+        self.assertEqual([t for t, a in opciones.items() if not a.isEnabled()], [
+            "Imprimir el lomo solo...", "Guardar el lomo solo (PDF)..."
+        ])
+        v.pages_section.set_covers_enabled(False)
+        self.assertFalse(boton.isVisibleTo(v))
+
+
+class TestMemoriaYVentanas(PruebaVentana):
+    def test_las_hojas_que_no_se_ven_se_sueltan(self):
+        v = self.ventana
+        v.resize(900, 900)
+        v.show()
+        v.pdf_section.abrir(crear_pdf(self.carpeta, 80, "largo.pdf"))
+        v.preview_section.tabs.setCurrentIndex(1)
+        visor = v.preview_section.sheet_viewer
+        visor.on_update_clicked()
+        esperar(v, lambda: visor.items[0].pixmap)
+        barra = visor.scroll_area.verticalScrollBar()
+        alto = visor.items[0].height()
+        barra.setValue(barra.maximum())
+        esperar(v, lambda: visor.items[-1].pixmap)
+        self.assertIsNone(visor.items[0].pixmap)
+        self.assertEqual(visor.items[0].height(), alto)
+        self.assertLess(sum(1 for item in visor.items if item.pixmap), 12)
+        barra.setValue(0)
+        esperar(v, lambda: visor.items[0].pixmap)
+        self.assertIsNone(visor.items[-1].pixmap)
+    
+    def test_las_ventanas_grandes_se_pueden_maximizar(self):
+        from PySide6.QtCore import Qt
+        from ui.dialogs import BlankInsertionDialog, BookletHelpDialog, PageNumberingDialog, PagesExclusionDialog
+        from ui.dialogs.book_search_dialog import BookSearchDialog
+        from ui.dialogs.modules_dialog import ModulesDialog
+        from ui.dialogs.pdf_adjustment_dialog import PDFAdjustmentDialog
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        for dialogo in (
+            BlankInsertionDialog({}, v), PDFAdjustmentDialog(v.fuente, v.adjustment_config, v), BookletHelpDialog(v, "a4"),
+            PageNumberingDialog(v.page_numbering_config, v), PagesExclusionDialog({}, 6, v.fuente.miniaturas, v),
+            ModulesDialog({"modules": [], "modulos_sobre": "original"}, v, 6, []), BookSearchDialog(v.trabajos, {}, {}, v)
+        ):
+            with self.subTest(dialogo=type(dialogo).__name__):
+                self.assertTrue(dialogo.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)

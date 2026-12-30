@@ -19,6 +19,11 @@ class ResetSlider(QSlider):
             super().mousePressEvent(event)
 
 
+def permitir_maximizar(dialogo):
+    """Agrega el botón de maximizar, que las ventanas de diálogo no traen"""
+    dialogo.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+
+
 def pil_a_pixmap(imagen):
     """Convierte una imagen PIL a QPixmap; lo transparente queda blanco"""
     imagen = aplanar(imagen)

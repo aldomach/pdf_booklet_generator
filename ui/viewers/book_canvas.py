@@ -1,5 +1,5 @@
 """
-Dibujo del libro abierto, con la hoja que se da vuelta, el lomo y las tapas vistas por fuera
+Dibujo del libro abierto, con la hoja que se da vuelta; de las tapas desplegadas, y del libro en 3D
 """
 import math
 
@@ -7,12 +7,15 @@ from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSizeF, Qt, QVariantAn
 from PySide6.QtGui import QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import QWidget
 
+from .book_3d import INCLINACION_MAXIMA, dibujar_libro
+
 MESA = "#3b3a38"
 DURACION = 650  # Milisegundos que tarda una hoja en darse vuelta
 FRANJAS = 60  # En cuántas tiras se dibuja la hoja para que se vea curva
 CURVA = 0.75  # Cuánto se adelanta el borde de la hoja respecto del lomo, en radianes
 DISTANCIA = 4.5  # Desde dónde se mira, en anchos de página: menos es más perspectiva
 MARGEN_MINIMO, MARGEN_MAXIMO = 10, 34  # Según el alto disponible
+ANGULOS = (32, 14)  # Cómo aparece el libro en 3D: se ven la tapa y el lomo
 GROSOR = 9  # Píxeles que ocupa, a los costados, el canto de las demás hojas
 
 
@@ -59,6 +62,9 @@ class LienzoLibro(QWidget):
         self.escaladas = {}
         self.lomo, self.ancho_lomo = None, 0  # El ancho, en anchos de página
         self.afuera = None  # (contratapa, tapa) si se están viendo las tapas desplegadas
+        self.caras_3d, self.medidas_3d, self.texto_3d = None, (148, 210, 5), ""
+        self.angulos = ANGULOS  # Giro e inclinación
+        self.agarre = None
         self.animacion = QVariantAnimation(self)
         self.animacion.setDuration(DURACION)
         self.animacion.setStartValue(0.0)
@@ -92,13 +98,28 @@ class LienzoLibro(QWidget):
         return self.animacion.state() == QVariantAnimation.State.Running
     
     def poner_lomo(self, lomo, ancho):
-        """El lomo que se ve al costado del libro cerrado, o None"""
+        """El lomo que se ve entre las tapas desplegadas, o None"""
         self.lomo, self.ancho_lomo = lomo, ancho if lomo else 0
         self.update()
     
     def mostrar_afuera(self, tapas):
         """Muestra las tapas desplegadas, (contratapa, tapa); con None vuelve al libro"""
         self.afuera = tapas
+        self.terminar()
+    
+    def mostrar_3d(self, caras, medidas=None, texto=""):
+        """
+        Muestra el libro en tres dimensiones; con None vuelve al libro abierto.
+        
+        Args:
+            caras: Diccionario con "tapa", "contratapa" y "lomo" (este puede ser None)
+            medidas: (ancho, alto, grosor) en mm
+            texto: Lo que se escribe al pie
+        """
+        if caras:
+            self.medidas_3d, self.texto_3d = medidas, texto
+        self.caras_3d = caras
+        self.setCursor(Qt.CursorShape.OpenHandCursor if caras else Qt.CursorShape.PointingHandCursor)
         self.terminar()
     
     def margen(self):
@@ -143,6 +164,9 @@ class LienzoLibro(QWidget):
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor(MESA))
+        if self.caras_3d:
+            self._dibujar_3d(p)
+            return
         if self.afuera:
             self._dibujar_afuera(p)
             return
@@ -172,7 +196,6 @@ class LienzoLibro(QWidget):
         for dibujar in (self._dibujar_canto, self._dibujar_pagina):  # Primero lo de abajo, de los dos lados
             for pixmap, lado, hojas in lados:
                 dibujar(p, pixmap, lado, lomo, arriba, ancho, alto, hojas)
-        self._dibujar_lomo_cerrado(p, lomo, arriba, ancho, alto, avance)
         if avance is not None:
             self._dibujar_hoja(p, frente, dorso, angulo, lomo, arriba, ancho, alto, fondo_izquierdo, fondo_derecho)
     
@@ -207,20 +230,24 @@ class LienzoLibro(QWidget):
             degrade.setColorAt(donde, QColor(0, 0, 0, fuerza))
         p.fillRect(lugar, degrade)
     
-    def _dibujar_lomo_cerrado(self, p, lomo, arriba, ancho, alto, avance):
-        """Con el libro cerrado el lomo queda al costado de la tapa; al abrirlo se esconde"""
-        def lado(izquierda, derecha):
-            return (derecha is None) - (izquierda is None)  # -1 tapa, 1 contratapa, 0 abierto
-        
-        ahora, visible = lado(self.izquierda, self.derecha), 1
-        if avance is not None:
-            antes = lado(*self.anteriores)
-            if not antes or not ahora:
-                visible = avance if ahora else 1 - avance
-                ahora = ahora or antes
-        if ahora:
-            tramo = self.ancho_lomo * ancho * visible
-            self._dibujar_lomo(p, QRectF(lomo if ahora > 0 else lomo - tramo, arriba, tramo, alto))
+    def _dibujar_3d(self, p):
+        """El libro cerrado, que se gira arrastrándolo, y sus medidas al pie"""
+        ancho, alto, _ = self.medidas_3d
+        pagina_ancho, pagina_alto = self.pagina()
+        caras = {
+            nombre: self._a_medida(pixmap, *((pagina_ancho, pagina_alto) if nombre != "lomo" else (
+                pagina_alto * self.medidas_3d[2] / alto, pagina_alto
+            ))) if pixmap else None for nombre, pixmap in self.caras_3d.items()
+        }
+        renglon = self.fontMetrics().height() + 8
+        # Se dibuja en lo que se ve: agrandado, el libro se pasa de los bordes sin mover la ventana
+        dibujar_libro(
+            p, QRectF(self.rect()).adjusted(10, 10, -10, -10 - renglon), caras, self.medidas_3d, *self.angulos, self.zoom
+        )
+        p.setPen(QColor("#d8d5ce"))
+        p.drawText(
+            self.rect().adjusted(6, 0, -6, -6), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom), self.texto_3d
+        )
     
     def _dibujar_canto(self, p, _pixmap, lado, lomo, arriba, ancho, alto, hojas):
         """El canto de las hojas que hay debajo de una página, y la sombra sobre la mesa"""
@@ -300,14 +327,37 @@ class LienzoLibro(QWidget):
     
     def mousePressEvent(self, evento):
         self.setFocus()
-        if evento.button() == Qt.MouseButton.LeftButton:
+        if self.caras_3d:
+            self.agarre = evento.position(), self.angulos
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        elif evento.button() == Qt.MouseButton.LeftButton:
             ancho = self.pagina()[0]
             lomo = self.width() / 2 + self._corrimiento(self.izquierda, self.derecha, ancho)
             self.pedida.emit(1 if evento.position().x() >= lomo else -1)
     
+    def mouseMoveEvent(self, evento):
+        if self.agarre:
+            desde, (giro, inclinacion) = self.agarre
+            movido = evento.position() - desde
+            inclinacion = max(-INCLINACION_MAXIMA, min(INCLINACION_MAXIMA, inclinacion + movido.y() * 0.4))
+            self.angulos = (giro + movido.x() * 0.4) % 360, inclinacion
+            self.update()
+    
+    def mouseReleaseEvent(self, _evento):
+        if self.agarre:
+            self.agarre = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+    
+    def mouseDoubleClickEvent(self, evento):
+        if self.caras_3d:
+            self.angulos = ANGULOS
+            self.update()
+        else:
+            self.mousePressEvent(evento)  # Dos clics rápidos pasan dos hojas
+    
     def wheelEvent(self, evento):
         pasos = evento.angleDelta().y()
-        if evento.modifiers() & Qt.KeyboardModifier.ControlModifier:
+        if self.caras_3d or evento.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self.zoom_pedido.emit(10 if pasos > 0 else -10)
         elif self.height() > self.disponible.height() + 1:
             evento.ignore()  # Está agrandado: la rueda desplaza

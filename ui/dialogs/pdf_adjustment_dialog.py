@@ -2,6 +2,7 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QPushButton
 )
 from ui.widgets.pdf_adjustment_widget import PDFAdjustmentWidget
+from ui.widgets.custom_widgets import permitir_maximizar
 
 class PDFAdjustmentDialog(QDialog):
     """
@@ -10,6 +11,7 @@ class PDFAdjustmentDialog(QDialog):
     """
     def __init__(self, fuente, current_config=None, parent=None):
         super().__init__(parent)
+        permitir_maximizar(self)
         self.setWindowTitle("Ajustar PDF")
         self.resize(1200, 800)
         self.setModal(True)

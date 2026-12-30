@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from core.page_ranges import escribir_rangos, leer_rangos
 from ui.viewers import BasicViewer
+from ui.widgets.custom_widgets import permitir_maximizar
 
 
 class PagesExclusionDialog(QDialog):
@@ -20,6 +21,7 @@ class PagesExclusionDialog(QDialog):
     
     def __init__(self, current_config=None, total_pages=0, miniaturas=None, parent=None):
         super().__init__(parent)
+        permitir_maximizar(self)
         self.setWindowTitle("Configurar Exclusión de Páginas")
         self.setMinimumSize(800, 600)
         

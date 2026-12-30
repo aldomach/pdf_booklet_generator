@@ -15,6 +15,7 @@ from core.image_utils import contar_paginas_pdf
 from core.page_ranges import leer_rangos
 from core.pdf_utils import normalizar_modulo, posicion_de_modulo
 from ui.file_dialogs import filtro
+from ui.widgets.custom_widgets import permitir_maximizar
 
 
 def elegir_archivo_a_insertar(parent):
@@ -181,6 +182,7 @@ class ModulesDialog(QDialog):
             excluidas: Las que se excluyen, si las hay
         """
         super().__init__(parent)
+        permitir_maximizar(self)
         self.setWindowTitle("Insertar Páginas")
         self.setMinimumSize(920, 440)
         self.original_config = current_config or {}

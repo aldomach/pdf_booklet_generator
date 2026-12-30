@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from core.book_search import (
     buscar_libros, datos_de_edicion, guardar_imagenes, imagenes_de, nombre_edicion, traer_libro, traer_miniaturas
 )
+from ui.widgets.custom_widgets import permitir_maximizar
 
 LARGO_MUESTRA = 220
 # Empiezan sin marcar: suelen estar en otro idioma o no hacer falta
@@ -46,6 +47,7 @@ class BookSearchDialog(QDialog):
             recuerdo: Diccionario donde queda la búsqueda al cerrar, para seguir desde ahí la próxima vez
         """
         super().__init__(parent)
+        permitir_maximizar(self)
         self.setWindowTitle("Buscar datos del libro")
         self.resize(780, 760)
         self.trabajos, self.etiquetas, self.actuales = trabajos, etiquetas, actuales

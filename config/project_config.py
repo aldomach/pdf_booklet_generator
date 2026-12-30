@@ -15,7 +15,7 @@ ESQUEMA = {
     "hoja": str, "tipo": int, "patron": int, "cut_line": bool, "fold_line": bool, "bordes": bool,
     "modules_enabled": bool, "covers_enabled": bool, "exclusion_enabled": bool,
     "separar_caras": bool, "reverso_al_reves": bool, "abrir_pdf": bool, "nitido": bool,
-    "salida_tapas": {"tapas": str, "lomo_al_final": bool},
+    "salida_tapas": {"tapas": str, "lomo_al_final": bool, "lomo_aparte": bool},
     "grafica": {"crear": bool, "sangrado": int, "margen": int},
     "ajuste": {
         "rotation": NUMERO, "flip_h": bool, "flip_v": bool, "scale": NUMERO, "x": NUMERO, "y": NUMERO,

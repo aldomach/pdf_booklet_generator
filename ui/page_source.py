@@ -92,7 +92,8 @@ class FuentePaginas(QObject):
     """Páginas del PDF abierto, para todas las vistas previas"""
     
     llego = Signal(int)  # número de página
-    PAGINAS_EN_MEMORIA = 60
+    MEMORIA = 160e6  # Bytes para las páginas convertidas; ubicadas ocupan aparte, y son menos
+    UBICADAS = 12
     
     def __init__(self, trabajos, documento, total, dpi, ajuste, parent=None, proporcion=PROPORCION_PAGINA):
         super().__init__(parent)
@@ -108,13 +109,15 @@ class FuentePaginas(QObject):
     def set_dpi(self, dpi):
         """Cambia la calidad"""
         self.anteriores = self.ubicadas
+        # Una A4 a esa calidad, en color. Siempre tienen que entrar varias tandas
+        limite = max(20, min(60, int(self.MEMORIA / (8.27 * dpi * 11.7 * dpi * 3))))
         self.ubicadas = {}
         if self.paginas:
             self.paginas.cerrar()
         self.paginas = ColaVisible(
             self.trabajos, "paginas", "Preparando páginas",
             lambda numeros: self.documento.convertir(numeros, dpi),
-            por_tanda=8, limite=self.PAGINAS_EN_MEMORIA, parent=self
+            por_tanda=8, limite=limite, parent=self
         )
         self.paginas.llego.connect(self.llego)
     
@@ -153,7 +156,8 @@ class FuentePaginas(QObject):
         if original is None:
             return self.anteriores.get(numero)
         if numero not in self.ubicadas:
-            if len(self.ubicadas) >= self.PAGINAS_EN_MEMORIA:
+            self.anteriores.pop(numero, None)
+            if len(self.ubicadas) >= self.UBICADAS:
                 self.ubicadas.pop(next(iter(self.ubicadas)))
             self.ubicadas[numero] = ubicar(original, numero, self.ajuste, self.proporcion)
         return self.ubicadas[numero]

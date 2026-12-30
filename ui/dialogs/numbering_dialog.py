@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QSpinBox, QRadioButton, QPushButton, QLabel,
     QDialogButtonBox, QGridLayout, QColorDialog, QTextEdit
 )
+from ui.widgets.custom_widgets import permitir_maximizar
 
 
 class PageNumberingDialog(QDialog):
@@ -13,6 +14,7 @@ class PageNumberingDialog(QDialog):
     
     def __init__(self, config, parent=None):
         super().__init__(parent)
+        permitir_maximizar(self)
         self.setWindowTitle("Configurar Numeración de Página")
         self.config = config
         

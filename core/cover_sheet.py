@@ -192,6 +192,26 @@ def dibujar_con_borde(c, imagen, x, y, ancho, alto, izquierda=0, derecha=0, arri
             draw_image(c, imagen.crop(recorte), px, py, pw, ph)
 
 
+def dibujar_lomo_solo(c, config, formato, hoja):
+    """Dibuja el lomo a tamaño real, en el medio de una hoja y con marcas de corte"""
+    # Siempre a lo largo de la hoja: el lomo de un A5 mide casi lo mismo que el lado corto
+    ancho, alto = ancho_lomo_activo(config) * mm, medida_libro(formato)[1]
+    imagen = imagen_lomo(config, formato)
+    if hoja[0] > hoja[1]:
+        imagen = imagen.rotate(-90, expand=True)
+        ancho, alto = alto, ancho
+    x, y = (hoja[0] - ancho) / 2, (hoja[1] - alto) / 2
+    draw_image(c, imagen, x, y, ancho, alto)
+    dibujar_marcas(c, x, y, ancho, alto)
+
+
+def crear_pdf_lomo(config, formato, output_pdf, hoja):
+    """Crea un PDF solo con el lomo, en una hoja de esas medidas"""
+    c = canvas.Canvas(output_pdf, pagesize=hoja)
+    dibujar_lomo_solo(c, config, formato, hoja)
+    c.save()
+
+
 def agregar_hoja_lomo(pdf, config, formato):
     """
     Agrega el lomo solo, a tamaño real, en una hoja al final de un PDF ya creado. Suma también
@@ -206,18 +226,9 @@ def agregar_hoja_lomo(pdf, config, formato):
         ultima = writer.pages[-1].mediabox
         hoja = float(ultima.width), float(ultima.height)
         
-        # Siempre a lo largo de la hoja: el lomo de un A5 mide casi lo mismo que el lado corto
-        ancho, alto = ancho_lomo_activo(config) * mm, medida_libro(formato)[1]
-        imagen = imagen_lomo(config, formato)
-        if hoja[0] > hoja[1]:
-            imagen = imagen.rotate(-90, expand=True)
-            ancho, alto = alto, ancho
-        
         paquete = io.BytesIO()
         c = canvas.Canvas(paquete, pagesize=hoja)
-        x, y = (hoja[0] - ancho) / 2, (hoja[1] - alto) / 2
-        draw_image(c, imagen, x, y, ancho, alto)
-        dibujar_marcas(c, x, y, ancho, alto)
+        dibujar_lomo_solo(c, config, formato, hoja)
         c.showPage()
         c.showPage()
         c.save()

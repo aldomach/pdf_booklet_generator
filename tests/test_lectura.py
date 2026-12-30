@@ -5,8 +5,9 @@ import unittest
 from core.pdf_utils import numero_en_libro
 from tests.test_ventana import PruebaVentana, elegir_en_menu
 from tests.ayudas import app, crear_pdf, esperar
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
+from ui.viewers.book_3d import INCLINACION_MAXIMA, caras_visibles
 from ui.viewers.book_canvas import curvar_hoja
 
 
@@ -213,12 +214,10 @@ class TestNumerosYLomo(PruebaVentana):
         self.assertEqual(numerados, list(range(4, 12)))
         self.assertEqual([numero_en_libro(n, visor.reales, visor.numeracion) for n in (3, 4, 11, 12)], [None, "7", "14", None])
     
-    def test_lomo_y_tapas_por_fuera(self):
+    def test_tapas_por_fuera(self):
         v, visor = self.preparar(agregar=True, ancho=14.85)
         lienzo = visor.lienzo
-        self.assertIsNotNone(lienzo.lomo)
         self.assertAlmostEqual(lienzo.ancho_lomo, 0.1, places=2)  # Una A5 mide 148,5 mm
-        visor.grab()
         visor.btn_afuera.click()
         self.assertEqual(visor.info_label.text(), "Tapas por fuera")
         self.assertEqual(len(lienzo.afuera), 2)
@@ -232,7 +231,6 @@ class TestNumerosYLomo(PruebaVentana):
         
         # Con las tapas aparte el libro no las lleva, pero por fuera se siguen viendo
         v.output_section.combo_tapas.setCurrentIndex(1)
-        self.assertIsNone(lienzo.lomo)
         visor.btn_afuera.click()
         self.assertIsNotNone(lienzo.lomo)
         v.blank_insertion_config.lomo["agregar"] = False
@@ -242,6 +240,62 @@ class TestNumerosYLomo(PruebaVentana):
         v.pages_section.set_covers_enabled(False)
         self.assertIsNone(lienzo.afuera)
         self.assertFalse(visor.btn_afuera.isVisibleTo(visor))
+    
+    def test_3d_con_medidas_reales(self):
+        """El grosor es el del lomo; sin lomo, lo que suman las hojas. Sigue los cambios del libro"""
+        v, visor = self.preparar(agregar=True, ancho=12)
+        lienzo = visor.lienzo
+        visor.btn_afuera.click()
+        visor.btn_3d.click()
+        self.assertFalse(visor.btn_afuera.isChecked())
+        self.assertIsNone(lienzo.afuera)
+        for medida, esperada in zip(lienzo.medidas_3d, (148.5, 210, 12)):
+            self.assertAlmostEqual(medida, esperada, delta=0.1)
+        self.assertIn("lomo de 12 mm (las hojas suman 0,8 mm)", lienzo.texto_3d)  # 16 páginas de 80 g
+        visor.grab()
+        v.blank_insertion_config.lomo["agregar"] = False
+        v.update_preview()
+        self.assertAlmostEqual(lienzo.medidas_3d[2], 0.8)
+        v.booklet_section.set_type_index(1)
+        self.assertAlmostEqual(lienzo.medidas_3d[1], 148.5, delta=0.1)
+        
+        # Arrastrar gira, y no pasa la hoja; doble clic vuelve al principio
+        inicial, centro = lienzo.angulos, lienzo.rect().center()
+        QTest.mousePress(lienzo, Qt.MouseButton.LeftButton, pos=centro)
+        QTest.mouseMove(lienzo, centro + QPoint(50, 1000))
+        QTest.mouseRelease(lienzo, Qt.MouseButton.LeftButton, pos=centro)
+        self.assertAlmostEqual(lienzo.angulos[0], inicial[0] + 20)
+        self.assertEqual(lienzo.angulos[1], INCLINACION_MAXIMA)
+        self.assertEqual(visor.current_spread, 0)
+        visor.grab()
+        QTest.mouseDClick(lienzo, Qt.MouseButton.LeftButton, pos=centro)
+        self.assertEqual(lienzo.angulos, inicial)
+        visor.go_next()
+        self.assertIsNone(lienzo.caras_3d)
+        self.assertFalse(visor.btn_3d.isChecked())
+        
+        # Sin tapas se arma con la primera y la última página
+        v.pages_section.set_covers_enabled(False)
+        visor.btn_3d.click()
+        self.assertIsNone(lienzo.caras_3d["lomo"])
+        esperar(v, lambda: v.fuente.imagen(1) is not None)
+        visor.grab()
+    
+    def test_3d_que_caras_se_ven(self):
+        def ver(giro, inclinacion):
+            return {nombre for nombre, *_ in caras_visibles(148, 210, 12, giro, inclinacion)}
+        
+        self.assertEqual(ver(0, 0), {"tapa"})
+        self.assertEqual(ver(180, 0), {"contratapa"})
+        self.assertEqual(ver(30, 10), {"tapa", "lomo", "arriba"})
+        self.assertEqual(ver(-30, -10), {"tapa", "canto", "abajo"})
+        self.assertEqual(ver(150, 10), {"contratapa", "lomo", "arriba"})
+        # De frente conserva las proporciones y no se espeja
+        _, plano, luz = caras_visibles(148, 210, 12, 0, 0)[0]
+        (x1, y1), (x2, _), (_, y3), _ = plano
+        self.assertAlmostEqual((x2 - x1) / (y3 - y1), 148 / 210)
+        self.assertTrue(x1 < x2 and y1 < y3)
+        self.assertAlmostEqual(luz, 1)
 
 
 # Las de la ventana ya corren en su archivo

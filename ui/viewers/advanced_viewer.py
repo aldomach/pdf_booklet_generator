@@ -44,6 +44,7 @@ class AdvancedViewer(QWidget):
         self.zoom_level = 1.0  # Default 100%
         self.numeracion, self.reales, self.alto_pagina = None, 0, 842
         self.tapas = None
+        self.medidas, self.grosor_hojas = (148.5, 210), 0
         self.init_ui()
     
     def init_ui(self):
@@ -158,9 +159,15 @@ class AdvancedViewer(QWidget):
             "QPushButton { font-size: 9pt; padding: 3px 8px; }"
             "QPushButton:checked { background-color: palette(highlight); color: palette(highlighted-text); }"
         )
-        self.btn_afuera.clicked.connect(self.mostrar_tapas)
+        self.btn_afuera.clicked.connect(lambda: self.ver_cerrado(self.btn_afuera))
         self.btn_afuera.hide()
         toolbar_layout.addWidget(self.btn_afuera)
+        self.btn_3d = QPushButton("3D")
+        self.btn_3d.setCheckable(True)
+        self.btn_3d.setToolTip("Ver el libro terminado, con sus medidas reales. Se gira arrastrándolo")
+        self.btn_3d.setStyleSheet(self.btn_afuera.styleSheet())
+        self.btn_3d.clicked.connect(lambda: self.ver_cerrado(self.btn_3d))
+        toolbar_layout.addWidget(self.btn_3d)
         
         self.btn_leer = QPushButton("Modo lectura")
         self.btn_leer.setToolTip("Hojear el libro en una ventana grande o en pantalla completa (F11)")
@@ -254,7 +261,7 @@ class AdvancedViewer(QWidget):
         
         Args:
             tapas: Diccionario con "tapa", "contratapa" y "lomo" (imágenes; lomo puede ser None),
-                   "ancho_lomo" en anchos de página, y "en_libro": si están entre las páginas
+                   "ancho_lomo" en anchos de página
         """
         self.tapas = tapas
         self.btn_afuera.setVisible(bool(tapas))
@@ -262,17 +269,57 @@ class AdvancedViewer(QWidget):
             self.btn_afuera.setChecked(False)
         self.mostrar_tapas()
     
+    def set_medidas(self, medidas, grosor_hojas):
+        """
+        Args:
+            medidas: (ancho, alto) del libro terminado, en mm
+            grosor_hojas: Lo que suman sus hojas, en mm
+        """
+        self.medidas, self.grosor_hojas = medidas, grosor_hojas
+    
+    def ver_cerrado(self, boton):
+        """Muestra las tapas desplegadas o el libro en 3D, según el botón; con None, el libro abierto"""
+        for otro in (self.btn_afuera, self.btn_3d):
+            if otro is not boton:
+                otro.setChecked(False)
+        self.mostrar_tapas()
+        self.lienzo.setFocus()
+    
     def mostrar_tapas(self):
-        """Pone el lomo, y las tapas desplegadas si están elegidas"""
+        """Pasa al lienzo lo que corresponde al botón marcado"""
         tapas, afuera = self.tapas, self.btn_afuera.isChecked()
-        con_lomo = tapas and tapas["lomo"] and (afuera or tapas["en_libro"])
+        con_lomo = tapas and tapas["lomo"]
         self.lienzo.poner_lomo(
             pil_a_pixmap(tapas["lomo"]) if con_lomo else None, tapas["ancho_lomo"] if con_lomo else 0
         )
         self.lienzo.mostrar_afuera(
             tuple(pil_a_pixmap(tapas[cara]) for cara in ("contratapa", "tapa")) if afuera else None
         )
+        self.lienzo.mostrar_3d(*(self.libro_3d() if self.btn_3d.isChecked() and self.pages else (None,)))
         self.info_label.setText(self._describir_paginas())
+    
+    def libro_3d(self):
+        """Caras, medidas y texto para LienzoLibro.mostrar_3d"""
+        def mm(valor):
+            return f"{valor:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+        
+        ancho, alto = self.medidas
+        if self.tapas:
+            tapa, contratapa, lomo = (self.tapas[cara] for cara in ("tapa", "contratapa", "lomo"))
+        else:
+            tapa, contratapa, lomo = self._conseguir(self.pages[0]), self._conseguir(self.pages[-1]), None
+            if self.fuente:
+                self.numeros_visibles |= {p.numero for p in (self.pages[0], self.pages[-1]) if isinstance(p, PaginaPdf)}
+        hojas = f"las hojas suman {mm(self.grosor_hojas)} mm"
+        if lomo:
+            grosor = self.tapas["ancho_lomo"] * ancho
+            texto = f"lomo de {mm(grosor)} mm ({hojas})"
+        else:
+            grosor, texto = self.grosor_hojas, hojas
+        caras = {"tapa": pil_a_pixmap(tapa), "contratapa": pil_a_pixmap(contratapa), "lomo": pil_a_pixmap(lomo) if lomo else None}
+        texto = f"{mm(ancho / 10)} × {mm(alto / 10)} cm, {texto}. Arrastralo para girarlo; doble clic, como al principio"
+        # Menos de medio milímetro no se ve: un cuadernillo de una hoja también tiene su canto
+        return caras, (ancho, alto, max(0.5, grosor)), texto
     
     def on_zoom_changed(self, value):
         """Maneja cambios en el zoom"""
@@ -467,6 +514,8 @@ class AdvancedViewer(QWidget):
         """Texto con las páginas a la vista, por ejemplo "Pág. 4-5 de 20" o "Tapa" """
         if self.btn_afuera.isChecked():
             return "Tapas por fuera"
+        if self.btn_3d.isChecked():
+            return "Libro en 3D"
         if not self.pages:
             return "Sin páginas"
         textos = []
@@ -492,6 +541,9 @@ class AdvancedViewer(QWidget):
     def update_buttons(self):
         """Actualiza el estado de los botones de navegación"""
         self.btn_leer.setEnabled(bool(self.pages))
+        self.btn_3d.setEnabled(bool(self.pages))
+        if self.btn_3d.isChecked():
+            self.mostrar_tapas()  # Pueden haber cambiado la tapa, las medidas o la cantidad de hojas
         self.campo_ir.setEnabled(bool(self.pages))
         self.btn_first.setEnabled(self.current_spread > 0)
         self.btn_prev.setEnabled(self.current_spread > 0)
@@ -503,11 +555,10 @@ class AdvancedViewer(QWidget):
         return Image.new('RGB', (595, 842), 'white')
     
     def cerrar_afuera(self):
-        """Si se estaban viendo las tapas por fuera, vuelve al libro. Retorna si hizo falta"""
-        estaba = self.btn_afuera.isChecked()
+        """Si se estaba viendo por fuera o en 3D, vuelve al libro abierto. Retorna si hizo falta"""
+        estaba = self.btn_afuera.isChecked() or self.btn_3d.isChecked()
         if estaba:
-            self.btn_afuera.setChecked(False)
-            self.mostrar_tapas()
+            self.ver_cerrado(None)
         return estaba
     
     def go_previous(self):
