@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from core.page_ranges import escribir_rangos, leer_rangos
 from ui.viewers import BasicViewer
-from ui.widgets.custom_widgets import permitir_maximizar
+from ui.widgets.custom_widgets import permitir_maximizar, resaltar_pestanas
 
 
 class PagesExclusionDialog(QDialog):
@@ -47,6 +47,7 @@ class PagesExclusionDialog(QDialog):
         
         # Pestañas: Texto vs Visual
         tabs = QTabWidget()
+        resaltar_pestanas(tabs)
         
         # ===== TAB 1: Modo Texto =====
         text_tab = QWidget()

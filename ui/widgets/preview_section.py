@@ -15,6 +15,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from ui.viewers import AdvancedViewer
 from ui.viewers.sheet_viewer import SheetViewer
+from ui.widgets.custom_widgets import resaltar_pestanas
 from ui.widgets.task_panel import TaskPanel
 from core.booklet_builder import CALIDADES
 
@@ -41,6 +42,7 @@ class PreviewSection(QGroupBox):
         
         # Tabs
         self.tabs = QTabWidget()
+        resaltar_pestanas(self.tabs)
         
         # Calidad de las vistas, en la esquina de las pestañas
         esquina = QWidget()

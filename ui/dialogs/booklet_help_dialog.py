@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QGridLayout, QGroupBox,
 from core.formatos import HOJAS_LIBRO, nombre_libro, patrones
 from core.pdf_utils import COLORES_LINEAS
 from ui.widgets.format_diagram import FormatDiagram
-from ui.widgets.custom_widgets import permitir_maximizar
+from ui.widgets.custom_widgets import permitir_maximizar, resaltar_pestanas
 
 
 class BookletHelpDialog(QDialog):
@@ -20,6 +20,7 @@ class BookletHelpDialog(QDialog):
         layout = QVBoxLayout(self)
         
         tabs = QTabWidget()
+        resaltar_pestanas(tabs)
         for clave, datos in HOJAS_LIBRO.items():
             pagina = QWidget()
             grilla = QGridLayout(pagina)

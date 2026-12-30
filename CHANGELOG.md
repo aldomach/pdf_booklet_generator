@@ -105,6 +105,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Cambiado
 - La ventana de tapas se abre en "Datos del libro"
+- La pestaña elegida se pinta con el color de resalte, para distinguirla en cualquier pantalla
 - La numeración muestra por defecto solo el número, y no "número/total". Lo ya guardado no cambia
 - "Editar acá" dice dónde inserta: antes, entre o después de qué páginas
 - Ventana de tapas: tapa, contratapa y lomo en una sola pestaña, junto con el diseño, las letras y los colores. Los controles tienen más lugar y no se pueden achicar hasta cortarse

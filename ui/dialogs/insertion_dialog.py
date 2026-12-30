@@ -33,7 +33,7 @@ from ui.cover_output import SalidaTapas
 from ui.dialogs.book_search_dialog import BookSearchDialog
 from ui.file_dialogs import carpeta_inicial, filtro, guardar_como
 from ui.widgets.cover_faces_view import CoverFacesView
-from ui.widgets.custom_widgets import pil_a_pixmap, permitir_maximizar
+from ui.widgets.custom_widgets import pil_a_pixmap, permitir_maximizar, resaltar_pestanas
 from ui.widgets.image_adjust_panel import ImageAdjustPanel
 from ui.widgets.output_section import llenar_combo_hojas
 from ui.widgets.palette_picker import PalettePicker
@@ -169,6 +169,7 @@ class BlankInsertionDialog(QDialog):
         derecha = QVBoxLayout(lado_derecho)
         derecha.setContentsMargins(0, 0, 0, 0)
         self.tabs = QTabBar()
+        resaltar_pestanas(self.tabs)
         self.tabs.setExpanding(True)
         self.tabs.addTab("Datos del libro")
         self.tabs.addTab("Tapa, contratapa y lomo")
@@ -178,6 +179,7 @@ class BlankInsertionDialog(QDialog):
         panel = QWidget()
         layout = QVBoxLayout(panel)
         self.selector_cara = QTabBar()
+        resaltar_pestanas(self.selector_cara)
         self.selector_cara.setExpanding(True)
         self.selector_cara.setDrawBase(False)
         for parte in PARTES:

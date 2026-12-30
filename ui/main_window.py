@@ -9,9 +9,9 @@ from PIL import Image
 from reportlab.lib.units import mm
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QGridLayout, 
-    QFileDialog, QMessageBox, QApplication
+    QFileDialog, QMessageBox, QApplication, QTabWidget
 )
-from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplication
+from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplication, QPalette
 from PySide6.QtCore import QUrl, Qt, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
@@ -280,6 +280,10 @@ class MainWindow(QMainWindow):
         """Reaplica los estilos propios: Qt no recalcula sus colores al cambiar el tema"""
         # Recargar el estilo: al volver a oscuro, Qt deja el color de resalte igual al fondo
         QApplication.setStyle(QApplication.style().objectName())
+        # Con pestañas de estilo propio, Qt no les avisa a los colores de lo que tienen adentro
+        for pestanas in self.findChildren(QTabWidget):
+            pestanas.setPalette(QApplication.palette())
+            pestanas.setPalette(QPalette())
         for widget in self.findChildren(QWidget):
             estilo = widget.styleSheet()
             if estilo:

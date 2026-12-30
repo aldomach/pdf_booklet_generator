@@ -14,6 +14,7 @@ from tests.ayudas import app, carpeta_temporal, crear_pdf, esperar, usar_prefere
 from PIL import Image
 from pypdf import PdfReader
 from PySide6.QtCore import QStandardPaths
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 import ui.main_window as modulo
 from ui import file_dialogs
@@ -1417,3 +1418,16 @@ class TestMemoriaYVentanas(PruebaVentana):
         ):
             with self.subTest(dialogo=type(dialogo).__name__):
                 self.assertTrue(dialogo.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
+    
+    def test_las_pestanas_siguen_el_tema(self):
+        """Al cambiar de tema con la ventana abierta, todo lo de adentro toma los colores nuevos"""
+        v = self.ventana
+        v.show()
+        for color in ("#101010", "#fafafa"):
+            paleta = app.palette()
+            paleta.setColor(QPalette.ColorRole.WindowText, QColor(color))
+            app.setPalette(paleta)
+            self.addCleanup(app.setPalette, QPalette())
+            v.refrescar_estilos()
+            app.processEvents()
+            self.assertEqual(v.preview_section.tabs.palette().windowText().color().name(), color)
