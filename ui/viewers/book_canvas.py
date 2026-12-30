@@ -1,24 +1,18 @@
 """
-Modo lectura: el libro abierto en una ventana grande o en pantalla completa, que se hojea.
-
-Es el mismo visor de la ventana principal (AdvancedViewer), con el libro dibujado en un solo
-lienzo para poder animar la hoja que se da vuelta.
+Dibujo del libro abierto, con la hoja que se da vuelta, el lomo y las tapas vistas por fuera
 """
 import math
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSizeF, Qt, QVariantAnimation, Signal
-from PySide6.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QShortcut
-from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
-
-from ui.widgets.custom_widgets import pil_a_pixmap
-from .advanced_viewer import AdvancedViewer
+from PySide6.QtGui import QColor, QLinearGradient, QPainter
+from PySide6.QtWidgets import QWidget
 
 MESA = "#3b3a38"
 DURACION = 650  # Milisegundos que tarda una hoja en darse vuelta
 FRANJAS = 60  # En cuántas tiras se dibuja la hoja para que se vea curva
 CURVA = 0.75  # Cuánto se adelanta el borde de la hoja respecto del lomo, en radianes
 DISTANCIA = 4.5  # Desde dónde se mira, en anchos de página: menos es más perspectiva
-MARGEN = 34
+MARGEN_MINIMO, MARGEN_MAXIMO = 10, 34  # Según el alto disponible
 GROSOR = 9  # Píxeles que ocupa, a los costados, el canto de las demás hojas
 
 
@@ -47,6 +41,7 @@ class LienzoLibro(QWidget):
     """Dibuja el libro abierto y la hoja que se está dando vuelta"""
     
     pedida = Signal(int)  # 1 para pasar la hoja, -1 para volver
+    extremo_pedido = Signal(int)  # -1 para ir a la tapa, 1 a la contratapa
     zoom_pedido = Signal(int)
     
     def __init__(self, parent=None):
@@ -62,6 +57,8 @@ class LienzoLibro(QWidget):
         self.zoom, self.proporcion = 1.0, 297 / 210
         self.disponible = QSizeF(800, 600)
         self.escaladas = {}
+        self.lomo, self.ancho_lomo = None, 0  # El ancho, en anchos de página
+        self.afuera = None  # (contratapa, tapa) si se están viendo las tapas desplegadas
         self.animacion = QVariantAnimation(self)
         self.animacion.setDuration(DURACION)
         self.animacion.setStartValue(0.0)
@@ -94,18 +91,33 @@ class LienzoLibro(QWidget):
     def esta_animando(self):
         return self.animacion.state() == QVariantAnimation.State.Running
     
+    def poner_lomo(self, lomo, ancho):
+        """El lomo que se ve al costado del libro cerrado, o None"""
+        self.lomo, self.ancho_lomo = lomo, ancho if lomo else 0
+        self.update()
+    
+    def mostrar_afuera(self, tapas):
+        """Muestra las tapas desplegadas, (contratapa, tapa); con None vuelve al libro"""
+        self.afuera = tapas
+        self.terminar()
+    
+    def margen(self):
+        return max(MARGEN_MINIMO, min(MARGEN_MAXIMO, self.disponible.height() * 0.045))
+    
     def acomodar(self, disponible, zoom, proporcion):
         """Calcula el tamaño de las páginas para que el libro entre en ese lugar"""
         self.disponible, self.zoom, self.proporcion = QSizeF(disponible), zoom, proporcion
         self.escaladas.clear()
         ancho, alto = self.pagina()
-        self.setMinimumSize(round(2 * ancho + 2 * MARGEN), round(alto + 2 * MARGEN))
+        margen = self.margen()
+        self.setMinimumSize(int(2 * ancho + 2 * margen), int(alto + 2 * margen))
         self.update()
     
     def pagina(self):
         """Ancho y alto de una página en pantalla"""
+        margen = self.margen()
         alto = min(
-            self.disponible.height() - 2 * MARGEN, (self.disponible.width() - 2 * MARGEN) / 2 * self.proporcion
+            self.disponible.height() - 2 * margen, (self.disponible.width() - 2 * margen) / 2 * self.proporcion
         )
         alto = max(80, alto) * self.zoom
         return alto / self.proporcion, alto
@@ -113,14 +125,15 @@ class LienzoLibro(QWidget):
     # Dibujo
     def _a_medida(self, pixmap, ancho, alto):
         """La página al tamaño exacto de la pantalla: achicarla de una vez se lee mejor"""
-        if pixmap.cacheKey() not in self.escaladas:
+        clave = pixmap.cacheKey(), round(ancho, 1), round(alto, 1)
+        if clave not in self.escaladas:
             puntos = self.devicePixelRatioF()
             chica = pixmap.scaled(
                 max(1, round(ancho * puntos)), max(1, round(alto * puntos)),
                 Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation
             )
-            self.escaladas[pixmap.cacheKey()] = chica
-        return self.escaladas[pixmap.cacheKey()]
+            self.escaladas[clave] = chica
+        return self.escaladas[clave]
     
     def _corrimiento(self, izquierda, derecha, ancho):
         """Con el libro cerrado se ve una sola tapa: esa queda en el centro"""
@@ -130,6 +143,9 @@ class LienzoLibro(QWidget):
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         p.fillRect(self.rect(), QColor(MESA))
+        if self.afuera:
+            self._dibujar_afuera(p)
+            return
         if self.izquierda is None and self.derecha is None:
             return
         ancho, alto = self.pagina()
@@ -156,8 +172,55 @@ class LienzoLibro(QWidget):
         for dibujar in (self._dibujar_canto, self._dibujar_pagina):  # Primero lo de abajo, de los dos lados
             for pixmap, lado, hojas in lados:
                 dibujar(p, pixmap, lado, lomo, arriba, ancho, alto, hojas)
+        self._dibujar_lomo_cerrado(p, lomo, arriba, ancho, alto, avance)
         if avance is not None:
             self._dibujar_hoja(p, frente, dorso, angulo, lomo, arriba, ancho, alto, fondo_izquierdo, fondo_derecho)
+    
+    def _dibujar_afuera(self, p):
+        """Contratapa, lomo y tapa desplegados, como envuelven al libro"""
+        ancho, alto = self.pagina()
+        entra = (self.width() - 2 * self.margen()) / (ancho * (2 + self.ancho_lomo))
+        ancho, alto = ancho * min(1, entra), alto * min(1, entra)
+        lomo = self.ancho_lomo * ancho
+        izquierda, arriba = (self.width() - 2 * ancho - lomo) / 2, (self.height() - alto) / 2
+        for i in range(3, 0, -1):
+            p.fillRect(
+                QRectF(izquierda - 3 * i, arriba + 2 * i, 2 * ancho + lomo + 6 * i, alto + 2 * i), QColor(0, 0, 0, 22)
+            )
+        contratapa, tapa = self.afuera
+        for pixmap, x in ((contratapa, izquierda), (tapa, izquierda + ancho + lomo)):
+            imagen = self._a_medida(pixmap, ancho, alto)
+            p.drawPixmap(QRectF(x, arriba, ancho, alto), imagen, QRectF(imagen.rect()))
+            # El doblez junto al lomo
+            borde, lado = (x + ancho, -1) if x == izquierda else (x, 1)
+            self._sombra(p, QRectF(x, arriba, ancho, alto), borde, lado * ancho * 0.03, 60)
+        self._dibujar_lomo(p, QRectF(izquierda + ancho, arriba, lomo, alto))
+    
+    def _dibujar_lomo(self, p, lugar):
+        """El lomo, más oscuro hacia los costados: así se ve redondeado"""
+        if not self.lomo or lugar.width() < 0.5:
+            return
+        imagen = self._a_medida(self.lomo, self.ancho_lomo * self.pagina()[0], lugar.height())
+        p.drawPixmap(lugar, imagen, QRectF(imagen.rect()))
+        degrade = QLinearGradient(lugar.topLeft(), lugar.topRight())
+        for donde, fuerza in ((0, 80), (0.35, 0), (0.65, 0), (1, 80)):
+            degrade.setColorAt(donde, QColor(0, 0, 0, fuerza))
+        p.fillRect(lugar, degrade)
+    
+    def _dibujar_lomo_cerrado(self, p, lomo, arriba, ancho, alto, avance):
+        """Con el libro cerrado el lomo queda al costado de la tapa; al abrirlo se esconde"""
+        def lado(izquierda, derecha):
+            return (derecha is None) - (izquierda is None)  # -1 tapa, 1 contratapa, 0 abierto
+        
+        ahora, visible = lado(self.izquierda, self.derecha), 1
+        if avance is not None:
+            antes = lado(*self.anteriores)
+            if not antes or not ahora:
+                visible = avance if ahora else 1 - avance
+                ahora = ahora or antes
+        if ahora:
+            tramo = self.ancho_lomo * ancho * visible
+            self._dibujar_lomo(p, QRectF(lomo if ahora > 0 else lomo - tramo, arriba, tramo, alto))
     
     def _dibujar_canto(self, p, _pixmap, lado, lomo, arriba, ancho, alto, hojas):
         """El canto de las hojas que hay debajo de una página, y la sombra sobre la mesa"""
@@ -223,7 +286,18 @@ class LienzoLibro(QWidget):
             p.fillRect(tira, QColor(0, 0, 0, round(oscuro)))
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
     
-    # Mouse
+    # Teclado y mouse
+    def keyPressEvent(self, evento):
+        tecla = evento.key()
+        if tecla in (Qt.Key.Key_Right, Qt.Key.Key_PageDown, Qt.Key.Key_Space, Qt.Key.Key_Down):
+            self.pedida.emit(1)
+        elif tecla in (Qt.Key.Key_Left, Qt.Key.Key_PageUp, Qt.Key.Key_Backspace, Qt.Key.Key_Up):
+            self.pedida.emit(-1)
+        elif tecla in (Qt.Key.Key_Home, Qt.Key.Key_End):
+            self.extremo_pedido.emit(-1 if tecla == Qt.Key.Key_Home else 1)
+        else:
+            super().keyPressEvent(evento)
+    
     def mousePressEvent(self, evento):
         self.setFocus()
         if evento.button() == Qt.MouseButton.LeftButton:
@@ -241,113 +315,3 @@ class LienzoLibro(QWidget):
         elif pasos and not self.esta_animando():
             self.pedida.emit(1 if pasos < 0 else -1)
         evento.accept()
-
-
-class ReadingViewer(AdvancedViewer):
-    """El visor del libro, con hojas que se dan vuelta"""
-    
-    def init_ui(self):
-        super().init_ui()
-        self.btn_leer.hide()
-        self.slider_zoom.setRange(30, 300)
-        # Que las flechas del teclado pasen las hojas, y no muevan el zoom ni recorran los botones
-        for control in (*self.toolbar_frame.findChildren(QPushButton), self.slider_zoom):
-            control.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-    
-    def crear_area_libro(self):
-        self.lienzo = LienzoLibro()
-        self.lienzo.pedida.connect(lambda sentido: self.go_next() if sentido > 0 else self.go_previous())
-        self.lienzo.zoom_pedido.connect(lambda cambio: self.slider_zoom.setValue(self.slider_zoom.value() + cambio))
-        self.scroll_area = QScrollArea()
-        self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setStyleSheet(f"QScrollArea {{ background-color: {MESA}; border: none; }}")
-        self.scroll_area.setWidget(self.lienzo)
-        return self.scroll_area
-    
-    def aplicar_zoom(self):
-        ancho, alto = self.pages[0].size if self.pages else (210, 297)
-        self.lienzo.acomodar(self.scroll_area.maximumViewportSize(), self.zoom_level, alto / ancho)
-    
-    def _adjust_page_heights(self):
-        self.aplicar_zoom()
-    
-    def animar(self, adelante):
-        self.lienzo.preparar(adelante)
-    
-    def poner_imagenes(self, izquierda, derecha, falta_izquierda, falta_derecha):
-        self.lienzo.poner(
-            *(pil_a_pixmap(imagen) if imagen else None for imagen in (izquierda, derecha)),
-            self.current_spread / max(1, self.total_spreads - 1)
-        )
-    
-    def on_ir_a(self):
-        super().on_ir_a()
-        self.lienzo.setFocus()
-
-
-class ReadingWindow(QWidget):
-    """Ventana del modo lectura. Tapa a la principal hasta que se cierra"""
-    
-    cerrada = Signal()
-    
-    def __init__(self, parent=None, calidades=None):
-        """
-        Args:
-            calidades: QComboBox de la ventana principal, para cambiar desde acá la calidad de la vista
-        """
-        super().__init__(parent, Qt.WindowType.Window)
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle("Modo lectura")
-        self.resize(1100, 750)
-        self.visor = ReadingViewer()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.visor)
-        
-        barra = self.visor.toolbar_layout
-        if calidades:
-            combo = QComboBox()
-            combo.setModel(calidades.model())
-            combo.setCurrentIndex(calidades.currentIndex())
-            combo.currentIndexChanged.connect(calidades.setCurrentIndex)
-            combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            combo.setToolTip("Calidad de la vista. En una pantalla grande conviene Alta")
-            barra.addWidget(QLabel("Calidad:"))
-            barra.addWidget(combo)
-        self.btn_pantalla = QPushButton()
-        self.btn_pantalla.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.btn_pantalla.setStyleSheet("font-size: 9pt; padding: 3px 8px;")
-        self.btn_pantalla.clicked.connect(self.alternar_pantalla_completa)
-        barra.addWidget(self.btn_pantalla)
-        
-        visor = self.visor
-        for teclas, funcion in (
-            (("Right", "PgDown", "Space", "Down"), visor.go_next), (("Left", "PgUp", "Backspace", "Up"), visor.go_previous),
-            (("Home",), visor.go_first), (("End",), visor.go_last),
-            (("F11",), self.alternar_pantalla_completa), (("Escape",), self.salir)
-        ):
-            for tecla in teclas:
-                QShortcut(QKeySequence(tecla), self).activated.connect(funcion)
-        self.actualizar_boton()
-        visor.lienzo.setFocus()
-    
-    def alternar_pantalla_completa(self):
-        # Cambiar solo ese estado: al salir vuelve a estar maximizada o no, como antes
-        self.setWindowState(self.windowState() ^ Qt.WindowState.WindowFullScreen)
-        self.actualizar_boton()
-    
-    def actualizar_boton(self):
-        self.btn_pantalla.setText("Salir de pantalla completa" if self.isFullScreen() else "Pantalla completa")
-        self.btn_pantalla.setToolTip("F11")
-    
-    def salir(self):
-        """Escape: primero sale de la pantalla completa, y después cierra"""
-        if self.isFullScreen():
-            self.alternar_pantalla_completa()
-        else:
-            self.close()
-    
-    def closeEvent(self, evento):
-        self.cerrada.emit()
-        super().closeEvent(evento)

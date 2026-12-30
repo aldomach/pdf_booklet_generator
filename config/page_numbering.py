@@ -9,7 +9,7 @@ class PageNumberingConfig:
     
     def __init__(self):
         self.enabled = False
-        self.pattern = "{NUM}/{COUNT}"
+        self.pattern = "{NUM}"
         self.font_name = "Helvetica"
         self.font_size = 10
         self.angle = 0
@@ -46,7 +46,7 @@ class PageNumberingConfig:
     def from_dict(self, data):
         """Carga la configuración desde un diccionario"""
         self.enabled = data.get("enabled", False)
-        self.pattern = data.get("pattern", "{NUM}/{COUNT}")
+        self.pattern = data.get("pattern", "{NUM}")
         self.font_name = data.get("font_name", "Helvetica")
         self.font_size = data.get("font_size", 10)
         self.angle = data.get("angle", 0)

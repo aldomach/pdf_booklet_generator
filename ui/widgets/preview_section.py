@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QScrollArea, QWidget, QSizePolicy,
     QTabWidget, QLabel, QComboBox
 )
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 import sys
 import os
 
@@ -44,7 +44,7 @@ class PreviewSection(QGroupBox):
         
         # Calidad de las vistas, en la esquina de las pestañas
         esquina = QWidget()
-        fila = QHBoxLayout(esquina)
+        self.fila_esquina = fila = QHBoxLayout(esquina)
         fila.setContentsMargins(0, 0, 0, 2)
         fila.addWidget(QLabel("Calidad de vista:"))
         self.combo_calidad = QComboBox()
@@ -57,6 +57,7 @@ class PreviewSection(QGroupBox):
         self.combo_calidad.currentIndexChanged.connect(
             lambda: self.calidad_changed.emit(self.combo_calidad.currentData())
         )
+        self.combo_calidad.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # Las flechas son para pasar las hojas
         fila.addWidget(self.combo_calidad)
         self.tabs.setCornerWidget(esquina)
         
@@ -100,6 +101,26 @@ class PreviewSection(QGroupBox):
         layout.addWidget(self.trabajos)
         
         self.setLayout(layout)
+        self.habilitada = True
+    
+    # Modo lectura
+    def prestar(self, layout, boton):
+        """Pasa las pestañas y el avance a otra ventana, con un botón más en la esquina"""
+        layout.addWidget(self.tabs, 1)
+        layout.addWidget(self.trabajos)
+        self.viewer.btn_leer.hide()
+        self.fila_esquina.addWidget(boton)
+        self.tabs.show()
+        self.viewer.lienzo.setFocus()
+    
+    def recuperar(self, boton):
+        """Vuelve a poner todo en su lugar"""
+        self.fila_esquina.removeWidget(boton)
+        boton.setParent(None)
+        self.layout().addWidget(self.tabs)
+        self.layout().addWidget(self.trabajos)
+        self.viewer.btn_leer.show()
+        self.set_preview_enabled(self.habilitada)
 
     def set_calidad(self, clave):
         """Muestra una calidad sin emitir la señal"""
@@ -109,12 +130,8 @@ class PreviewSection(QGroupBox):
     
     def set_preview_enabled(self, enabled):
         """Habilita o deshabilita la vista previa"""
-        self.viewer.setVisible(enabled)
-        self.sheet_viewer.setVisible(enabled)
-        if not enabled:
-            self.tabs.hide()
-        else:
-            self.tabs.show()
+        self.habilitada = enabled
+        self.tabs.setVisible(enabled)
     
     def on_exclusion_from_viewer(self, page_number):
         """Maneja la solicitud de exclusión desde el visor"""

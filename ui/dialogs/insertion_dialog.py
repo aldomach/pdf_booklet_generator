@@ -32,7 +32,7 @@ from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf, pisa_alguno
 from ui import preferencias
 from ui.background import Trabajos
 from ui.dialogs.book_search_dialog import BookSearchDialog
-from ui.file_dialogs import filtro, guardar_como
+from ui.file_dialogs import carpeta_inicial, filtro, guardar_como
 from ui.printing import imprimir_pdf
 from ui.widgets.cover_faces_view import CoverFacesView
 from ui.widgets.custom_widgets import pil_a_pixmap
@@ -270,6 +270,14 @@ class BlankInsertionDialog(QDialog):
                 menu.addAction(opcion[0]).triggered.connect(lambda _, f=opcion[1]: f())
         self.btn_salida.setMenu(menu)
         fila_pliego.addWidget(self.btn_salida)
+        self.check_recordar = QCheckBox("Recordar carpetas")
+        self.check_recordar.setToolTip(
+            "Al abrir y guardar empieza en la última carpeta usada: una para las imágenes, otra para los datos\n"
+            "y otra para los PDF. Sin marcar, empieza en Documentos."
+        )
+        self.check_recordar.setChecked(preferencias.abrir().value("tapas/recordar_carpetas", True, type=bool))
+        self.check_recordar.toggled.connect(self.on_recordar_cambiado)
+        fila_pliego.addWidget(self.check_recordar)
         fila_pliego.addStretch()
         fila_pliego.addWidget(self.button_box)
         self.button_box.addButton("Aceptar", QDialogButtonBox.ButtonRole.AcceptRole)
@@ -641,6 +649,24 @@ class BlankInsertionDialog(QDialog):
             cubrir = elemento_imagen(self.datos, self.cara, self.medida).get("modo") == "cubrir"
         return ancho, alto, marco.width(), marco.height(), cubrir
 
+    # Carpetas: una por cada clase de archivo ("imagenes", "datos" o "pdf")
+    def on_recordar_cambiado(self, recordar):
+        recuerdo = preferencias.abrir()
+        recuerdo.setValue("tapas/recordar_carpetas", recordar)
+        if not recordar:
+            for clase in ("imagenes", "datos", "pdf"):
+                recuerdo.remove(f"tapas/carpeta_{clase}")
+
+    def carpeta(self, clase, nombre=""):
+        """Dónde empezar a abrir o guardar, con el nombre sugerido"""
+        return os.path.join(carpeta_inicial(f"tapas/carpeta_{clase}", self.check_recordar.isChecked()), nombre)
+
+    def recordar_carpeta(self, clase, ruta):
+        """Anota la carpeta de un archivo elegido. Retorna la misma ruta"""
+        if ruta and self.check_recordar.isChecked():
+            preferencias.abrir().setValue(f"tapas/carpeta_{clase}", os.path.dirname(os.path.abspath(ruta)))
+        return ruta
+
     # Datos del libro: traerlos y guardarlos
     def poner_datos(self, nuevos):
         """Pasa datos del libro a los controles; los que no vienen quedan como están"""
@@ -693,7 +719,9 @@ class BlankInsertionDialog(QDialog):
 
     def abrir_datos(self):
         """Toma solo los datos del libro de cualquier archivo guardado con la app"""
-        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir datos del libro", "", "Datos, proyecto o configuración (*.json)")
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Abrir datos del libro", self.carpeta("datos"), "Datos, proyecto o configuración (*.json)"
+        )
         if not ruta:
             return
         try:
@@ -704,6 +732,7 @@ class BlankInsertionDialog(QDialog):
         if not hay_datos(datos):
             QMessageBox.warning(self, "Sin datos", "Ese archivo no tiene datos del libro.")
             return
+        self.recordar_carpeta("datos", ruta)
         nuevos = recortar(datos, ("datos", "archivos"))["blank_insertion"]["libro"]
         faltan = []
         for clave in IMAGENES_PLANTILLA:
@@ -713,6 +742,10 @@ class BlankInsertionDialog(QDialog):
                     faltan.append(nuevos[clave])
                 nuevos[clave] = encontrada or nuevos[clave]
         self.busqueda.clear()
+        # Si no, los datos se cargan pero no se ven. Una cara con su propio archivo queda como está
+        for cara in CARAS:
+            if not self.caras[cara]["archivo"] and PLANTILLAS:
+                self.caras[cara]["origen"] = "plantilla"
         # Son de otro libro: lo que no traen queda vacío, para no mezclarlos con los de este
         self.poner_datos({**{clave: "" for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}, **nuevos})
         if faltan:
@@ -720,7 +753,9 @@ class BlankInsertionDialog(QDialog):
 
     def guardar_datos(self):
         """Guarda los datos del libro, con sus casillas y dónde están sus imágenes"""
-        ruta = guardar_como(self, "Guardar datos del libro", "datos_libro.json", "Datos JSON", "json")
+        ruta = guardar_como(
+            self, "Guardar datos del libro", self.carpeta("datos", "datos_libro.json"), "Datos JSON", "json"
+        )
         if not ruta or self.lo_usa_el_libro(ruta):
             return
         try:
@@ -728,6 +763,7 @@ class BlankInsertionDialog(QDialog):
         except OSError as e:
             QMessageBox.critical(self, "Error", f"No se pudo guardar:\n{e}")
             return
+        self.recordar_carpeta("datos", ruta)
         QMessageBox.information(self, "Datos guardados", f"Se guardaron en {os.path.basename(ruta)}.")
 
     def lo_usa_el_libro(self, ruta):
@@ -818,10 +854,10 @@ class BlankInsertionDialog(QDialog):
     def seleccionar_archivo(self):
         """Selecciona la imagen o PDF de la cara elegida"""
         archivo, _ = QFileDialog.getOpenFileName(
-            self, f"Seleccionar {self.cara}", "",
+            self, f"Seleccionar {self.cara}", self.carpeta("imagenes"),
             filtro("PDF/Imágenes", "pdf", "png", "jpg", "jpeg", "bmp", "webp")
         )
-        if archivo:
+        if self.recordar_carpeta("imagenes", archivo):
             self.poner_archivo(self.cara, archivo)
             self.mostrar_controles()
             self.actualizar_vista()
@@ -852,9 +888,9 @@ class BlankInsertionDialog(QDialog):
     def seleccionar_imagen(self, clave="imagen"):
         """Selecciona una imagen de la plantilla: la principal o la foto del autor"""
         archivo, _ = QFileDialog.getOpenFileName(
-            self, "Seleccionar imagen", "", filtro("Imágenes", "png", "jpg", "jpeg", "bmp", "webp")
+            self, "Seleccionar imagen", self.carpeta("imagenes"), filtro("Imágenes", "png", "jpg", "jpeg", "bmp", "webp")
         )
-        if archivo:
+        if self.recordar_carpeta("imagenes", archivo):
             self.set_imagen(archivo, clave)
 
     def set_imagen(self, archivo, clave="imagen"):
@@ -1094,8 +1130,10 @@ class BlankInsertionDialog(QDialog):
 
     def elegir_destino(self, titulo, sugerido):
         """Pregunta dónde guardar. Retorna "" si se cancela o si pisaría un archivo del libro"""
-        archivo = guardar_como(self, titulo, sugerido, "Archivos PDF", "pdf")
-        return "" if not archivo or self.lo_usa_el_libro(archivo) else archivo
+        archivo = guardar_como(self, titulo, self.carpeta("pdf", sugerido), "Archivos PDF", "pdf")
+        if not archivo or self.lo_usa_el_libro(archivo):
+            return ""
+        return self.recordar_carpeta("pdf", archivo)
 
     def imprimir_pliego(self):
         self.imprimir("el pliego", "Pliego de tapa", self.crear_pliego)

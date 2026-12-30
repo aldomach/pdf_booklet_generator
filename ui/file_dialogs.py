@@ -4,7 +4,10 @@ la agrega al guardar
 """
 import os
 
+from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+from ui import preferencias
 
 
 def filtro(nombre, *extensiones):
@@ -27,3 +30,11 @@ def guardar_como(padre, titulo, sugerido, nombre, extension):
     ) != QMessageBox.StandardButton.Yes:
         return ""
     return ruta
+
+
+def carpeta_inicial(clave, recordar):
+    """Dónde empezar: la última carpeta usada para eso, si se recuerda y todavía existe, o Documentos"""
+    ultima = preferencias.abrir().value(clave, "")
+    if recordar and os.path.isdir(ultima):
+        return ultima
+    return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)

@@ -1,12 +1,13 @@
-"""Ir a una página y modo lectura"""
+"""La vista del libro: hojear, ir a una página, números, lomo, editar en el lugar y modo lectura"""
 import math
 import unittest
 
-from tests.test_ventana import PruebaVentana
+from core.pdf_utils import numero_en_libro
+from tests.test_ventana import PruebaVentana, elegir_en_menu
 from tests.ayudas import app, crear_pdf, esperar
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
-from ui.viewers.reading_viewer import curvar_hoja
+from ui.viewers.book_canvas import curvar_hoja
 
 
 class TestIrAPagina(PruebaVentana):
@@ -39,22 +40,16 @@ class TestIrAPagina(PruebaVentana):
     def test_sin_paginas(self):
         self.visor.load_pages([])
         self.assertFalse(self.visor.campo_ir.isEnabled())
-        self.assertFalse(self.visor.btn_leer.isEnabled())
-        self.ventana.abrir_lectura()
-        self.assertIsNone(self.ventana.lectura)
 
 
 class TestLectura(PruebaVentana):
     def setUp(self):
         super().setUp()
         self.ventana.pdf_section.abrir(crear_pdf(self.carpeta, 10, "diez.pdf"))
-        self.principal = self.ventana.preview_section.viewer
-        self.principal.ir_a_pagina(4)
-        self.principal.btn_leer.click()
-        self.lectura = self.ventana.lectura
+        self.visor = self.ventana.preview_section.viewer
+        self.visor.ir_a_pagina(4)
+        self.visor.lienzo.terminar()
         self.addCleanup(lambda: self.ventana.lectura and self.ventana.lectura.close())
-        self.visor = self.lectura.visor
-        esperar(self.ventana, lambda: self.visor._conseguir(self.visor.pages[3]) is not None)
     
     def donde(self):
         return self.visor.info_label.text()
@@ -62,13 +57,38 @@ class TestLectura(PruebaVentana):
     def esperar_hoja(self):
         esperar(self.ventana, lambda: self.visor.lienzo.anteriores is None)
     
-    def test_empieza_y_termina_donde_se_estaba(self):
-        self.assertEqual(self.donde(), "Pág. 4-5 de 12")
-        self.visor.ir_a_pagina(9)
-        self.lectura.close()
-        self.assertIsNone(self.ventana.lectura)
-        self.assertEqual(self.principal.info_label.text(), "Pág. 8-9 de 12")
-        self.ventana.update_preview()  # Ya no le habla a la ventana cerrada
+    def test_ventana_grande(self):
+        """Son las mismas pestañas: van a la ventana grande y vuelven, en la misma página"""
+        seccion = self.ventana.preview_section
+        self.ventana.show()
+        for con_vista in (True, False):
+            with self.subTest(con_vista=con_vista):
+                self.ventana.toggle_preview_visibility(con_vista)
+                self.ventana.abrir_lectura()
+                lectura = self.ventana.lectura
+                for parte in (seccion.tabs, seccion.trabajos):
+                    self.assertIs(parte.window(), lectura)
+                self.assertTrue(seccion.tabs.isVisible() and self.visor.lienzo.isVisible())
+                self.assertEqual(seccion.tabs.count(), 2)
+                self.assertFalse(self.visor.btn_leer.isVisible())
+                seccion.sheet_viewer.on_update_clicked()
+                seccion.tabs.setCurrentIndex(1)
+                app.processEvents()
+                self.assertTrue(seccion.sheet_viewer.items[0].isVisible())
+                seccion.tabs.setCurrentIndex(0)
+                self.visor.ir_a_pagina(9)
+                
+                lectura.alternar_pantalla_completa()
+                self.assertTrue(lectura.isFullScreen())
+                lectura.salir()
+                self.assertFalse(lectura.isFullScreen())
+                self.assertIsNotNone(self.ventana.lectura)
+                lectura.salir()
+                self.assertIsNone(self.ventana.lectura)
+                self.assertIs(seccion.tabs.window(), self.ventana)
+                self.assertEqual(seccion.tabs.isVisible(), con_vista)
+                self.assertEqual(self.donde(), "Pág. 8-9 de 12")
+                self.assertEqual(seccion.fila_esquina.count(), 2)
     
     def test_hojear(self):
         lienzo = self.visor.lienzo
@@ -77,7 +97,7 @@ class TestLectura(PruebaVentana):
         self.assertEqual(self.donde(), "Pág. 6-7 de 12")
         self.assertIs(lienzo.anteriores[1], antes)  # La hoja que se da vuelta es la que se veía
         self.assertTrue(lienzo.esta_animando())
-        self.lectura.grab()  # A mitad de la vuelta
+        self.visor.grab()  # A mitad de la vuelta
         self.esperar_hoja()
         QTest.keyClick(lienzo, Qt.Key.Key_PageUp)
         self.assertFalse(lienzo.adelante)
@@ -85,7 +105,7 @@ class TestLectura(PruebaVentana):
         for tecla, esperado in ((Qt.Key.Key_End, "Pág. 12 de 12"), (Qt.Key.Key_Home, "Pág. 1 de 12")):
             QTest.keyClick(lienzo, tecla)
             self.assertEqual(self.donde(), esperado)
-            self.lectura.grab()
+            self.visor.grab()
         # Antes de la tapa no hay nada, y no queda una vuelta pendiente
         self.esperar_hoja()
         QTest.keyClick(lienzo, Qt.Key.Key_Left)
@@ -104,31 +124,6 @@ class TestLectura(PruebaVentana):
         self.assertGreaterEqual(lienzo.animacion.currentTime(), 300)
         self.assertIsNotNone(lienzo.anteriores)
     
-    def test_editar_desde_la_lectura(self):
-        self.visor.armar_menu_editar()
-        accion = next(a for a in self.visor.menu_editar.actions() if a.text() == "Excluir la página 4 del PDF")
-        accion.trigger()
-        self.assertEqual(self.ventana.excluidas(), [4])
-        for visor in (self.visor, self.principal):
-            self.assertEqual(visor.pages[3].numero, 5)
-        self.ventana.accion_deshacer.trigger()
-        self.assertEqual(self.visor.pages[3].numero, 4)
-        self.assertEqual(self.donde(), "Pág. 4-5 de 12")
-    
-    def test_calidad_y_pantalla_completa(self):
-        combo = self.ventana.preview_section.combo_calidad
-        self.ventana.preview_section.combo_calidad.setCurrentIndex(0)
-        self.assertEqual(self.ventana.calidad, combo.currentData())
-        self.esperar_hoja()
-        self.visor.go_next()
-        self.lectura.alternar_pantalla_completa()
-        self.assertTrue(self.lectura.isFullScreen())
-        self.lectura.salir()
-        self.assertFalse(self.lectura.isFullScreen())
-        self.assertIsNotNone(self.ventana.lectura)
-        self.lectura.salir()
-        self.assertIsNone(self.ventana.lectura)
-    
     def test_forma_de_la_hoja(self):
         """Apoyada es plana, de un lado o del otro; en el aire se levanta y nunca se estira"""
         self.assertAlmostEqual(curvar_hoja(0)[-1][0], 1)
@@ -139,6 +134,114 @@ class TestLectura(PruebaVentana):
             self.assertAlmostEqual(largo, 1)
             self.assertTrue(all(z >= 0 for _, z, _ in puntos))
             self.assertGreater(puntos[-1][1], 0)
+
+
+class TestInsertarEnElLugar(PruebaVentana):
+    def libro(self):
+        return [getattr(p, "numero", "-") for p in self.visor.pages[:self.reales()]]
+    
+    def reales(self):
+        return self.ventana.prepare_pages_for_booklet()[1]
+    
+    def test_cada_opcion_cae_donde_dice(self):
+        """También al lado de otras insertadas, y contando sobre lo que queda después de excluir"""
+        for sobre in ("original", "restantes"):
+            with self.subTest(sobre=sobre):
+                v = self.ventana = self.nueva_ventana()
+                self.visor = visor = v.preview_section.viewer
+                v.pdf_section.abrir(self.pdf)
+                v.blank_insertion_config.modulos_sobre = sobre
+                v.on_exclusion_from_preview(3)  # Quedan 1 2 4 5 6
+                visor.ir_a_pagina(2)
+                elegir_en_menu(visor, "Entre la página 2 y la página 3")
+                self.assertEqual(self.libro(), [1, 2, "-", 4, 5, 6])
+                
+                def insertar(texto):
+                    antes = [id(m) for m in v.blank_insertion_config.modules]
+                    elegir_en_menu(visor, texto)
+                    nuevo = next(i for i, m in enumerate(v.blank_insertion_config.modules) if id(m) not in antes)
+                    return next(i for i, p in enumerate(visor.pages, 1) if p.info.get("modulo") == nuevo)
+                self.assertEqual(insertar("Entre la página 2 y la página 3"), 3)
+                self.assertEqual(self.libro(), [1, 2, "-", "-", 4, 5, 6])
+                self.assertEqual(insertar("Después de la página 3"), 4)
+                self.assertEqual(insertar("Antes de la página 2"), 2)
+                self.assertEqual(self.libro(), [1, "-", 2, "-", "-", "-", 4, 5, 6])
+                visor.go_first()
+                self.assertEqual(insertar("Antes de la página 1"), 1)
+                self.assertEqual(self.libro()[:3], ["-", 1, "-"])
+    
+    def test_no_parte_lo_de_un_archivo(self):
+        v, visor = self.ventana, self.ventana.preview_section.viewer
+        v.pdf_section.abrir(self.pdf)
+        otro = crear_pdf(self.carpeta, 3, "otro.pdf")
+        visor.ir_a_pagina(2)
+        with self.elegir_para_abrir(otro):
+            elegir_en_menu(visor, "Antes de la página 2", "...")
+        self.assertEqual([p.info.get("modulo") for p in visor.pages[:5]], [None, 0, 0, 0, None])
+        self.assertEqual([texto for texto, _ in visor.lugares_para_insertar()], ["Antes de la página 2 (la de la izquierda)"])
+
+
+class TestNumerosYLomo(PruebaVentana):
+    def preparar(self, **lomo):
+        v = self.ventana
+        v.pdf_section.abrir(crear_pdf(self.carpeta, 9, "nueve.pdf"))
+        datos = {"plantilla": "minimal", "titulo": "Uno"}
+        config = v.blank_insertion_config
+        for cara in (config.tapa, config.contratapa):
+            cara.update(origen="plantilla", plantilla=datos)
+        config.lomo.update(plantilla=datos, **lomo)
+        v.pages_section.set_covers_enabled(True)
+        v.update_preview()
+        return v, v.preview_section.viewer
+    
+    def test_por_defecto_solo_el_numero(self):
+        self.assertEqual(self.ventana.page_numbering_config.pattern, "{NUM}")
+    
+    def test_que_paginas_llevan_numero(self):
+        """Las mismas que en el PDF. Dónde cae cada número no se prueba acá: no hay letras instaladas"""
+        v, visor = self.preparar()
+        config = v.page_numbering_config
+        config.font_size, config.omit_first, config.start_number = 40, 1, 7
+        esperar(v, lambda: all(v.fuente.imagen(n) for n in range(1, 10)))
+        
+        def dibujadas(con_numero):
+            v.pages_section.set_numbering_enabled(con_numero)
+            return [visor._con_numero(visor._conseguir(p), i).toImage() for i, p in enumerate(visor.pages, 1)]
+        
+        numerados = [i for i, (a, b) in enumerate(zip(dibujadas(False), dibujadas(True)), 1) if a != b]
+        # No llevan la tapa, su blanca y la primera del PDF; tampoco la contratapa, su blanca y el relleno
+        self.assertEqual(numerados, list(range(4, 12)))
+        self.assertEqual([numero_en_libro(n, visor.reales, visor.numeracion) for n in (3, 4, 11, 12)], [None, "7", "14", None])
+    
+    def test_lomo_y_tapas_por_fuera(self):
+        v, visor = self.preparar(agregar=True, ancho=14.85)
+        lienzo = visor.lienzo
+        self.assertIsNotNone(lienzo.lomo)
+        self.assertAlmostEqual(lienzo.ancho_lomo, 0.1, places=2)  # Una A5 mide 148,5 mm
+        visor.grab()
+        visor.btn_afuera.click()
+        self.assertEqual(visor.info_label.text(), "Tapas por fuera")
+        self.assertEqual(len(lienzo.afuera), 2)
+        visor.grab()
+        # Cualquier forma de pasar la hoja vuelve al libro
+        QTest.keyClick(lienzo, Qt.Key.Key_Right)
+        self.assertIsNone(lienzo.afuera)
+        self.assertEqual(visor.info_label.text(), "Tapa")
+        QTest.keyClick(lienzo, Qt.Key.Key_Right)
+        visor.grab()
+        
+        # Con las tapas aparte el libro no las lleva, pero por fuera se siguen viendo
+        v.output_section.combo_tapas.setCurrentIndex(1)
+        self.assertIsNone(lienzo.lomo)
+        visor.btn_afuera.click()
+        self.assertIsNotNone(lienzo.lomo)
+        v.blank_insertion_config.lomo["agregar"] = False
+        v.update_preview()
+        self.assertIsNone(lienzo.lomo)
+        self.assertIsNotNone(lienzo.afuera)
+        v.pages_section.set_covers_enabled(False)
+        self.assertIsNone(lienzo.afuera)
+        self.assertFalse(visor.btn_afuera.isVisibleTo(visor))
 
 
 # Las de la ventana ya corren en su archivo

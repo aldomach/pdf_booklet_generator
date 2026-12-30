@@ -77,17 +77,17 @@ def compute_position(pos_mode, width, height, margin=10):
     return (x, y)
 
 
-def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offset_y=0, w=0, h=0, giro=0):
+def texto_numero(page_number, total_pages, config):
     """
-    Dibuja el número de página en el canvas con la configuración especificada
+    Lo que se imprime como número en una página, o None si no lleva.
     
     Args:
-        offset_x, offset_y, w, h: Celda donde está dibujada la página
-        giro: Grados (antihorario) que se giró la página en su celda: 0, 90 o -90
+        page_number: Lugar de la página, contando desde la primera que se numera
+        total_pages: Cuántas hay desde la primera hasta la última que se numera
     """
     lugar = page_number + config.omit_first
     if not config.enabled or lugar in config.saltear:
-        return
+        return None
     # Las páginas sin número tampoco cuentan
     en_rango = [n for n in config.saltear if config.omit_first < n <= config.omit_first + total_pages]
     page_number -= sum(1 for n in en_rango if n < lugar)
@@ -96,7 +96,26 @@ def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offse
     # Desplazar también el total para que {COUNT} sea el último número impreso (ej: 5/14 ... 14/14)
     desplazamiento = config.start_number - 1
     text = config.pattern.replace("{NUM}", str(page_number + desplazamiento))
-    text = text.replace("{COUNT}", str(total_pages + desplazamiento))
+    return text.replace("{COUNT}", str(total_pages + desplazamiento))
+
+
+def numero_en_libro(lugar, reales, config):
+    """Como texto_numero, para una página contada en el libro entero (desde 1), con tapas y relleno"""
+    primera, ultima = config.omit_first + 1, reales - config.omit_last
+    return texto_numero(lugar - primera + 1, ultima - primera + 1, config) if primera <= lugar <= ultima else None
+
+
+def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offset_y=0, w=0, h=0, giro=0):
+    """
+    Dibuja el número de página en el canvas con la configuración especificada
+    
+    Args:
+        offset_x, offset_y, w, h: Celda donde está dibujada la página
+        giro: Grados (antihorario) que se giró la página en su celda: 0, 90 o -90
+    """
+    text = texto_numero(page_number, total_pages, config)
+    if text is None:
+        return
     
     canvas.saveState()
     try:
@@ -200,7 +219,7 @@ def apply_module_insertions(pages, modules):
     """
     size = pages[0].size if pages else (595, 842)
     agregadas = {}
-    for module in modules:
+    for indice, module in enumerate(modules):
         module = normalizar_modulo(module)
         lugar = posicion_de_modulo(module, len(pages))
         if module.get("archivo"):
@@ -209,6 +228,7 @@ def apply_module_insertions(pages, modules):
             nuevas = [pagina_blanca(size) for _ in range(module["cantidad"])]
         for pagina in nuevas:
             pagina.info["sin_numero"] = not module["con_numero"]
+            pagina.info["modulo"] = indice
         agregadas.setdefault(lugar, []).extend(nuevas)
     
     resultado = []

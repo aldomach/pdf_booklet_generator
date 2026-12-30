@@ -7,6 +7,7 @@ from unittest import mock
 
 from core import pdf_to_images
 from core.formatos import HOJAS_LIBRO
+from core.pdf_utils import crear_cara
 from core.image_transform_utils import SIN_AJUSTES, ajuste_de, limpiar_ajuste
 from tests.ayudas import app, carpeta_temporal, crear_pdf, esperar, usar_preferencias_en
 from PIL import Image
@@ -15,6 +16,13 @@ from PySide6.QtCore import QStandardPaths
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 import ui.main_window as modulo
 from ui import file_dialogs
+
+
+def elegir_en_menu(visor, *textos):
+    """Elige en "Editar acá" la primera opción que tenga todos los textos, también en los submenús"""
+    visor.armar_menu_editar()
+    opciones = [a for menu in (visor.menu_editar, *visor.submenus) for a in menu.actions()]
+    next(a for a in opciones if all(texto in a.text() for texto in textos)).trigger()
 
 
 class PruebaVentana(unittest.TestCase):
@@ -348,21 +356,20 @@ class TestInsertar(PruebaVentana):
         visor.go_next()
         self.assertEqual(visor.info_label.text(), "Pág. 2-3 de 8")
         
-        def elegir(texto):
-            visor.armar_menu_editar()
-            next(a for a in visor.menu_editar.actions() if texto in a.text()).trigger()
+        def elegir(*textos):
+            elegir_en_menu(visor, *textos)
         
-        elegir("en blanco")
+        elegir("Entre la página 2 y la página 3")
         resumen = [getattr(p, "numero", "-") for p in v.prepare_pages_for_booklet()[0]]
         self.assertEqual(resumen, [1, 2, "-", 3, 4, 5, 6, "-"])
         self.assertTrue(v.pages_section.is_modules_enabled())
         self.assertEqual(visor.current_spread, 1)
-        elegir("Excluir la página 2")
+        elegir("Excluir la de la ", "(página 2 del PDF)")
         self.assertEqual(v.pages_exclusion_config.exclusion_text, "2")
         self.assertEqual([getattr(p, "numero", "-") for p in v.prepare_pages_for_booklet()[0]][:3], [1, "-", 3])
         otro = crear_pdf(self.carpeta, 3, "otro.pdf")
         with self.elegir_para_abrir(otro):
-            elegir("de un archivo")
+            elegir("Después de la página 3 (la de la derecha)...")
         self.assertEqual(v.total_paginas_final, 12)
     
     def test_reemplazar_por_blanca(self):
@@ -385,9 +392,8 @@ class TestInsertar(PruebaVentana):
         def libro():
             return [getattr(p, "numero", "-") for p in v.prepare_pages_for_booklet()[0]][:6]
         
-        def elegir(texto):
-            visor.armar_menu_editar()
-            next(a for a in visor.menu_editar.actions() if texto in a.text()).trigger()
+        def elegir(*textos):
+            elegir_en_menu(visor, *textos)
         
         self.assertFalse(v.accion_deshacer.isEnabled())
         for sobre in ("original", "restantes"):
@@ -395,9 +401,9 @@ class TestInsertar(PruebaVentana):
                 v.blank_insertion_config.modulos_sobre = sobre
                 v.olvidar_cambios()
                 inicio = v.estado_paginas()
-                elegir("Reemplazar la página 2")
+                elegir("Reemplazar la de la ", "(página 2 del PDF)")
                 self.assertEqual(libro(), [1, "-", 3, 4, 5, 6])
-                elegir("Excluir la página 3")
+                elegir("Excluir la de la ", "(página 3 del PDF)")
                 self.assertEqual(libro()[:4], [1, "-", 4, 5])
                 self.assertEqual(len(v.hechos), 2)  # Cada acción es un solo paso
                 elegir("Deshacer: excluir la página 3")
@@ -414,7 +420,7 @@ class TestInsertar(PruebaVentana):
                 v.accion_deshacer.trigger()
                 v.accion_deshacer.trigger()
                 self.assertEqual(v.estado_paginas(), inicio)
-        elegir("Excluir la página 2")
+        elegir("Excluir la de la ", "(página 2 del PDF)")
         v.pdf_section.abrir(self.pdf)
         self.assertFalse(v.accion_deshacer.isEnabled())
     
@@ -793,6 +799,23 @@ class TestDatosDelLibro(PruebaVentana):
         self.assertEqual(dos.campos["texto_contratapa"].toPlainText(), "Dos\nrenglones")
         self.assertEqual(dos.campos["autor"].text(), "")
         self.assertTrue(dos.casillas["titulo", "contratapa"].isChecked())
+    
+    def test_al_abrir_los_datos_se_ve_la_imagen(self):
+        """La cara sin archivo propio pasa a usar la plantilla; la que tiene uno queda como está"""
+        foto, propia, ruta = self.ruta("foto.png"), self.ruta("propia.png"), self.ruta("datos.json")
+        Image.new("RGB", (60, 80), "blue").save(foto)
+        Image.new("RGB", (60, 80), "red").save(propia)
+        uno = self.dialogo()
+        uno.elegir_cara("tapa")
+        uno.radio_plantilla.setChecked(True)
+        uno.set_imagen(foto)
+        with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
+            uno.guardar_datos()
+            dos = self.dialogo({"contratapa": {"archivo": propia, "origen": "archivo"}})
+            dos.abrir_datos()
+            dos.accept()
+        self.assertEqual((dos.caras["tapa"]["origen"], dos.caras["contratapa"]["origen"]), ("plantilla", "archivo"))
+        self.assertEqual(crear_cara(dos.result["tapa"], "tapa").getpixel((826, 1490)), (0, 0, 255))
     
     def buscar(self, dialogo, result, caras, nuevo=False):
         """Reemplaza la ventana de búsqueda por lo que el usuario habría elegido; retorna sus argumentos"""
@@ -1248,3 +1271,33 @@ class TestElegirArchivos(PruebaVentana):
         self.assertEqual(guardar(self.ruta("nuevo")), self.ruta("nuevo.pdf"))
         self.assertEqual(guardar(self.ruta("libro"), QMessageBox.StandardButton.No), "")
         self.assertEqual(guardar(self.ruta("libro"), QMessageBox.StandardButton.Yes), self.pdf)
+    
+    def test_carpetas_de_las_tapas(self):
+        """Cada clase de archivo recuerda la suya, y sin la casilla se vuelve a Documentos"""
+        from ui.dialogs import BlankInsertionDialog
+        documentos = os.path.normpath(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation))
+        fotos, otra = os.path.join(self.carpeta, "fotos"), os.path.join(self.carpeta, "otra")
+        os.mkdir(fotos)
+        os.mkdir(otra)
+        foto, datos = os.path.join(fotos, "f.png"), os.path.join(otra, "d.json")
+        Image.new("RGB", (40, 40), "blue").save(foto)
+        empezaron = []
+        abrir = lambda ruta: mock.patch.object(QFileDialog, "getOpenFileName", lambda *a: empezaron.append(a[2]) or (ruta, ""))
+        guardar = lambda ruta: mock.patch.object(QFileDialog, "getSaveFileName", lambda *a: empezaron.append(a[2]) or (ruta, ""))
+        
+        d = BlankInsertionDialog({}, self.ventana)
+        with abrir(foto), guardar(datos):
+            d.seleccionar_imagen()
+            d.guardar_datos()
+        d = BlankInsertionDialog({}, self.ventana)
+        with abrir(""), guardar(""):
+            d.seleccionar_archivo()
+            d.abrir_datos()
+            d.guardar_pliego()
+            d.check_recordar.setChecked(False)
+            d.seleccionar_imagen("foto_autor")
+        self.assertEqual([os.path.normpath(r) for r in empezaron], [
+            documentos, os.path.join(documentos, "datos_libro.json"), fotos, otra,
+            os.path.join(documentos, "pliego_tapa.pdf"), documentos
+        ])
+        self.assertFalse(BlankInsertionDialog({}, self.ventana).check_recordar.isChecked())

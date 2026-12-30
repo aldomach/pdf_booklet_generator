@@ -36,6 +36,7 @@ class PageNumberingDialog(QDialog):
         form_layout = QFormLayout()
         
         self.pattern_edit = QLineEdit(self.config.pattern)
+        self.pattern_edit.setToolTip("{NUM} es el número y {COUNT} el último. Por ejemplo: {NUM}/{COUNT} o - {NUM} -")
         form_layout.addRow("Patrón ({NUM}, {COUNT}):", self.pattern_edit)
         
         self.font_edit = QLineEdit(self.config.font_name)

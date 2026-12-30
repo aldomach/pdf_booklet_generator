@@ -6,11 +6,11 @@ import logging
 from PySide6.QtWidgets import (
     QCheckBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QSizePolicy
 )
-from PySide6.QtCore import QStandardPaths, Signal
+from PySide6.QtCore import Signal
 
 from core.image_utils import contar_paginas_pdf
 from ui import preferencias
-from ui.file_dialogs import filtro
+from ui.file_dialogs import carpeta_inicial, filtro
 
 SIN_ARCHIVO = "Ningún archivo elegido"
 
@@ -74,10 +74,7 @@ class PDFSection(QGroupBox):
     
     def carpeta_inicial(self):
         """Dónde empezar a buscar el PDF: la última carpeta, si se pidió recordarla, o Documentos"""
-        ultima = preferencias.abrir().value("pdf/carpeta", "")
-        if self.check_recordar.isChecked() and os.path.isdir(ultima):
-            return ultima
-        return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        return carpeta_inicial("pdf/carpeta", self.check_recordar.isChecked())
     
     def on_recordar_cambiado(self, recordar):
         preferencias.abrir().setValue("pdf/recordar_carpeta", recordar)

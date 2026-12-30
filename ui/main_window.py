@@ -6,6 +6,7 @@ import json
 import copy
 from contextlib import contextmanager
 from PIL import Image
+from reportlab.lib.units import mm
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QGridLayout, 
     QFileDialog, QMessageBox, QApplication
@@ -14,16 +15,17 @@ from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplicati
 from PySide6.QtCore import QUrl, Qt, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
-from config.blank_insertion import IMAGENES_PLANTILLA, libro_de
+from config.blank_insertion import libro_de
 from config.partes import PARTES, combinar, hay_datos, partes_de, recortar
 from config.project_config import ArchivoIncompatible, buscar_archivo
 from core.booklet_builder import (
-    CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, comparar_patrones, contar_paginas, guardar_libro, preparar_paginas
+    CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, comparar_patrones, contar_paginas, guardar_libro, preparar_numeracion,
+    preparar_paginas
 )
-from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
+from core.cover_sheet import ancho_lomo_activo, imagen_lomo, opciones_de_hoja
 from core.image_utils import pisa_alguno, se_puede_abrir
 from core.image_transform_utils import SIN_AJUSTES, limpiar_ajuste
-from core.formatos import HOJAS_LIBRO, medida_cara, proporcion
+from core.formatos import HOJAS_LIBRO, medida_cara, medida_libro, proporcion
 from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
@@ -393,8 +395,6 @@ class MainWindow(QMainWindow):
         if self.fuente:
             self.fuente.set_dpi(CALIDADES[calidad].dpi_paginas)
             self.preview_section.viewer.update_display()
-            if self.lectura:
-                self.lectura.visor.update_display()
         self.revisar_vista_hojas()
     
     def on_trabajo_fallido(self, que, error):
@@ -453,23 +453,33 @@ class MainWindow(QMainWindow):
                 self.on_exclusion_from_preview(pagina)
             else:
                 self.on_exclusion_from_preview(pagina)
-                self.on_insercion_desde_vista(pagina, "antes", False)
+                self.on_insercion_desde_vista({"pagina": pagina, "lado": "antes"}, False)
     
-    def on_insercion_desde_vista(self, pagina, lado, con_archivo):
-        """Inserta páginas en el lugar que se está mirando"""
+    def on_insercion_desde_vista(self, lugar, con_archivo):
+        """Inserta páginas en un lugar del libro (ver AdvancedViewer.lugar_entre)"""
         with self.cambio_de_paginas("insertar páginas"):
-            if self.blank_insertion_config.modulos_sobre == "restantes":
+            modulos, lado = self.blank_insertion_config.modules, lugar["lado"]
+            vecino, donde = None, len(modulos)
+            if "modulo" in lugar:
+                # Pegado a algo ya insertado: el mismo lugar que eso, antes o después en la lista
+                donde = lugar["modulo"] + (lado == "despues")
+                vecino = normalizar_modulo(modulos[lugar["modulo"]])
+                pagina, lado = vecino["pagina"], vecino["lado"]
+            else:
+                pagina = lugar["pagina"]
+            if not vecino and self.blank_insertion_config.modulos_sobre == "restantes":
                 # Pasar de la página del PDF a su lugar entre las que quedan
                 anteriores = [n for n in range(1, pagina + (lado == "despues")) if n not in self.excluidas()]
                 pagina, lado = (len(anteriores), "despues") if anteriores else (1, "antes")
-            modulo = {"cantidad": 1, "pagina": pagina, "lado": lado, "inversa": False}
+            modulo = {"cantidad": 1, "pagina": pagina, "lado": lado, "inversa": bool(vecino and vecino["inversa"])}
             if con_archivo:
                 modulo["archivo"] = elegir_archivo_a_insertar(self.lectura or self)
                 if not modulo["archivo"]:
                     return
             if not self.pages_section.is_modules_enabled():
                 self.blank_insertion_config.modules = []  # Estaban apagados: no revivir los de antes
-            self.blank_insertion_config.modules.append(modulo)
+                donde = 0
+            self.blank_insertion_config.modules.insert(donde, modulo)
             self.pages_section.set_modules_enabled(True)
             self.update_preview()
     
@@ -487,41 +497,42 @@ class MainWindow(QMainWindow):
         if not self.fuente and not (
             self.tapas_en_libro() and self.blank_insertion_config.tiene_contenido_propio()
         ):
+            self.preview_section.viewer.set_tapas(self.tapas_para_vista())
             self.preview_section.load_pages([], [])
             return
         
         excluidas = self.pages_exclusion_config.excluded_pages if self.fuente else []
-        paginas = self.prepare_pages_for_booklet()[0]
+        paginas, reales = self.prepare_pages_for_booklet()
+        visor, opciones = self.preview_section.viewer, self.opciones_libro()
+        visor.set_numeracion(preparar_numeracion(opciones, paginas), reales, medida_libro(opciones.formato)[1])
+        visor.set_tapas(self.tapas_para_vista())
         self.preview_section.load_pages(paginas, excluidas)
-        if self.lectura:
-            self.lectura.visor.load_pages(paginas, excluidas)
     
     def abrir_lectura(self):
-        """Abre el libro en grande, en el lugar que se estaba mirando"""
-        principal = self.preview_section.viewer
-        if self.lectura or not principal.pages:
+        """Pasa la vista previa a una ventana grande, en el lugar que se estaba mirando"""
+        if self.lectura:
             return
-        self.lectura = ReadingWindow(self, self.preview_section.combo_calidad)
-        visor = self.lectura.visor
-        visor.fuente, visor.accion_deshacer = self.fuente, self.accion_deshacer
+        self.lectura = ReadingWindow(self.preview_section, self)
         # Los atajos de deshacer también tienen que andar en esta ventana
         self.lectura.addActions([self.accion_deshacer, self.accion_rehacer])
-        visor.page_exclusion_requested.connect(self.on_exclusion_from_preview)
-        visor.insercion_pedida.connect(self.on_insercion_desde_vista)
-        visor.reemplazo_pedido.connect(self.on_reemplazo_desde_vista)
-        if self.fuente:
-            self.fuente.llego.connect(visor.pagina_llego)
-        visor.current_spread = principal.current_spread
-        visor.load_pages(principal.pages, principal.excluded_pages)
         self.lectura.cerrada.connect(self.on_lectura_cerrada)
         self.lectura.showMaximized()
     
     def on_lectura_cerrada(self):
-        """La vista de la ventana principal queda en la página donde se dejó de leer"""
-        visor, self.lectura = self.lectura.visor, None
-        if self.fuente:
-            self.fuente.llego.disconnect(visor.pagina_llego)
-        self.preview_section.viewer.ir_a_abertura(visor.current_spread)
+        self.lectura = None
+    
+    def tapas_para_vista(self):
+        """Tapas y lomo como se van a ver por fuera (ver AdvancedViewer.set_tapas), o None"""
+        config = self.blank_insertion_config.get_config_dict()
+        if not self.pages_section.is_covers_enabled() or not self.blank_insertion_config.tiene_contenido_propio():
+            return None
+        formato, tamano = self.booklet_section.get_formato(), (420, round(420 * self.proporcion_pagina()))
+        tapas = {cara: self.crear_cara_recordada(config[cara], cara, tamano) for cara in ("tapa", "contratapa")}
+        ancho = ancho_lomo_activo(config)
+        lomo = self.recordar("lomo", [config, formato], lambda: imagen_lomo(config, formato)) if ancho else None
+        return {
+            **tapas, "lomo": lomo, "ancho_lomo": ancho * mm / medida_libro(formato)[0], "en_libro": self.tapas_en_libro()
+        }
     
     def tapas_en_libro(self):
         """Indica si la tapa y la contratapa van dentro del libro (y no en un pliego aparte)"""
@@ -556,6 +567,7 @@ class MainWindow(QMainWindow):
     def on_numbering_changed(self, enabled):
         """Manejador cuando cambia la numeración"""
         self.page_numbering_config.enabled = enabled
+        self.mostrar_paginas()
         self.revisar_vista_hojas()
     
     def on_booklet_options_changed(self):
@@ -589,6 +601,7 @@ class MainWindow(QMainWindow):
         """Abre el diálogo de configuración de numeración"""
         dlg = PageNumberingDialog(self.page_numbering_config, self)
         dlg.exec()
+        self.mostrar_paginas()
         self.revisar_vista_hojas()
     
     def abrir_config_modulos(self):
@@ -998,14 +1011,16 @@ class MainWindow(QMainWindow):
     
     def crear_cara_recordada(self, config, cara, size):
         """Genera una tapa, o reusa la anterior si no cambió nada"""
-        archivos = [config.get("archivo"), *((config.get("plantilla") or {}).get(c) for c in IMAGENES_PLANTILLA)]
         medida = medida_cara(self.booklet_section.get_formato())
-        clave = json.dumps([
-            config, size, medida, [os.path.getmtime(a) if a and os.path.exists(a) else None for a in archivos]
-        ])
-        if self.tapas_recordadas.get(cara, (None,))[0] != clave:
-            self.tapas_recordadas[cara] = (clave, crear_cara(config, cara, size, medida))
-        return self.tapas_recordadas[cara][1]
+        return self.recordar(cara, [config, size, medida], lambda: crear_cara(config, cara, size, medida))
+    
+    def recordar(self, parte, depende_de, crear):
+        """Retorna la parte de las tapas ya creada, salvo que cambie algo de lo que depende"""
+        archivos = [lugar[clave] for lugar, clave in self.blank_insertion_config.archivos()]
+        clave = json.dumps([depende_de, [os.path.getmtime(a) if os.path.exists(a) else None for a in archivos]])
+        if self.tapas_recordadas.get(parte, (None,))[0] != clave:
+            self.tapas_recordadas[parte] = (clave, crear())
+        return self.tapas_recordadas[parte][1]
     
     def on_sheet_preview_requested(self, is_simulated):
         """Prepara la vista de impresión con lo elegido ahora; cada hoja se arma al quedar a la vista"""

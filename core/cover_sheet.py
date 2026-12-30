@@ -111,7 +111,7 @@ def crear_pliego_tapa(config, formato, output_pdf):
     
     partes = [(crear_cara(config["contratapa"], "contratapa", medida=medida), ancho_cara)]
     if lomo_mm:
-        partes.append((_imagen_lomo(config, formato), ancho_lomo))
+        partes.append((imagen_lomo(config, formato), ancho_lomo))
     partes.append((crear_cara(config["tapa"], "tapa", medida=medida), ancho_cara))
     desde = x
     for i, (imagen, ancho_parte) in enumerate(partes):
@@ -208,7 +208,7 @@ def agregar_hoja_lomo(pdf, config, formato):
         
         # Siempre a lo largo de la hoja: el lomo de un A5 mide casi lo mismo que el lado corto
         ancho, alto = ancho_lomo_activo(config) * mm, medida_libro(formato)[1]
-        imagen = _imagen_lomo(config, formato)
+        imagen = imagen_lomo(config, formato)
         if hoja[0] > hoja[1]:
             imagen = imagen.rotate(-90, expand=True)
             ancho, alto = alto, ancho
@@ -230,7 +230,8 @@ def agregar_hoja_lomo(pdf, config, formato):
         f.write(salida.getvalue())
 
 
-def _imagen_lomo(config, formato):
+def imagen_lomo(config, formato):
+    """El lomo del ancho elegido, como imagen"""
     datos = next(
         (config[cara]["plantilla"] for cara in ("lomo", "tapa", "contratapa") if config[cara].get("plantilla")), None
     )
