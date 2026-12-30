@@ -1,16 +1,16 @@
 # Bandeja de ideas
-Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, ordenadas por prioridad sugerida. IDE-002 a IDE-004, IDE-007, IDE-021 a IDE-023, IDE-025, IDE-027, IDE-029 e IDE-030 pasaron a HANDOFF.
+Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, ordenadas por prioridad sugerida. IDE-002 a IDE-004, IDE-007, IDE-021 a IDE-023, IDE-025, IDE-027, IDE-029 e IDE-030 y IDE-032 pasaron a HANDOFF.
 
 ## Anotaciones rápidas del usuario
 Escribir acá sin formato, una por línea. El agente las pasa a las tablas con su ID y las quita de esta lista.
-
+quitar la palabra spread del navegador de la vista previa. que quede selo los botones de navegar y el numero de la pagina.
 - 
 
 ## 1. Da un resultado incorrecto
 | ID | Problema | Dónde |
 |---|---|---|
-| IDE-001 | «Contar inversa» se guarda pero no se aplica | `core/pdf_utils.py` `apply_module_insertions` |
-| IDE-005 | Se numeran las blancas anteriores a la pág. 1 o posteriores a la última | `calculate_numbering_range` |
+| IDE-001 | Módulos de blancas: elegir **antes o después** de una página, contando **desde el inicio o desde el final** (hoy «Contar inversa» se guarda pero no se aplica). Se aplican sobre el PDF original antes de numerar: esas blancas cuentan y llevan número | `core/pdf_utils.py` `apply_module_insertions`; `modules_dialog.py` |
+| IDE-005 | Las notas viejas pedían no numerar las blancas anteriores a la pág. 1 o posteriores a la última; la anotación nueva de IDE-001 parece decir que sí. Confirmar con el usuario antes de tocarlo | `calculate_numbering_range` |
 | IDE-006 | Config incompleta: anverso/reverso, orden inverso, bordes, abrir PDF, ajustes, casilla de numeración | `main_window.py` `guardar_configuracion` y `abrir_configuracion` |
 | IDE-028 | En A7 y A8 el número de página sale girado 90° respecto de la página | `draw_page_number` no recibe el giro de la celda |
 
@@ -29,7 +29,6 @@ Escribir acá sin formato, una por línea. El agente las pasa a las tablas con s
 | IDE-009 | «Guardar como» si el PDF de salida ya existe |
 | IDE-008 | Menú Archivo: Generar, Generar (sobrescribir), Abrir/Guardar proyecto con archivos, Salir |
 | IDE-010 | Avisar «Archivo incompatible» o «parcialmente incompatible» al abrir configuración |
-| IDE-032 | La ventana queda bloqueada al abrir o generar un libro largo y al actualizar la vista de impresión (cerca de 1 min cada 300 páginas), incluso en modo simulación, que no debería necesitar las páginas reales: mostrar avance, poder cancelar y convertir en paralelo |
 
 ## 4. Detalles de la interfaz
 | ID | Idea |

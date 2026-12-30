@@ -19,13 +19,13 @@ from ui.viewers import BasicViewer
 class PagesExclusionDialog(QDialog):
     """Diálogo para configurar qué páginas excluir del PDF original"""
     
-    def __init__(self, current_config=None, total_pages=0, pages_images=None, parent=None):
+    def __init__(self, current_config=None, total_pages=0, miniaturas=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Configurar Exclusión de Páginas")
         self.setMinimumSize(800, 600)
         
         self.total_pages = total_pages
-        self.pages_images = pages_images or []
+        self.miniaturas = miniaturas
         
         # Guardar configuración
         if current_config is not None:
@@ -136,9 +136,9 @@ class PagesExclusionDialog(QDialog):
         main_layout.addWidget(tabs)
         
         # Cargar imágenes en el visor si están disponibles
-        if self.pages_images:
+        if self.miniaturas:
             excluded_set = set(self.config.get("excluded_pages", []))
-            self.basic_viewer.load_pages(self.pages_images, excluded_set)
+            self.basic_viewer.load_pages(self.total_pages, self.miniaturas, excluded_set)
         
         # Actualizar vista previa inicial
         self.on_text_changed()

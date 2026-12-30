@@ -3,10 +3,8 @@ Ventana principal de la aplicación - ACTUALIZADO con vista previa de booklet fi
 """
 import os
 import json
-import logging
 import copy
-import tempfile
-import uuid
+from PIL import Image
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QGridLayout, 
     QFileDialog, QMessageBox, QApplication
@@ -15,16 +13,20 @@ from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplicati
 from PySide6.QtCore import QUrl, Qt, QSettings, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
-from core import pdf_to_images, BookletA5, BookletA4, BookletA7, BookletA8
-from core.pdf_utils import (
-    apply_module_insertions, add_cover_pages, calculate_numbering_range,
-    apply_pages_exclusion, pagina_blanca, COLORES_LINEAS
+from core.booklet_builder import (
+    CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, guardar_libro, preparar_paginas
 )
-from core.cover_sheet import (
-    agregar_hoja_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
-)
-from core.simulation_utils import generate_simulated_pages
+from core.booklet_a4 import BookletA4
+from core.booklet_a5 import BookletA5
+from core.booklet_a7 import BookletA7
+from core.booklet_a8 import BookletA8
+from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
+from core.pdf_loader import PaginaPdf
+from core.pdf_utils import crear_cara
+from ui.background import Trabajos
+from ui.page_source import ColaVisible, FuentePaginas
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
+from ui.widgets.image_adjust_panel import SIN_AJUSTES
 from ui.widgets import (
     PDFSection, BookletSection, OutputSection,
     PagesSection, PreviewSection
@@ -46,16 +48,16 @@ class MainWindow(QMainWindow):
         self.page_numbering_config = PageNumberingConfig()
         self.pages_exclusion_config = PagesExclusionConfig()
         self.total_paginas_original = 0
-        self.current_pages_images = [] # Adjusted images used for preview/display
-        self.original_pages_images = [] # Raw images from PDF
+        self.fuente = None  # FuentePaginas del PDF abierto
         
         # Configuración de ajustes (Rotación, Scale, Flip)
-        self.adjustment_config = {
-            'rotation': 0,
-            'flip_h': False,
-            'flip_v': False,
-            'scale': 1.0
-        }
+        self.adjustment_config = dict(SIN_AJUSTES)
+        self.total_paginas_final = 0
+        self.tapas_recordadas = {}
+        self.trabajos = Trabajos(self)
+        self.calidad = QSettings("aldo.net.ar", "PDF Booklet").value("calidad_vista", "normal")
+        if self.calidad not in CALIDADES:
+            self.calidad = "normal"
         
         # Crear menú
         self.crear_menu()
@@ -113,6 +115,14 @@ class MainWindow(QMainWindow):
         
         # VISTA PREVIA (ancho completo)
         self.preview_section = PreviewSection()
+        panel = self.preview_section.trabajos
+        self.trabajos.empezo.connect(panel.empezar)
+        self.trabajos.avanzo.connect(panel.avanzar)
+        self.trabajos.termino.connect(panel.terminar)
+        panel.cancelar.connect(self.trabajos.cancelar)
+        self.trabajos.fallo.connect(self.on_trabajo_fallido)
+        self.preview_section.set_calidad(self.calidad)
+        self.preview_section.calidad_changed.connect(self.on_calidad_changed)
         self.preview_section.page_exclusion_requested.connect(self.on_exclusion_from_preview)
         self.preview_section.sheet_preview_requested.connect(self.on_sheet_preview_requested)
         self.preview_section.page_count_changed.connect(self.on_manual_page_count_changed)
@@ -220,64 +230,52 @@ class MainWindow(QMainWindow):
         """Manejador cuando se selecciona un archivo"""
         self.file_path = file_path
         self.total_paginas_original = total_pages
+        self.adjustment_config = dict(SIN_AJUSTES)
         
-        # Resetear configuración de ajustes
-        self.adjustment_config = {
-            'rotation': 0,
-            'flip_h': False,
-            'flip_v': False,
-            'scale': 1.0
-        }
-        
-        try:
-            # Cargar imágenes originales
-            self.original_pages_images = pdf_to_images(file_path, dpi=100)
-            
-            # Aplicar ajustes (inicialmente neutros)
-            self.apply_current_adjustments()
-            
-            logging.info(f"Imágenes cargadas para preview: {len(self.current_pages_images)}")
-            
-            # Actualizar estado de SheetViewer
-            self.preview_section.sheet_viewer.set_file_status(True, len(self.current_pages_images))
-            
-        except Exception as e:
-            logging.error(f"Error al cargar imágenes: {e}")
-            self.original_pages_images = []
-            self.current_pages_images = []
-            self.preview_section.sheet_viewer.set_file_status(False)
-        
-        self.actualizar_contador_paginas()
+        # Nada se convierte todavía: cada vista pide lo que muestra
+        if self.fuente:
+            self.fuente.cerrar()
+            self.fuente.deleteLater()
+        self.fuente = FuentePaginas(
+            self.trabajos, file_path, total_pages, CALIDADES[self.calidad].dpi_paginas,
+            self.adjustment_config, self
+        )
+        visor = self.preview_section.viewer
+        visor.fuente = self.fuente
+        self.fuente.llego.connect(visor.pagina_llego)
+        self.preview_section.sheet_viewer.set_file_status(True, total_pages)
         self.update_preview()
-        
+    
+    def on_calidad_changed(self, calidad):
+        """Cambia la calidad de las vistas. Lo anterior se ve hasta que llega lo nuevo"""
+        self.calidad = calidad
+        QSettings("aldo.net.ar", "PDF Booklet").setValue("calidad_vista", calidad)
+        if self.fuente:
+            self.fuente.set_dpi(CALIDADES[calidad].dpi_paginas)
+            self.preview_section.viewer.update_display()
+        self.revisar_vista_hojas()
+    
+    def on_trabajo_fallido(self, que, error):
+        """Avisa que no se pudo preparar una vista"""
+        QMessageBox.warning(self, "Advertencia", f"{que}: no se pudo.\n{error}")
+    
     def on_adjustment_requested(self):
         """Abre el diálogo de ajustes de PDF"""
-        if not self.original_pages_images:
+        if not self.fuente:
             return
             
         from ui.dialogs.pdf_adjustment_dialog import PDFAdjustmentDialog
         
-        dlg = PDFAdjustmentDialog(self.original_pages_images, self.adjustment_config, self)
+        dlg = PDFAdjustmentDialog(self.fuente, self.adjustment_config, self)
         if dlg.exec():
-            # Guardar nueva config
-            self.adjustment_config = dlg.get_config()
-            # Re-aplicar ajustes
+            self.adjustment_config = {**SIN_AJUSTES, **dlg.get_config()}
             self.apply_current_adjustments()
-            # Actualizar UI
-            self.update_preview()
-            
+    
     def apply_current_adjustments(self):
-        """Aplica la configuración actual a las imágenes originales"""
-        from core.image_transform_utils import apply_image_adjustments
-        
-        if not self.original_pages_images:
-            self.current_pages_images = []
-            return
-            
-        self.current_pages_images = [
-            apply_image_adjustments(img, self.adjustment_config) 
-            for img in self.original_pages_images
-        ]
+        """Aplica los ajustes a las vistas previas"""
+        self.fuente.set_ajuste(self.adjustment_config)
+        self.preview_section.viewer.update_display()
+        self.revisar_vista_hojas()
     
     def on_exclusion_changed(self, enabled):
         """Manejador cuando cambia la exclusión de páginas"""
@@ -334,44 +332,19 @@ class MainWindow(QMainWindow):
         self.actualizar_contador_paginas()
         self.revisar_vista_hojas()
         
-        # Si no hay PDF cargado, solo mostrar preview si hay tapas/contratapas con archivos
-        if not self.current_pages_images:
-            # Verificar si hay tapas o contratapas con archivos
-            if self.tapas_en_libro():
-                has_cover_files = self.blank_insertion_config.tiene_contenido_propio()
-                
-                if has_cover_files:
-                    # Preparar páginas solo con tapas/contratapas
-                    pages_for_preview, _ = self.prepare_pages_for_booklet()
-                    if pages_for_preview:
-                        logging.info(f"Preview (solo tapas): {len(pages_for_preview)} páginas")
-                        self.preview_section.load_pages(pages_for_preview, [])
-                        return
-            
-            # Si no hay tapas con archivos, limpiar la vista previa
+        self.mostrar_paginas()
+    
+    def mostrar_paginas(self):
+        """Muestra el libro en la vista previa"""
+        # Sin PDF, mostrar solo las tapas, si tienen contenido
+        if not self.fuente and not (
+            self.tapas_en_libro() and self.blank_insertion_config.tiene_contenido_propio()
+        ):
             self.preview_section.load_pages([], [])
             return
         
-        pages_for_preview, _ = self.prepare_pages_for_booklet()
-        
-        if not pages_for_preview:
-            return
-            
-        logging.info(f"Preview: Total final de páginas: {len(pages_for_preview)}")
-        
-        # Cargar en preview
-        self.preview_section.load_pages(
-            pages_for_preview,
-            self.pages_exclusion_config.excluded_pages
-        )
-        
-        
-        # Si la pestaña de hojas está activa, NO actualizarla automáticamente.
-        # El usuario debe presionar "Actualizar Vista" para evitar lentitud.
-        # if self.preview_section.is_enabled() and hasattr(self.preview_section, "tabs") and self.preview_section.tabs.currentIndex() == 1:
-        #      is_sim = self.preview_section.sheet_viewer.is_simulation_active()
-        #      self.on_sheet_preview_requested(is_sim)
-
+        excluidas = self.pages_exclusion_config.excluded_pages if self.fuente else []
+        self.preview_section.load_pages(self.prepare_pages_for_booklet()[0], excluidas)
     
     def tapas_en_libro(self):
         """Indica si la tapa y la contratapa van dentro del libro (y no en un pliego aparte)"""
@@ -421,7 +394,7 @@ class MainWindow(QMainWindow):
         dlg = PagesExclusionDialog(
             self.pages_exclusion_config.to_dict(),
             self.total_paginas_original,
-            self.current_pages_images,
+            self.fuente.miniaturas if self.fuente else None,
             self
         )
         if dlg.exec():
@@ -458,7 +431,7 @@ class MainWindow(QMainWindow):
             self.blank_insertion_config.get_config_dict(), 
             self,
             formato=self.booklet_section.get_formato(),
-            paginas=len(self.prepare_pages_for_booklet()[0]) if self.current_pages_images else 0
+            paginas=self.total_paginas_final
         )
         if dlg.exec():
             self.blank_insertion_config.from_dict(dlg.result)
@@ -470,6 +443,7 @@ class MainWindow(QMainWindow):
         """Actualiza los contadores de páginas"""
         if self.total_paginas_original == 0:
             self.pages_section.reset_counters()
+            self.total_paginas_final = 0
             return
         
         total_despues_exclusion = self.total_paginas_original
@@ -510,245 +484,62 @@ class MainWindow(QMainWindow):
             total_final = BookletA4.calcular_paginacion(total_con_usuario, self.booklet_section.get_candidato())
         
         paginas_automaticas = total_final - total_con_usuario
+        self.total_paginas_final = total_final
         
         self.pages_section.update_counters(paginas_automaticas, paginas_usuario, total_final)
     
     # Procesamiento de PDF
+    def opciones_libro(self):
+        """Copia todo lo elegido que influye en el libro, para usarlo en segundo plano"""
+        formato = self.booklet_section.get_formato()
+        exclusion, modulos = self.pages_section.is_exclusion_enabled(), self.pages_section.is_modules_enabled()
+        return OpcionesLibro(
+            formato=formato,
+            firma=(
+                self.booklet_section.get_candidato() if formato == "A5"
+                else self.booklet_section.get_firma_size()
+            ),
+            excluidas=list(self.pages_exclusion_config.excluded_pages) if exclusion else [],
+            modulos=copy.deepcopy(self.blank_insertion_config.modules) if modulos else [],
+            tapas=copy.deepcopy(self.blank_insertion_config.get_config_dict()) if self.tapas_en_libro() else None,
+            numeracion=copy.deepcopy(self.page_numbering_config),
+            linea_corte=self.output_section.is_cut_enabled(),
+            linea_doblez=self.output_section.is_fold_enabled(),
+            bordes=self.output_section.border_checkbox.isChecked()
+        )
+    
     def procesar_pdf(self):
-        """Procesa el PDF y genera el booklet"""
+        """Genera el libro en segundo plano. Los cambios posteriores no lo afectan"""
         if not self.file_path:
             QMessageBox.information(self, "Información", "Primero selecciona un archivo PDF.")
             return
         
-        output_pdf = os.path.splitext(self.file_path)[0] + "_booklet.pdf"
-        dibujar_linea_corte = self.output_section.is_cut_enabled()
-        dibujar_linea_doblar = self.output_section.is_fold_enabled()
-        modo = self.booklet_section.get_type()
-        
-        try:
-            logging.info("PASO 1: Cargando PDF original...")
-            paginas = pdf_to_images(self.file_path, dpi=150)
-            original_len = len(paginas)
-            
-            # APLICAR AJUSTES DE PRE-IMPORTACIÓN
-            from core.image_transform_utils import apply_image_adjustments
-            paginas = [apply_image_adjustments(p, self.adjustment_config) for p in paginas]
-            
-            total_original = len(paginas)
-            logging.info(f"PDF original: {total_original} páginas")
-            
-            if self.pages_section.is_exclusion_enabled():
-                logging.info("PASO 2: Aplicando exclusión de páginas...")
-                paginas = apply_pages_exclusion(paginas, self.pages_exclusion_config)
-                logging.info(f"Páginas después de exclusión: {len(paginas)}")
-            
-            if self.pages_section.is_modules_enabled():
-                modules = self.blank_insertion_config.modules
-                if modules:
-                    logging.info("PASO 3: Aplicando módulos de inserción...")
-                    paginas = apply_module_insertions(paginas, modules)
-                    logging.info(f"Páginas después de inserciones: {len(paginas)}")
-            
-            logging.info("PASO 4: Calculando rango de numeración...")
-            if self.tapas_en_libro():
-                config_dict = self.blank_insertion_config.get_config_dict()
-                omit_first_auto, omit_last_auto = calculate_numbering_range(
-                    config_dict.get("tapa", {}),
-                    config_dict.get("contratapa", {})
-                )
-            else:
-                omit_first_auto = 0
-                omit_last_auto = 0
-            
-            omit_first_manual = self.page_numbering_config.omit_first
-            omit_last_manual = self.page_numbering_config.omit_last
-            omit_first_total = omit_first_auto + omit_first_manual
-            omit_last_total = omit_last_auto + omit_last_manual
-            
-            logging.info(f"Omisiones: {omit_first_total} primeras, {omit_last_total} últimas")
-            
-            numbering_config_temp = copy.deepcopy(self.page_numbering_config)
-            numbering_config_temp.omit_first = omit_first_total
-            numbering_config_temp.omit_last = omit_last_total
-            
-            total_real_pages = len(paginas)
-            logging.info(f"Total de páginas reales antes de ajuste: {total_real_pages}")
-            
-            if self.tapas_en_libro():
-                config_dict = self.blank_insertion_config.get_config_dict()
-                logging.info("PASO 5: Agregando tapa y contratapa...")
-                paginas = add_cover_pages(
-                    paginas,
-                    config_dict.get("tapa", {}),
-                    config_dict.get("contratapa", {})
-                )
-                logging.info(f"Páginas totales después de tapas: {len(paginas)}")
-            
-            # Actualizar total de páginas reales (incluyendo tapas, sin relleno)
-            total_real_pages = len(paginas)
-
-            # PASO 5.5: Agregar páginas de ajuste automático (padding)
-            # para asegurar que la contratapa quede al final
-            total_con_usuario = len(paginas)
-            
-            if "Libro (A6)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                total_final = BookletA5.calcular_paginacion(total_con_usuario, tam_firma)
-            elif "Libro (A5)" in modo:
-                candidato = self.booklet_section.get_candidato()
-                total_final = BookletA4.calcular_paginacion(total_con_usuario, candidato)
-            elif "Pocket (A7)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                total_final = BookletA7.calcular_paginacion(total_con_usuario, tam_firma)
-            elif "Mini (A8)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                total_final = BookletA8.calcular_paginacion(total_con_usuario, tam_firma)
-            else:
-                # Fallback genérico (asumir A6/A5 Logic base)
-                # Si no matchea nada, usar lógica básica de múltiplo de 4
-                if total_con_usuario % 4 != 0:
-                    total_final = total_con_usuario + (4 - (total_con_usuario % 4))
-                else:
-                    total_final = total_con_usuario
-
-            # Agregar páginas en blanco de ajuste
-            paginas_ajuste = total_final - len(paginas)
-            if paginas_ajuste > 0:
-                logging.info(f"PASO 5.5: Agregando {paginas_ajuste} páginas de ajuste (Smart Padding)...")
-                from PIL import Image
-                size = paginas[0].size if paginas else (595, 842)
-                
-                # Si hay contratapa habilitada, insertar ANTES de la última página (la contratapa)
-                if self.tapas_en_libro():
-                    config_dict = self.blank_insertion_config.get_config_dict()
-                    has_back_cover = config_dict.get("contratapa", {}).get("agregar", False)
-                    
-                    if has_back_cover and len(paginas) > 0:
-                        # Insertar antes de la última página (contratapa)
-                        insert_pos = len(paginas) - 1
-                        for _ in range(paginas_ajuste):
-                            paginas.insert(insert_pos, Image.new("RGB", size, "white"))
-                    else:
-                        paginas.append(Image.new("RGB", size, "white"))
-                        for _ in range(paginas_ajuste - 1):
-                            paginas.append(Image.new("RGB", size, "white"))
-                else:
-                    for _ in range(paginas_ajuste):
-                        paginas.append(Image.new("RGB", size, "white"))
-
-            logging.info("PASO 6: Generando booklet...")
-            
-            dibujar_bordes = self.output_section.border_checkbox.isChecked()
-            
-            if "Libro (A6)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                BookletA5.crear_pdf(
-                    self.file_path, output_pdf, tam_firma,
-                    dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, paginas, total_real_pages
-                )
-            elif "Libro (A5)" in modo:
-                candidato = self.booklet_section.get_candidato()
-                BookletA4.crear_pdf(
-                    self.file_path, output_pdf, candidato,
-                    dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, paginas, total_real_pages
-                )
-            elif "Pocket (A7)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                BookletA7.crear_pdf(
-                    self.file_path, output_pdf, tam_firma,
-                    dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, paginas, total_real_pages
-                )
-            elif "Mini (A8)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                BookletA8.crear_pdf(
-                    self.file_path, output_pdf, tam_firma,
-                    dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, paginas, total_real_pages
-                )
-            
-            aviso_tapas = self.guardar_tapas(output_pdf)
-            
-            if self.output_section.is_split_enabled():
-                self.split_anverso_reverso(output_pdf, aviso_tapas)
-            else:
-                QMessageBox.information(
-                    self, "Completado",
-                    f"Booklet creado: {os.path.basename(output_pdf)}{aviso_tapas}"
-                )
-                if self.output_section.should_open_pdf():
-                    QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(output_pdf)))
-        
-        except Exception as e:
-            logging.error(f"Error al procesar PDF: {e}", exc_info=True)
-            QMessageBox.critical(self, "Error", f"Error al procesar el PDF:\n{e}")
-    
-    def guardar_tapas(self, output_pdf):
-        """
-        Guarda el pliego de tapa aparte o suma la hoja del lomo al libro, según lo elegido.
-        
-        Returns:
-            Texto para agregar al aviso final, o "" si no hubo nada que guardar
-        """
-        config = self.blank_insertion_config.get_config_dict()
-        formato = self.booklet_section.get_formato()
-        if self.output_section.va_lomo_al_final():
-            agregar_hoja_lomo(output_pdf, config, formato)
-            return "\nEl lomo está en la última hoja."
-        if self.output_section.son_tapas_aparte():
-            pliego = os.path.splitext(self.file_path)[0] + "_tapa.pdf"
-            hoja = crear_pliego_tapa(config, formato, pliego)
-            return (
-                f"\nPliego de tapa: {os.path.basename(pliego)}\n"
-                f"Imprimilo en hoja {hoja}, horizontal, al 100 % (sin ajustar a la página)."
+        salida = self.output_section
+        abrir = salida.should_open_pdf()
+        argumentos = (
+            self.file_path, dict(self.adjustment_config), self.opciones_libro(),
+            copy.deepcopy(self.blank_insertion_config.get_config_dict()),
+            SalidaLibro(
+                pliego=salida.son_tapas_aparte(), lomo_al_final=salida.va_lomo_al_final(),
+                separar=salida.is_split_enabled(), reverso_al_reves=salida.is_reverse_order_enabled()
             )
-        return ""
-    
-    def split_anverso_reverso(self, full_pdf, aviso_extra=""):
-        """Divide el PDF en anverso y reverso"""
-        try:
-            import PyPDF2
-        except ImportError:
-            QMessageBox.critical(
-                self, "Error",
-                "PyPDF2 no está instalado. Por favor instálalo para esta función."
-            )
-            return
+        )
         
-        with open(full_pdf, "rb") as f:
-            reader = PyPDF2.PdfReader(f)
-            anverso_writer = PyPDF2.PdfWriter()
-            reverso_writer = PyPDF2.PdfWriter()
-            num_pages = len(reader.pages)
-            
-            for i in range(num_pages):
-                if i % 2 == 0:
-                    anverso_writer.add_page(reader.pages[i])
-                else:
-                    reverso_writer.add_page(reader.pages[i])
-            
-            if self.output_section.is_reverse_order_enabled():
-                reversed_pages = list(reversed(reverso_writer.pages))
-                reverso_writer = PyPDF2.PdfWriter()
-                for page in reversed_pages:
-                    reverso_writer.add_page(page)
-            
-            anverso_pdf = os.path.splitext(self.file_path)[0] + "_anverso.pdf"
-            reverso_pdf = os.path.splitext(self.file_path)[0] + "_reverso.pdf"
-            
-            with open(anverso_pdf, "wb") as f_out:
-                anverso_writer.write(f_out)
-            with open(reverso_pdf, "wb") as f_out:
-                reverso_writer.write(f_out)
-            
-        # Eliminar solo con el archivo ya cerrado: Windows no permite borrar archivos abiertos
-        os.remove(full_pdf)
+        def terminar(resultado):
+            salida.set_generando(False)
+            mensaje, libro = resultado
+            QMessageBox.information(self, "Completado", mensaje)
+            if libro and abrir:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(libro)))
         
-        QMessageBox.information(
-            self, "Completado",
-            f"Booklets creados: {os.path.basename(anverso_pdf)} y {os.path.basename(reverso_pdf)}{aviso_extra}"
+        def fallar(error):
+            salida.set_generando(False)
+            QMessageBox.critical(self, "Error", f"Error al procesar el PDF:\n{error}")
+        
+        salida.set_generando(True)
+        self.trabajos.empezar(
+            "generar", "Generando el libro", lambda hilo: guardar_libro(*argumentos, hilo.informar),
+            terminar, fallar, al_cancelar=lambda: salida.set_generando(False)
         )
     
     # Guardar/Cargar configuración
@@ -832,220 +623,53 @@ class MainWindow(QMainWindow):
         """Muestra u oculta la vista previa"""
         self.preview_section.set_preview_enabled(checked)
 
+    def paginas_base(self):
+        """Páginas del libro original; sin PDF, páginas vacías o ninguna si solo hay tapas"""
+        if self.fuente:
+            return [PaginaPdf(i, (420, 594)) for i in range(1, self.fuente.total + 1)]
+        if self.tapas_en_libro() and self.blank_insertion_config.tiene_contenido_propio():
+            return []
+        cantidad = self.preview_section.sheet_viewer.get_manual_page_count()
+        return [Image.new("RGB", (420, 594), "white") for _ in range(cantidad)]
+    
     def prepare_pages_for_booklet(self):
-        """Prepara las páginas (incluso ajuste) para visualización o generación"""
-        pages_for_preview = []
-        is_dummy = False
-        
-        if not self.current_pages_images:
-            # Si hay tapas/contratapas con archivos, no generar páginas ficticias
-            # Solo mostrar las tapas y sus páginas en blanco
-            if self.tapas_en_libro():
-                has_cover_files = self.blank_insertion_config.tiene_contenido_propio()
-                
-                if has_cover_files:
-                    # Empezar con lista vacía, las tapas se agregarán en PASO 3
-                    pages_for_preview = []
-                else:
-                    # No hay tapas con archivos, generar páginas ficticias para simulación
-                    capacidad = self.preview_section.sheet_viewer.get_manual_page_count()
-                    if capacidad <= 0: capacidad = 32
-                    pages_for_preview = generate_simulated_pages(capacidad, 595, 842)
-                    is_dummy = True
-            else:
-                # No hay tapas habilitadas, generar páginas ficticias para simulación
-                capacidad = self.preview_section.sheet_viewer.get_manual_page_count()
-                if capacidad <= 0: capacidad = 32
-                pages_for_preview = generate_simulated_pages(capacidad, 595, 842)
-                is_dummy = True
-        else:
-            # Construir el booklet final exactamente como se guardará
-            pages_for_preview = self.current_pages_images.copy()
-        
-        # PASO 1: Aplicar exclusiones
-        if not is_dummy and self.pages_section.is_exclusion_enabled():
-            excluded_set = set(self.pages_exclusion_config.excluded_pages)
-            pages_for_preview = [
-                page for i, page in enumerate(pages_for_preview)
-                if (i + 1) not in excluded_set
-            ]
-        
-        # PASO 2: Aplicar módulos de inserción
-        if self.pages_section.is_modules_enabled():
-            modules = self.blank_insertion_config.modules
-            if modules:
-                pages_for_preview = apply_module_insertions(pages_for_preview, modules)
-        
-        # PASO 3: Agregar tapa y contratapa
-        if self.tapas_en_libro():
-            config_dict = self.blank_insertion_config.get_config_dict()
-            pages_for_preview = add_cover_pages(
-                pages_for_preview,
-                config_dict.get("tapa", {}),
-                config_dict.get("contratapa", {})
-            )
-        
-        # PASO 4: Agregar páginas de ajuste automático
-        # PASO 4: Agregar páginas de ajuste automático
-        modo = self.booklet_section.get_type()
-        total_con_usuario = len(pages_for_preview)
-        
-        if "Libro (A6)" in modo:
-            tam_firma = self.booklet_section.get_firma_size()
-            total_final = BookletA5.calcular_paginacion(total_con_usuario, tam_firma)
-        elif "Libro (A5)" in modo:
-            candidato = self.booklet_section.get_candidato()
-            total_final = BookletA4.calcular_paginacion(total_con_usuario, candidato)
-        elif "Pocket (A7)" in modo:
-            tam_firma = self.booklet_section.get_firma_size()
-            total_final = BookletA7.calcular_paginacion(total_con_usuario, tam_firma)
-        elif "Mini (A8)" in modo:
-            tam_firma = self.booklet_section.get_firma_size()
-            total_final = BookletA8.calcular_paginacion(total_con_usuario, tam_firma)
-        else:
-            # Fallback (incluyendo legacy "Cortar Hojas A4 a la mitad")
-            if total_con_usuario % 4 != 0:
-                total_final = total_con_usuario + (4 - (total_con_usuario % 4))
-            else:
-                total_final = total_con_usuario
-        
-        # Calcular total de páginas reales antes del ajuste automático
-        # Esto es necesario para que la numeración no incluya las páginas de ajuste
-        total_real_pages = len(pages_for_preview)
-        
-        # Agregar páginas en blanco de ajuste
-        paginas_ajuste = total_final - len(pages_for_preview)
-        if paginas_ajuste > 0:
-            size = pages_for_preview[0].size if pages_for_preview else (595, 842)
-            
-            # Si hay contratapa habilitada, insertar ANTES de la última página (la contratapa)
-            # para asegurar que la contratapa siempre sea la última
-            if self.tapas_en_libro():
-                config_dict = self.blank_insertion_config.get_config_dict()
-                has_back_cover = config_dict.get("contratapa", {}).get("agregar", False)
-                
-                if has_back_cover and len(pages_for_preview) > 0:
-                    # Insertar antes de la última página (contratapa)
-                    insert_pos = len(pages_for_preview) - 1
-                    for _ in range(paginas_ajuste):
-                        pages_for_preview.insert(insert_pos, pagina_blanca(size, "relleno"))
-                else:
-                    # No hay contratapa, agregar al final
-                    for _ in range(paginas_ajuste):
-                        pages_for_preview.append(pagina_blanca(size, "relleno"))
-            else:
-                # No hay tapas habilitadas, agregar al final
-                for _ in range(paginas_ajuste):
-                    pages_for_preview.append(pagina_blanca(size, "relleno"))
-                
-        return pages_for_preview, total_real_pages
-
+        """Arma el libro completo para las vistas. Retorna (páginas, cantidad sin el relleno)"""
+        return preparar_paginas(self.paginas_base(), self.opciones_libro(), self.crear_cara_recordada)
+    
+    def crear_cara_recordada(self, config, cara, size):
+        """Genera una tapa, o reusa la anterior si no cambió nada"""
+        archivos = [config.get("archivo"), (config.get("plantilla") or {}).get("imagen")]
+        clave = json.dumps([
+            config, size, [os.path.getmtime(a) if a and os.path.exists(a) else None for a in archivos]
+        ])
+        if self.tapas_recordadas.get(cara, (None,))[0] != clave:
+            self.tapas_recordadas[cara] = (clave, crear_cara(config, cara, size))
+        return self.tapas_recordadas[cara][1]
+    
     def on_sheet_preview_requested(self, is_simulated):
-        """Genera la vista previa de las hojas (imposición)"""
-        final_pages, total_real_pages = self.prepare_pages_for_booklet()
-        # if not final_pages: return # Allow empty if just init
-            
-        if is_simulated:
-             num_pages = len(final_pages) if final_pages else 32
-             # Default size A4 (common) or source
-             w, h = (595, 842)
-             if not final_pages:
-                 total_real_pages = num_pages
-             
-             tipos = [pagina.info.get("tipo_pagina") for pagina in final_pages]
-             # Tomar el tamaño de una página del libro: la tapa puede tener otra forma
-             del_libro = [p for p, tipo in zip(final_pages, tipos) if tipo is None]
-             if del_libro:
-                 w, h = del_libro[0].size
-             
-             final_pages = generate_simulated_pages(num_pages, w, h, tipos)
-             
-        # Generate Temp PDF
-        temp_dir = tempfile.gettempdir()
-        temp_pdf = os.path.join(temp_dir, f"preview_sheets_{uuid.uuid4()}.pdf")
-        
-        modo = self.booklet_section.get_type()
-        
-        # Num config
-        if self.tapas_en_libro():
-            config_dict = self.blank_insertion_config.get_config_dict()
-            omit_first_auto, omit_last_auto = calculate_numbering_range(
-                config_dict.get("tapa", {}),
-                config_dict.get("contratapa", {})
-            )
-        else:
-            omit_first_auto = 0
-            omit_last_auto = 0
-            
-        omit_first_total = omit_first_auto + self.page_numbering_config.omit_first
-        omit_last_total = omit_last_auto + self.page_numbering_config.omit_last
-        
-        numbering_config_temp = copy.deepcopy(self.page_numbering_config)
-        numbering_config_temp.omit_first = omit_first_total
-        numbering_config_temp.omit_last = omit_last_total
-        
-        # Options
-        dibujar_bordes = self.output_section.border_checkbox.isChecked()
-        dibujar_linea_corte = self.output_section.is_cut_enabled()
-        dibujar_linea_doblar = self.output_section.is_fold_enabled()
-        
-        try:
-            logging.info(f"Generando Sheet Preview (Simulated={is_simulated})...")
-            if "Libro (A6)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                BookletA5.crear_pdf(
-                    None, temp_pdf, tam_firma,
-                    dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, final_pages, total_real_pages=total_real_pages,
-                    colores_lineas=COLORES_LINEAS
-                )
-            elif "Libro (A5)" in modo:
-                candidato = self.booklet_section.get_candidato()
-                BookletA4.crear_pdf(
-                     None, temp_pdf, candidato,
-                    dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, final_pages, total_real_pages=total_real_pages,
-                    colores_lineas=COLORES_LINEAS
-                )
-            elif "Pocket (A7)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                BookletA7.crear_pdf(
-                     None, temp_pdf, tam_firma,
-                    dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, final_pages, total_real_pages=total_real_pages,
-                    colores_lineas=COLORES_LINEAS
-                )
-            elif "Mini (A8)" in modo:
-                tam_firma = self.booklet_section.get_firma_size()
-                BookletA8.crear_pdf(
-                     None, temp_pdf, tam_firma,
-                    dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, final_pages, total_real_pages=total_real_pages,
-                    colores_lineas=COLORES_LINEAS
-                )
-                
-            # Convert to images
-            if os.path.exists(temp_pdf):
-                sheet_images = pdf_to_images(temp_pdf, dpi=72)
-                self.preview_section.load_sheets(sheet_images)
-                self.estado_hojas_mostrado = self.estado_hojas()
-                self.revisar_vista_hojas()
-            else:
-                logging.error("Temp PDF not created")
-            
-        except Exception as e:
-            logging.error(f"Error generando preview de hojas: {e}", exc_info=True)
-            QMessageBox.warning(self, "Error Preview", str(e))
-        finally:
-            if os.path.exists(temp_pdf):
-                try: os.remove(temp_pdf)
-                except: pass
-
+        """Prepara la vista de impresión con lo elegido ahora; cada hoja se arma al quedar a la vista"""
+        vista = VistaHojas(
+            self.file_path, dict(self.adjustment_config), self.paginas_base(), self.opciones_libro(),
+            is_simulated, CALIDADES[self.calidad]
+        )
+        hojas = ColaVisible(
+            self.trabajos, "hojas", "Armando las hojas",
+            lambda indices: {i: vista.crear(i) for i in indices}, por_tanda=2, parent=self
+        )
+        self.preview_section.sheet_viewer.mostrar_hojas(hojas, vista.cantidad, vista.apaisada)
+        self.estado_hojas_mostrado = self.estado_hojas()
+        self.revisar_vista_hojas()
+    
+    def closeEvent(self, event):
+        """Corta los trabajos en curso antes de cerrar"""
+        self.trabajos.cerrar()
+        super().closeEvent(event)
+    
     def estado_hojas(self):
         """Resume todo lo que influye en la vista de impresión, para saber si quedó vieja"""
         visor = self.preview_section.sheet_viewer
         return json.dumps([
-            self.file_path, self.adjustment_config,
+            self.file_path, self.adjustment_config, self.calidad,
             visor.is_simulation_active(), visor.get_manual_page_count(),
             self.booklet_section.get_type_index(), self.booklet_section.get_pattern_index(),
             self.output_section.is_cut_enabled(), self.output_section.is_fold_enabled(),
@@ -1065,5 +689,5 @@ class MainWindow(QMainWindow):
 
     def on_manual_page_count_changed(self, value):
         """Re-genera la vista previa cuando cambia el contador manual"""
-        if not self.current_pages_images:
+        if not self.fuente:
             self.update_preview()

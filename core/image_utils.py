@@ -1,14 +1,17 @@
 """
 Utilidades para manejo de imágenes
 """
-import io
 import os
 import logging
 from functools import lru_cache
 
 from pdf2image import convert_from_path, pdfinfo_from_path
 from PIL import Image
+from reportlab import rl_config
 from reportlab.lib.utils import ImageReader
+
+# Guardar las imágenes en binario y no como texto: el PDF pesa menos y se crea mucho más rápido
+rl_config.useA85 = 0
 
 
 def draw_image(canvas, img, x, y, width, height, maintain_aspect_ratio=False, rotate_angle=0):
@@ -47,11 +50,9 @@ def draw_image(canvas, img, x, y, width, height, maintain_aspect_ratio=False, ro
                     offset_x = (width - final_w) / 2
                     offset_y = (height - final_h) / 2
             
-            buf = io.BytesIO()
-            img.save(buf, format="PNG")
-            buf.seek(0)
-            
-            canvas.drawImage(ImageReader(buf), x + offset_x, y + offset_y, width=final_w, height=final_h)
+            if img.mode != "RGB":
+                img = img.convert("RGB")
+            canvas.drawImage(ImageReader(img), x + offset_x, y + offset_y, width=final_w, height=final_h)
         except Exception as e:
             logging.error(f"Error al dibujar la imagen: {e}")
             canvas.rect(x, y, width, height, stroke=1)

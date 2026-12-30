@@ -33,7 +33,7 @@ class BookletA8:
             dibujar_lineas_guia(c, "doblez", [(x, 0, x, h) for x in (w/4, w*3/4)], colores_lineas)
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None):
+    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None):
         """
         Crea el PDF Booklet para formato Mini (A8).
         Imposición basada en comando pstops:
@@ -116,6 +116,8 @@ class BookletA8:
         
         # Firmas de 32 páginas; la última puede ser más corta
         for offset in range(0, total_final, 32):
+            if solo_hoja not in (None, offset // 32):
+                continue
             tam_firma = min(32, total_final - offset)
             
             # --- Draw FRONT ---

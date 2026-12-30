@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import QColor, QPen, QPainterPath, QTransform
 from core.image_transform_utils import tamano_pagina, ubicar_imagen
+from core.simulation_utils import pagina_cargando
 from .custom_widgets import ResetSlider, pil_a_pixmap
 from .image_adjust_panel import ImageAdjustPanel
 
@@ -30,9 +31,14 @@ class ImagenMovible(QGraphicsPixmapItem):
 class PDFAdjustmentWidget(QWidget):
     """Ajusta las páginas del PDF (giro, espejo, escala y posición) con vista en tiempo real"""
     
-    def __init__(self, pages=None, current_config=None, parent=None):
+    def __init__(self, fuente, current_config=None, parent=None):
+        """
+        Args:
+            fuente: FuentePaginas del PDF abierto
+        """
         super().__init__(parent)
-        self.pages = pages if pages else []
+        self.fuente = fuente
+        fuente.llego.connect(self.pagina_llego)
         self.current_page_index = 0
         self.ubicando = False  # True mientras el programa (no el mouse) mueve la imagen
         
@@ -129,10 +135,8 @@ class PDFAdjustmentWidget(QWidget):
             control.blockSignals(False)
     
     def load_current_page(self):
-        if not self.pages:
-            return
-        
-        pixmap = pil_a_pixmap(self.pages[self.current_page_index])
+        original = self.fuente.original(self.current_page_index + 1)
+        pixmap = pil_a_pixmap(original or pagina_cargando())
         self.scene.clear()
         
         # Página real, centrada en 0,0
@@ -169,9 +173,9 @@ class PDFAdjustmentWidget(QWidget):
         self.view.setSceneRect(QRectF(-w, -h, w*2, h*2))
         self.update_view_transform()
         
-        self.lbl_page.setText(f"Página {self.current_page_index + 1} de {len(self.pages)}")
+        self.lbl_page.setText(f"Página {self.current_page_index + 1} de {self.fuente.total}")
         self.btn_prev.setEnabled(self.current_page_index > 0)
-        self.btn_next.setEnabled(self.current_page_index < len(self.pages) - 1)
+        self.btn_next.setEnabled(self.current_page_index < self.fuente.total - 1)
     
     def update_view_transform(self):
         """Ubica la imagen en la página con la misma cuenta que apply_image_adjustments"""
@@ -197,13 +201,18 @@ class PDFAdjustmentWidget(QWidget):
         if not self.ubicando:
             self.panel.mover(pos.x() / self.tamano_marco[0] * 100, pos.y() / self.tamano_marco[1] * 100)
     
+    def pagina_llego(self, numero):
+        if numero == self.current_page_index + 1:
+            self.load_current_page()
+            self.fit_view()
+    
     def prev_page(self):
         if self.current_page_index > 0:
             self.current_page_index -= 1
             self.load_current_page()
     
     def next_page(self):
-        if self.current_page_index < len(self.pages) - 1:
+        if self.current_page_index < self.fuente.total - 1:
             self.current_page_index += 1
             self.load_current_page()
     

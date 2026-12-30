@@ -15,6 +15,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Lomo con el diseño de la plantilla, y pliego de tapa en PDF a tamaño real con marcas de corte y doblez
 - El lomo sugiere un ancho mínimo (tapa blanda) y máximo (tapa dura) según páginas, papel y cartón; el pliego de A5 sale en hoja oficio
 - Al crear el PDF se elige si las tapas van dentro del libro (con el lomo en una hoja al final, si se quiere) o en un pliego aparte, y en qué hoja
+- La app ya no se bloquea: las vistas preparan solo las páginas y hojas que se ven, y el libro se genera en segundo plano, con avance y botón para cancelar
+- Calidad de vista rápida, normal o alta; no cambia el PDF final
 - Vista de impresión: la simulación marca tapa, contratapa, blancas y relleno; líneas de corte y doblez en colores; el botón "Actualizar Vista" se resalta si hay cambios sin mostrar
 - Mover la imagen dentro de la página, arrastrándola o con números, en tapas y en "Ajustar PDF"
 - Documentación de trabajo AMDS (perfil básico) y guía técnica `CLAUDE.md`
@@ -41,6 +43,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Girar una imagen ya no deja esquinas negras, y combinar giro con espejo da lo mismo que muestra el diálogo
 - Las imágenes con transparencia usan fondo blanco
 - Elegir la tapa o la contratapa de un PDF largo ya no bloquea la app: convierte solo la página elegida
+- El PDF final pesa cerca de un 20 % menos, con el mismo dibujo
 
 ---
 

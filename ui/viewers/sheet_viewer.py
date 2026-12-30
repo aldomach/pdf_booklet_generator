@@ -4,10 +4,8 @@ from PySide6.QtWidgets import (
     QSpinBox, QGroupBox, QPushButton, QSlider
 )
 from PySide6.QtCore import Qt, Signal, QSize
-from PySide6.QtGui import QPixmap, QImage, QResizeEvent
-from PIL import Image
 from core.pdf_utils import COLORES_LINEAS
-from ui.widgets.custom_widgets import ResetSlider
+from ui.widgets.custom_widgets import ResetSlider, pil_a_pixmap
 
 class SheetViewer(QWidget):
     """
@@ -23,7 +21,8 @@ class SheetViewer(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.zoom_level = 0.5 # Default zoom (scaling factor)
-        self.sheet_images = [] # Store images
+        self.hojas = None
+        self.items = []
         self.init_ui()
         
         
@@ -164,43 +163,34 @@ class SheetViewer(QWidget):
     def is_simulation_active(self):
         return self.rad_simulation.isChecked()
         
-    def load_sheets(self, sheet_images):
+    def mostrar_hojas(self, hojas, cantidad, apaisadas):
         """
-        Carga las imágenes de las hojas (imposición).
-        sheet_images: Lista de imágenes PIL [Sheet1_Front, Sheet1_Back, Sheet2_Front, ...]
+        Muestra las hojas; cada una se arma recién cuando queda a la vista.
+        
+        Args:
+            hojas: ColaVisible que las consigue: índice -> (anverso, reverso)
         """
         self.clean_layout()
-        self.sheet_images = sheet_images
-        
-        if not sheet_images:
-            return
-
-        # Display in grid: 2 Columns (Front, Back)
-        # Use full available width for columns
-        
-        row = 0
-        for i in range(0, len(sheet_images), 2):
-            # Front
-            if i < len(sheet_images):
-                img_front = sheet_images[i]
-                self.add_sheet_widget(img_front, f"Hoja {row+1} - Anverso", row, 0)
-            
-            # Back
-            if i+1 < len(sheet_images):
-                img_back = sheet_images[i+1]
-                self.add_sheet_widget(img_back, f"Hoja {row+1} - Reverso", row, 1)
-                
-            row += 1
-            
+        if self.hojas:
+            self.hojas.cerrar()
+        self.hojas = hojas
+        hojas.llego.connect(self.hoja_llego)
+        for i in range(cantidad):
+            for cara, nombre in enumerate(("Anverso", "Reverso")):
+                item = SheetItemWidget(f"Hoja {i + 1} - {nombre}", hojas, i, cara, apaisadas, self.zoom_level)
+                self.items.append(item)
+                self.grid_layout.addWidget(item, i, cara)
+    
+    def hoja_llego(self, indice):
+        for item in self.items[indice * 2:indice * 2 + 2]:
+            item.mostrar()
+    
     def on_update_clicked(self):
         self.update_requested.emit()
             
-    def add_sheet_widget(self, pil_image, title, row, col):
-        container = SheetItemWidget(pil_image, title, self.zoom_level)
-        self.grid_layout.addWidget(container, row, col)
-        
     def clean_layout(self):
         # Remove all widgets
+        self.items = []
         while self.grid_layout.count():
             item = self.grid_layout.takeAt(0)
             widget = item.widget()
@@ -209,9 +199,10 @@ class SheetViewer(QWidget):
 
 class SheetItemWidget(QWidget):
     """Widget wrapper para mostrar imagen centrada y controlada por zoom"""
-    def __init__(self, pil_image, title, zoom=0.5):
+    def __init__(self, title, hojas, indice, cara, apaisada, zoom=0.5):
         super().__init__()
-        self.pil_image = pil_image
+        self.hojas, self.indice, self.cara = hojas, indice, cara
+        self.lista = False
         self.title = title
         self.zoom = zoom
         self.pixmap = None
@@ -237,8 +228,22 @@ class SheetItemWidget(QWidget):
         
         self.layout.addWidget(self.lbl_img)
         
-        # Convertir inicial
-        self.pixmap = self.pil2pixmap(self.pil_image)
+        # Hasta que esté lista, un recuadro vacío con su forma
+        self.proporcion = 595 / 842 if apaisada else 842 / 595
+    
+    def paintEvent(self, event):
+        # Solo se dibuja lo que está a la vista: es el momento de pedir la hoja
+        if not self.lista:
+            self.mostrar()
+        super().paintEvent(event)
+    
+    def mostrar(self):
+        """Muestra la hoja si ya está lista; si no, la pide"""
+        caras = self.hojas.obtener(self.indice)
+        if caras:
+            self.lista = True
+            self.pixmap = pil_a_pixmap(caras[self.cara])
+            self.update_image()
         
     def set_zoom(self, zoom):
         self.zoom = zoom
@@ -253,9 +258,6 @@ class SheetItemWidget(QWidget):
         super().showEvent(event)
         
     def update_image(self):
-        if not self.pixmap:
-            return
-            
         # Calcular ancho disponible en el widget contenedor
         available_w = self.width() - 20 
         if available_w <= 0: return
@@ -271,16 +273,13 @@ class SheetItemWidget(QWidget):
         # Pero si es menor, mantenerlo chico (no estirar a full width)
         final_w = min(target_w, available_w)
         
+        if not self.pixmap:
+            self.lbl_img.setFixedSize(final_w, round(final_w * self.proporcion))
+            return
+        
         # Escalar pixmap manteniendo aspecto
         scaled = self.pixmap.scaledToWidth(final_w, Qt.TransformationMode.SmoothTransformation)
         self.lbl_img.setPixmap(scaled)
         
         # Fijar tamaño fijo en el label para que centre correctamente
         self.lbl_img.setFixedSize(scaled.size())
-
-
-    def pil2pixmap(self, im):
-        im = im.convert("RGBA")
-        data = im.tobytes("raw", "RGBA")
-        qim = QImage(data, im.width, im.height, QImage.Format.Format_RGBA8888)
-        return QPixmap.fromImage(qim)

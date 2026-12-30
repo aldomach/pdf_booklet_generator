@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 from PIL import Image, ImageDraw, ImageFont
 
 # Etiqueta y color de fondo de las páginas que no son del libro original
@@ -17,29 +19,28 @@ def _cargar_fuente(tamano):
         return ImageFont.load_default(tamano)
 
 
-def generate_simulated_pages(num_pages, width=595, height=842, tipos=None):
+def pagina_simulada(numero, ancho, alto, tipo=None):
     """
-    Genera una lista de imágenes PIL con números grandes centrados.
+    Genera una página con su número grande en el centro.
     
     Args:
-        tipos: Lista con el tipo de cada página ("tapa", "contratapa", "blanca", "relleno" o
-               None si es del libro). Las que tienen tipo llevan etiqueta y fondo de color.
+        tipo: "tapa", "contratapa", "blanca" o "relleno", que llevan etiqueta y fondo de color;
+              None si es una página del libro
     """
-    pages = []
-    font = _cargar_fuente(int(width * 0.34))
-    font_etiqueta = _cargar_fuente(int(width * 0.13))
-    
-    for i in range(1, num_pages + 1):
-        tipo = tipos[i - 1] if tipos and i <= len(tipos) else None
-        etiqueta, fondo = ETIQUETAS.get(tipo, (None, "white"))
-        
-        img = Image.new("RGB", (width, height), fondo)
-        draw = ImageDraw.Draw(img)
-        draw.text((width/2, height/2), str(i), font=font, fill="black", anchor="mm")
-        if etiqueta:
-            draw.text((width/2, height * 0.75), etiqueta, font=font_etiqueta, fill="black", anchor="mm")
-        draw.rectangle([0, 0, width-1, height-1], outline="black", width=2)
-        
-        pages.append(img)
-        
-    return pages
+    etiqueta, fondo = ETIQUETAS.get(tipo, (None, "white"))
+    img = Image.new("RGB", (ancho, alto), fondo)
+    draw = ImageDraw.Draw(img)
+    draw.text((ancho/2, alto/2), str(numero), font=_cargar_fuente(int(ancho * 0.34)), fill="black", anchor="mm")
+    if etiqueta:
+        fuente = _cargar_fuente(int(ancho * 0.13))
+        draw.text((ancho/2, alto * 0.75), etiqueta, font=fuente, fill="black", anchor="mm")
+    draw.rectangle([0, 0, ancho-1, alto-1], outline="black", width=2)
+    return img
+
+
+@lru_cache(maxsize=1)
+def pagina_cargando():
+    """Página que ocupa el lugar de las que todavía no se cargaron"""
+    pagina = Image.new("RGB", (420, 594), "#f4f4f4")
+    ImageDraw.Draw(pagina).text((210, 297), "Cargando...", font=_cargar_fuente(36), fill="#909090", anchor="mm")
+    return pagina

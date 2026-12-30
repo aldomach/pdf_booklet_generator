@@ -41,7 +41,7 @@ class BookletA7:
             dibujar_lineas_guia(c, "doblez", [(0, y, w, y) for y in (h/4, h*3/4)], colores_lineas)
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None):
+    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None):
         """
         Crea el PDF Booklet para formato Pocket (A7) usando mapping basado en pstops.
         
@@ -95,6 +95,8 @@ class BookletA7:
         
         # Firmas de 16 páginas; la última puede ser más corta
         for offset in range(0, total_final, 16):
+            if solo_hoja not in (None, offset // 16):
+                continue
             tam_firma = min(16, total_final - offset)
             
             # --- FRONT SIDE ---

@@ -18,6 +18,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4, 
 | RF-009 | Crear tapa y contratapa con plantillas (aprobado 2026-12-29) | Llenan la página en los 4 formatos, la vista previa coincide con el PDF y los datos se conservan |
 | RF-010 | Lomo con plantilla y pliego de tapa (aprobado 2026-12-29) | Usa los mismos colores, letras y textos; el pliego sale a tamaño real, con marcas de corte y doblez, en la hoja que elija el usuario. Las tapas van dentro del libro o aparte, a elección |
 | RF-011 | Agregar plantillas sin tocar la app (aprobado 2026-12-29) | Un archivo nuevo en `plantillas/` aparece en la ventana; uno con errores se saltea y se avisa |
+| RF-012 | La app responde siempre (aprobado 2026-12-29) | Las vistas convierten solo lo visible; generar muestra el avance, se puede cancelar y deja seguir configurando. La calidad de vista no cambia el PDF |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance

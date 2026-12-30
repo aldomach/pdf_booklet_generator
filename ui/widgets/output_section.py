@@ -111,6 +111,9 @@ class OutputSection(QGroupBox):
             QPushButton:pressed {
                 background-color: #1e7e34;
             }
+            QPushButton:disabled {
+                background-color: #95a5a6;
+            }
         """)
         row_bottom.addWidget(self.process_button)
         layout.addLayout(row_bottom)
@@ -120,6 +123,11 @@ class OutputSection(QGroupBox):
     def on_anverso_reverso_toggled(self, checked):
         """Manejador cuando se activa/desactiva anverso/reverso"""
         self.reverso_inverso_checkbox.setEnabled(checked)
+    
+    def set_generando(self, generando):
+        """Deshabilita el botón mientras se genera un libro"""
+        self.process_button.setEnabled(not generando)
+        self.process_button.setText("Generando..." if generando else "Generar PDF Booklet")
     
     def on_generate_clicked(self):
         """Manejador cuando se hace clic en generar"""

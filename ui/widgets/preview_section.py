@@ -5,7 +5,7 @@ ACTUALIZADO: Con scroll y muestra booklet final
 from PySide6.QtWidgets import (
     QGroupBox, QVBoxLayout, QHBoxLayout, QPushButton, 
     QCheckBox, QScrollArea, QWidget, QFrame, QSizePolicy,
-    QTabWidget
+    QTabWidget, QLabel, QComboBox
 )
 from PySide6.QtCore import Signal
 import sys
@@ -15,6 +15,8 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from ui.viewers import AdvancedViewer
 from ui.viewers.sheet_viewer import SheetViewer
+from ui.widgets.task_panel import TaskPanel
+from core.booklet_builder import CALIDADES
 
 
 class PreviewSection(QGroupBox):
@@ -25,11 +27,11 @@ class PreviewSection(QGroupBox):
     refresh_requested = Signal()  # Señal para solicitar actualización
     sheet_preview_requested = Signal(bool) # True=Simulated, False=Real
     page_count_changed = Signal(int)
+    calidad_changed = Signal(str)
     
     def __init__(self, parent=None):
         super().__init__("Vista Previa del Booklet Final", parent)
         self.current_pages_cache = [] 
-        self.current_sheets_cache = []
         self.init_ui()
         
     def init_ui(self):
@@ -40,6 +42,24 @@ class PreviewSection(QGroupBox):
         
         # Tabs
         self.tabs = QTabWidget()
+        
+        # Calidad de las vistas, en la esquina de las pestañas
+        esquina = QWidget()
+        fila = QHBoxLayout(esquina)
+        fila.setContentsMargins(0, 0, 0, 2)
+        fila.addWidget(QLabel("Calidad de vista:"))
+        self.combo_calidad = QComboBox()
+        for clave, calidad in CALIDADES.items():
+            self.combo_calidad.addItem(calidad.nombre, clave)
+        self.combo_calidad.setToolTip(
+            "Rápida carga mucho antes y usa menos memoria, pero se ve borroso.\n"
+            "El PDF final siempre sale en calidad completa."
+        )
+        self.combo_calidad.currentIndexChanged.connect(
+            lambda: self.calidad_changed.emit(self.combo_calidad.currentData())
+        )
+        fila.addWidget(self.combo_calidad)
+        self.tabs.setCornerWidget(esquina)
         
         # TAB 1: VISOR ACTUAL (AdvancedViewer)
         self.tab_booklet = QWidget()
@@ -77,8 +97,17 @@ class PreviewSection(QGroupBox):
         
         layout.addWidget(self.tabs)
         
+        self.trabajos = TaskPanel()
+        layout.addWidget(self.trabajos)
+        
         self.setLayout(layout)
 
+    def set_calidad(self, clave):
+        """Muestra una calidad sin emitir la señal"""
+        self.combo_calidad.blockSignals(True)
+        self.combo_calidad.setCurrentIndex(self.combo_calidad.findData(clave))
+        self.combo_calidad.blockSignals(False)
+    
     def set_preview_enabled(self, enabled):
         """Habilita o deshabilita la vista previa"""
         self.viewer.setVisible(enabled)
@@ -107,20 +136,13 @@ class PreviewSection(QGroupBox):
         # User must click "Actualizar Vista"
         pass
             
-    def load_pages(self, pages, excluded_pages=None, has_cover=False, has_back_cover=False):
+    def load_pages(self, pages, excluded_pages=None):
         """
         Carga las páginas en el visor de booklet (Tab 1)
         """
         self.current_pages_cache = pages
         self.viewer.load_pages(pages, excluded_pages)
         
-    def load_sheets(self, sheet_images):
-        """
-        Carga las imágenes de hojas en el visor de hojas (Tab 2)
-        """
-        self.current_sheets_cache = sheet_images
-        self.sheet_viewer.load_sheets(sheet_images)
-    
     def update_excluded_pages(self, excluded_pages):
         """Actualiza las páginas excluidas"""
         self.viewer.update_excluded_pages(excluded_pages)

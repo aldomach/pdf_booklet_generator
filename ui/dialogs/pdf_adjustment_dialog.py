@@ -8,7 +8,7 @@ class PDFAdjustmentDialog(QDialog):
     Diálogo Wrapper para PDFAdjustmentWidget.
     Mantiene la compatibilidad con el código existente.
     """
-    def __init__(self, pages, current_config=None, parent=None):
+    def __init__(self, fuente, current_config=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Ajustar PDF")
         self.resize(1200, 800)
@@ -17,7 +17,7 @@ class PDFAdjustmentDialog(QDialog):
         layout = QVBoxLayout(self)
         
         # Widget de Ajuste
-        self.widget = PDFAdjustmentWidget(pages, current_config)
+        self.widget = PDFAdjustmentWidget(fuente, current_config)
         layout.addWidget(self.widget)
         
         # Botones de Acción Global (Aceptar/Cancelar)

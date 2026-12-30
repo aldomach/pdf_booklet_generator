@@ -9,8 +9,9 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve, Property
 from PySide6.QtGui import QPixmap, QIntValidator, QPainter, QColor, QPen, QTransform
 from PIL import Image
-import io
-from ui.widgets.custom_widgets import ResetSlider
+from core.pdf_loader import PaginaPdf
+from core.simulation_utils import pagina_cargando
+from ui.widgets.custom_widgets import ResetSlider, pil_a_pixmap
 
 
 class FlipPage(QLabel):
@@ -24,21 +25,13 @@ class FlipPage(QLabel):
         self._is_blank = True
         self._zoom_level = 1.0  # Default zoom level (100%)
     
-    def _pil_to_pixmap(self, pil_image):
-        """Convierte imagen PIL a QPixmap"""
-        buffer = io.BytesIO()
-        pil_image.save(buffer, format='PNG')
-        pixmap = QPixmap()
-        pixmap.loadFromData(buffer.getvalue())
-        return pixmap
-    
     def set_page_image(self, pil_image, is_blank=False):
         """Establece la imagen de la página"""
         self._is_blank = is_blank
         
         if pil_image:
             self.show()  # Asegurar que el widget esté visible
-            pixmap = self._pil_to_pixmap(pil_image)
+            pixmap = pil_a_pixmap(pil_image)
             self._original_pixmap = pixmap
             self._update_display()
             # Actualizar estilo (sin bordes en el widget, se dibujan en el pixmap)
@@ -145,6 +138,8 @@ class AdvancedViewer(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.pages = []
+        self.fuente = None  # FuentePaginas del PDF abierto
+        self.numeros_visibles = set()
         self.excluded_pages = set()
         self.current_spread = 0
         self.total_spreads = 0
@@ -324,7 +319,7 @@ class AdvancedViewer(QWidget):
         Carga las páginas en el visor mostrando el booklet final
         
         Args:
-            pages: Lista de imágenes PIL (TODAS las páginas del booklet final)
+            pages: TODAS las páginas del booklet final: imágenes PIL, o PaginaPdf
             excluded_pages: Set de números de página excluidos (opcional, para compatibilidad)
         """
         self.pages = pages
@@ -436,8 +431,15 @@ class AdvancedViewer(QWidget):
             self.current_left_page_num = total_pages
         
         # Aplicar imágenes
-        self.left_page.set_page_image(left_img, is_blank=is_left_blank)
-        self.right_page.set_page_image(right_img, is_blank=is_right_blank)
+        self.left_page.set_page_image(self._conseguir(left_img), is_blank=is_left_blank)
+        self.right_page.set_page_image(self._conseguir(right_img), is_blank=is_right_blank)
+        self.numeros_visibles = {p.numero for p in (left_img, right_img) if isinstance(p, PaginaPdf)}
+        if self.fuente:
+            # Tener listas las que siguen y las anteriores
+            desde = max(0, spread_idx * 2 - 3)
+            self.fuente.adelantar(
+                p.numero for p in self.pages[desde:desde + 8] if isinstance(p, PaginaPdf)
+            )
         
         # Forzar actualización visual para asegurar renderizado correcto
         from PySide6.QtCore import QTimer
@@ -446,6 +448,17 @@ class AdvancedViewer(QWidget):
         
         self.info_label.setText(f"{info_text} (Spread {spread_idx + 1}/{self.total_spreads})")
         self.update_buttons()
+    
+    def _conseguir(self, pagina):
+        """Imagen de una página; si es del PDF y no está lista, una provisoria"""
+        if isinstance(pagina, PaginaPdf):
+            return self.fuente.imagen(pagina.numero) or pagina_cargando()
+        return pagina
+    
+    def pagina_llego(self, numero):
+        """Redibuja si llegó una de las páginas que se están viendo"""
+        if numero in self.numeros_visibles:
+            self.update_display()
     
     def update_buttons(self):
         """Actualiza el estado de los botones de navegación"""

@@ -43,7 +43,7 @@ class BookletA5:
         return orden
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None):
+    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None):
         """
         Crea el PDF Booklet para hojas A4 cortadas.
         
@@ -92,6 +92,8 @@ class BookletA5:
         logging.info(f"Total de páginas que se numerarán: {total_numerables}")
         
         for i in range(0, len(orden), 8):
+            if solo_hoja not in (None, i // 8):
+                continue
             grupo = orden[i:i+8]
             # Primer lado
             for idx, num in enumerate(grupo[:4]):

@@ -6,9 +6,9 @@ from PySide6.QtWidgets import (
     QLabel, QPushButton, QGridLayout, QFrame
 )
 from PySide6.QtCore import Qt, Signal, QSize
-from PySide6.QtGui import QPixmap, QPainter, QColor, QPen
-from PIL import Image
-import io
+from PySide6.QtGui import QPainter, QColor, QPen
+
+from ui.widgets.custom_widgets import pil_a_pixmap
 
 
 class PageThumbnail(QFrame):
@@ -16,9 +16,10 @@ class PageThumbnail(QFrame):
     
     clicked = Signal(int)  # Emite el número de página
     
-    def __init__(self, page_number, pil_image, excluded=False, parent=None):
+    def __init__(self, page_number, miniaturas, excluded=False, parent=None):
         super().__init__(parent)
         self.page_number = page_number
+        self.miniaturas = miniaturas
         self.excluded = excluded
         
         self.setFrameShape(QFrame.Shape.StyledPanel)
@@ -33,13 +34,6 @@ class PageThumbnail(QFrame):
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setFixedSize(110, 140)
         
-        # Convertir PIL a QPixmap
-        if pil_image:
-            pixmap = self._pil_to_pixmap(pil_image)
-            scaled = pixmap.scaled(110, 140, Qt.AspectRatioMode.KeepAspectRatio, 
-                                  Qt.TransformationMode.SmoothTransformation)
-            self.image_label.setPixmap(scaled)
-        
         layout.addWidget(self.image_label)
         
         # Número de página
@@ -51,14 +45,19 @@ class PageThumbnail(QFrame):
         self.setLayout(layout)
         self.update_style()
     
-    def _pil_to_pixmap(self, pil_image):
-        """Convierte imagen PIL a QPixmap"""
-        buffer = io.BytesIO()
-        pil_image.save(buffer, format='PNG')
-        buffer.seek(0)
-        pixmap = QPixmap()
-        pixmap.loadFromData(buffer.read())
-        return pixmap
+    def paintEvent(self, event):
+        # Solo se dibuja lo que está a la vista: es el momento de pedir la imagen
+        if self.image_label.pixmap().isNull():
+            self.mostrar()
+        super().paintEvent(event)
+    
+    def mostrar(self):
+        """Muestra la miniatura si ya está lista; si no, la pide"""
+        imagen = self.miniaturas.obtener(self.page_number)
+        if imagen:
+            miniatura = imagen.copy()
+            miniatura.thumbnail((110, 140))
+            self.image_label.setPixmap(pil_a_pixmap(miniatura))
     
     def set_excluded(self, excluded):
         """Marca/desmarca como excluida"""
@@ -105,7 +104,7 @@ class BasicViewer(QWidget):
     
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.pages = []
+        self.miniaturas = None
         self.thumbnails = []
         self.excluded_pages = set()
         self.init_ui()
@@ -130,12 +129,13 @@ class BasicViewer(QWidget):
         
         self.setLayout(layout)
     
-    def load_pages(self, pages, excluded_pages=None):
+    def load_pages(self, total, miniaturas, excluded_pages=None):
         """
         Carga las páginas en el visor
         
         Args:
-            pages: Lista de imágenes PIL
+            total: Cantidad de páginas
+            miniaturas: ColaVisible que las consigue a medida que se ven
             excluded_pages: Set de números de página excluidos
         """
         # Limpiar grid anterior
@@ -143,16 +143,19 @@ class BasicViewer(QWidget):
             thumb.deleteLater()
         self.thumbnails.clear()
         
-        self.pages = pages
+        if self.miniaturas:
+            self.miniaturas.llego.disconnect(self.miniatura_llego)
+        self.miniaturas = miniaturas
+        miniaturas.llego.connect(self.miniatura_llego)
         self.excluded_pages = set(excluded_pages) if excluded_pages else set()
         
         # Crear miniaturas
         cols = 5  # 5 columnas
-        for i, page in enumerate(pages):
+        for i in range(total):
             page_number = i + 1
             excluded = page_number in self.excluded_pages
             
-            thumb = PageThumbnail(page_number, page, excluded)
+            thumb = PageThumbnail(page_number, miniaturas, excluded)
             thumb.clicked.connect(self.on_thumbnail_clicked)
             
             row = i // cols
@@ -160,6 +163,9 @@ class BasicViewer(QWidget):
             self.grid_layout.addWidget(thumb, row, col)
             
             self.thumbnails.append(thumb)
+    
+    def miniatura_llego(self, page_number):
+        self.thumbnails[page_number - 1].mostrar()
     
     def on_thumbnail_clicked(self, page_number):
         """Maneja el clic en una miniatura"""

@@ -71,7 +71,7 @@ class BookletA4:
         return orden
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, candidato, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None):
+    def crear_pdf(input_pdf, output_pdf, candidato, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None):
         """
         Crea el PDF Booklet para hojas A4 dobladas.
         
@@ -119,6 +119,8 @@ class BookletA4:
         logging.info(f"Total de páginas que se numerarán: {total_numerables}")
         
         for i in range(0, len(orden), 4):
+            if solo_hoja not in (None, i // 4):
+                continue
             sheet = orden[i:i+4]
             if sheet:
                 # Lado frontal

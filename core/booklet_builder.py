@@ -1,0 +1,237 @@
+"""
+Armado del libro: del PDF original a las hojas impuestas. No usa la ventana, así que puede
+correr en segundo plano; lo que el usuario eligió llega en OpcionesLibro.
+"""
+import copy
+import itertools
+import os
+import tempfile
+from dataclasses import dataclass, field
+
+from pdf2image import convert_from_path
+from PIL import Image
+
+from .booklet_a4 import BookletA4
+from .booklet_a5 import BookletA5
+from .booklet_a7 import BookletA7
+from .booklet_a8 import BookletA8
+from .cover_sheet import agregar_hoja_lomo, crear_pliego_tapa
+from .image_transform_utils import apply_image_adjustments
+from .image_utils import contar_paginas_pdf
+from .pdf_loader import ConversorPorBloques, PaginaPdf, PaginasBajoDemanda, convertir_paginas
+from .pdf_utils import (
+    COLORES_LINEAS, add_cover_pages, apply_module_insertions, calculate_numbering_range,
+    crear_cara, pagina_blanca
+)
+from .simulation_utils import pagina_simulada
+
+# El nombre de la clase no coincide con el del formato: viene de un esquema anterior
+CLASES = {"A5": BookletA4, "A6": BookletA5, "A7": BookletA7, "A8": BookletA8}
+
+# Páginas en cada hoja A4 (dos caras) y en cada firma (None: la elige el usuario)
+PAGINAS_POR_HOJA = {"A5": (4, None), "A6": (8, None), "A7": (16, 16), "A8": (32, 32)}
+
+
+@dataclass(frozen=True)
+class Calidad:
+    """Calidad de las vistas previas. El PDF final no depende de esto"""
+    nombre: str
+    dpi_paginas: int
+    pagina_en_hoja: tuple  # Tamaño de cada página al armar las hojas
+    dpi_hojas: int
+
+
+CALIDADES = {
+    "rapida": Calidad("Rápida", 36, (210, 297), 50),
+    "normal": Calidad("Normal", 100, (420, 594), 72),
+    "alta": Calidad("Alta", 150, (595, 842), 110)
+}
+
+
+@dataclass
+class OpcionesLibro:
+    """Copia de lo elegido en la ventana en un momento dado"""
+    formato: str
+    firma: int
+    excluidas: list = field(default_factory=list)
+    modulos: list = field(default_factory=list)
+    tapas: dict = None  # Configuración de "tapa" y "contratapa", o None si no van en el libro
+    numeracion: object = None
+    linea_corte: bool = False
+    linea_doblez: bool = False
+    bordes: bool = False
+
+
+def preparar_paginas(paginas, opciones, crear=crear_cara):
+    """
+    Aplica exclusiones, blancas, tapas y relleno, en ese orden.
+    
+    Args:
+        crear: Función que genera la tapa y la contratapa
+        
+    Returns:
+        (páginas, cantidad antes del relleno, que no se numera)
+    """
+    excluidas = set(opciones.excluidas)
+    paginas = [pagina for i, pagina in enumerate(paginas, 1) if i not in excluidas]
+    paginas = apply_module_insertions(paginas, opciones.modulos)
+    
+    tapas = opciones.tapas
+    if tapas:
+        paginas = add_cover_pages(paginas, tapas["tapa"], tapas["contratapa"], crear)
+    
+    reales = len(paginas)
+    relleno = CLASES[opciones.formato].calcular_paginacion(reales, opciones.firma) - reales
+    size = paginas[0].size if paginas else (595, 842)
+    # La contratapa tiene que quedar siempre última
+    con_contratapa = tapas and tapas["contratapa"].get("agregar", False) and paginas
+    posicion = reales - 1 if con_contratapa else reales
+    paginas[posicion:posicion] = [pagina_blanca(size, "relleno") for _ in range(relleno)]
+    return paginas, reales
+
+
+def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_hoja=None):
+    """Impone las páginas y las guarda en un PDF: todas las hojas, o solo una (desde 0)"""
+    numeracion = copy.deepcopy(opciones.numeracion)
+    if opciones.tapas:
+        primeras, ultimas = calculate_numbering_range(opciones.tapas["tapa"], opciones.tapas["contratapa"])
+        numeracion.omit_first += primeras
+        numeracion.omit_last += ultimas
+    CLASES[opciones.formato].crear_pdf(
+        None, salida, opciones.firma, opciones.linea_corte, opciones.linea_doblez, opciones.bordes,
+        numeracion, paginas, total_real_pages=reales, colores_lineas=colores_lineas,
+        solo_hoja=solo_hoja
+    )
+
+
+class VistaHojas:
+    """Arma, de a una, las hojas impuestas para la vista de impresión"""
+    
+    def __init__(self, archivo, ajuste, paginas, opciones, simulada, calidad):
+        """
+        Args:
+            paginas: Páginas del libro original
+            simulada: True para mostrar números en lugar del contenido
+            calidad: Una de CALIDADES
+        """
+        self.archivo, self.ajuste = archivo, ajuste
+        self.opciones, self.simulada, self.calidad = opciones, simulada, calidad
+        # Para la simulación alcanza con saber qué va en cada lugar: no hace falta generar las tapas
+        crear = (lambda config, cara, size: pagina_blanca(size)) if simulada else crear_cara
+        self.paginas, self.reales = preparar_paginas(paginas, opciones, crear)
+        
+        por_hoja, firma = PAGINAS_POR_HOJA[opciones.formato]
+        firma = firma or opciones.firma
+        total = len(self.paginas)
+        self.cantidad = sum(
+            -(-min(firma, total - desde) // por_hoja) for desde in range(0, total, firma)
+        )
+        self.apaisada = opciones.formato == "A5"
+    
+    def crear(self, indice):
+        """Retorna (anverso, reverso) de una hoja, desde 0"""
+        with tempfile.TemporaryDirectory() as carpeta:
+            pdf = os.path.join(carpeta, "hoja.pdf")
+            if self.simulada:
+                conseguir = self._simular
+            else:
+                # Primero averiguar qué páginas lleva, para convertirlas todas juntas
+                usadas, vacia = {}, Image.new("RGB", (1, 1))
+                self._dibujar(indice, pdf, lambda pagina, i: usadas.update({i: pagina}) or vacia)
+                imagenes = self._conseguir_paginas(usadas)
+                conseguir = lambda pagina, i: imagenes[i]
+            self._dibujar(indice, pdf, conseguir, COLORES_LINEAS)
+            return tuple(convert_from_path(pdf, dpi=self.calidad.dpi_hojas))
+    
+    def _dibujar(self, indice, pdf, conseguir, colores=None):
+        dibujar_hojas(
+            PaginasBajoDemanda(self.paginas, conseguir), self.reales, self.opciones, pdf, colores, indice
+        )
+    
+    def _simular(self, pagina, i):
+        return pagina_simulada(i + 1, *self.calidad.pagina_en_hoja, pagina.info.get("tipo_pagina"))
+    
+    def _conseguir_paginas(self, usadas):
+        tamano = self.calidad.pagina_en_hoja
+        numeros = [pagina.numero for pagina in usadas.values() if isinstance(pagina, PaginaPdf)]
+        # Convertir al tamaño en que se van a ver: 11,7 pulgadas es el alto de una A4
+        del_pdf = convertir_paginas(self.archivo, numeros, round(tamano[1] / 11.7))
+        return {
+            i: apply_image_adjustments(del_pdf[pagina.numero], self.ajuste)
+            if isinstance(pagina, PaginaPdf) else pagina.resize(tamano, reducing_gap=2.0)
+            for i, pagina in usadas.items()
+        }
+
+
+def crear_libro(archivo, ajuste, opciones, salida, avance):
+    """Genera el PDF final, convirtiendo cada página del original cuando le toca"""
+    total = contar_paginas_pdf(archivo)
+    paginas, reales = preparar_paginas([PaginaPdf(i) for i in range(1, total + 1)], opciones)
+    convertir = ConversorPorBloques(archivo, total, 150, ajuste)
+    dibujadas = itertools.count(1)
+    
+    def conseguir(pagina, _indice):
+        avance(min(next(dibujadas), len(paginas)), len(paginas))
+        return convertir(pagina.numero) if isinstance(pagina, PaginaPdf) else pagina
+    
+    dibujar_hojas(PaginasBajoDemanda(paginas, conseguir), reales, opciones, salida)
+
+
+def separar_caras(pdf, anverso, reverso, reverso_al_reves):
+    """Separa un PDF en dos: las caras del frente y las del dorso"""
+    import PyPDF2
+    
+    with open(pdf, "rb") as f:
+        paginas = list(PyPDF2.PdfReader(f).pages)
+        dorso = paginas[1::2]
+        for destino, caras in ((anverso, paginas[::2]), (reverso, dorso[::-1] if reverso_al_reves else dorso)):
+            writer = PyPDF2.PdfWriter()
+            for cara in caras:
+                writer.add_page(cara)
+            with open(destino, "wb") as f_out:
+                writer.write(f_out)
+    # Eliminar solo con el archivo ya cerrado: Windows no permite borrar archivos abiertos
+    os.remove(pdf)
+
+
+@dataclass
+class SalidaLibro:
+    """Qué archivos crear además del libro"""
+    pliego: bool = False
+    lomo_al_final: bool = False
+    separar: bool = False
+    reverso_al_reves: bool = False
+
+
+def guardar_libro(archivo, ajuste, opciones, config_tapas, salida, avance):
+    """
+    Genera el libro y los archivos que lo acompañan, al lado del PDF original.
+    
+    Args:
+        config_tapas: Configuración de tapa, contratapa y lomo, para el pliego y la hoja del lomo
+        
+    Returns:
+        (mensaje para el usuario, ruta del libro o None si se separó en anverso y reverso)
+    """
+    base = os.path.splitext(archivo)[0]
+    nombre = os.path.basename
+    libro = base + "_booklet.pdf"
+    crear_libro(archivo, ajuste, opciones, libro, avance)
+    avance(0, 0)
+    
+    aviso = ""
+    if salida.lomo_al_final:
+        agregar_hoja_lomo(libro, config_tapas, opciones.formato)
+        aviso = "\nEl lomo está en la última hoja."
+    if salida.pliego:
+        pliego = base + "_tapa.pdf"
+        hoja = crear_pliego_tapa(config_tapas, opciones.formato, pliego)
+        aviso = (
+            f"\nPliego de tapa: {nombre(pliego)}\n"
+            f"Imprimilo en hoja {hoja}, horizontal, al 100 % (sin ajustar a la página)."
+        )
+    if salida.separar:
+        anverso, reverso = base + "_anverso.pdf", base + "_reverso.pdf"
+        separar_caras(libro, anverso, reverso, salida.reverso_al_reves)
+        return f"Booklets creados: {nombre(anverso)} y {nombre(reverso)}{aviso}", None
+    return f"Booklet creado: {nombre(libro)}{aviso}", libro

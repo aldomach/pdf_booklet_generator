@@ -176,7 +176,7 @@ def crear_cara(config, cara, size=(595, 842)):
     return apply_image_adjustments(imagen, config.get("adjustment"))
 
 
-def add_cover_pages(pages, tapa_config, contratapa_config):
+def add_cover_pages(pages, tapa_config, contratapa_config, crear=crear_cara):
     """
     PASO 5: Agrega tapa y contratapa con sus páginas en blanco
     (estas páginas NO deben numerarse)
@@ -194,7 +194,7 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
     
     # Procesar Tapa
     if tapa_config.get("agregar", False):
-        cover = crear_cara(tapa_config, "tapa", size)
+        cover = crear(tapa_config, "tapa", size)
         new_pages.insert(0, marcar_pagina(cover, "tapa"))
         
         # Agregar páginas en blanco después de la tapa
@@ -206,7 +206,7 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
     
     # Procesar Contratapa
     if contratapa_config.get("agregar", False):
-        back = crear_cara(contratapa_config, "contratapa", size)
+        back = crear(contratapa_config, "contratapa", size)
         
         # Primero insertar páginas en blanco
         cantidad_blancos = contratapa_config.get("cantidad_blancos_antes", 1)

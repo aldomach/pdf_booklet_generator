@@ -47,7 +47,6 @@ ERRORES_PLANTILLAS = []
 
 def cargar_plantillas():
     """Lee la carpeta de plantillas. Las que tienen errores se saltean y se informan"""
-    PLANTILLAS.clear()
     ERRORES_PLANTILLAS.clear()
     encontradas = {}
     archivos = os.listdir(CARPETA_PLANTILLAS) if os.path.isdir(CARPETA_PLANTILLAS) else []
@@ -63,7 +62,10 @@ def cargar_plantillas():
         except Exception as e:
             logging.error(f"Plantilla {archivo} con errores: {e}")
             ERRORES_PLANTILLAS.append(f"{archivo}: {e}")
-    PLANTILLAS.update(sorted(encontradas.items(), key=lambda p: (p[1].get("orden", 999), p[1]["nombre"])))
+    ordenadas = sorted(encontradas.items(), key=lambda p: (p[1].get("orden", 999), p[1]["nombre"]))
+    # Juntos y al final: puede haber un libro generándose en segundo plano
+    PLANTILLAS.clear()
+    PLANTILLAS.update(ordenadas)
 
 
 def _validar(plantilla):
