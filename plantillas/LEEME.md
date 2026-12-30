@@ -17,10 +17,11 @@ Las medidas están en milímetros sobre una A4 (210 × 297). `caja` es `[izquier
 | `marco` | `margen`, `grosor`, `color` |
 | `imagen` | `caja`, `modo`: `entera` o `cubrir` |
 | `qr`, `isbn` | `caja`. Se dibujan solo si el usuario los completó |
-| `texto` | `campo`, `caja`, `tamano`, `alinear`, `color`, `fuente`, `negrita`, `cursiva` |
+| `columna` | `caja`, `alinear`, `separacion` (mm) y `textos`: varios textos uno debajo del otro, salteando los vacíos. Si no entran, se achican todos. Cada uno lleva lo mismo que `texto`, menos `caja` y `alinear`; con `"foto": true` va al lado la foto del autor |
+| `texto` | `campo` (o `campos`, para poner varios en el mismo renglón), `caja`, `tamano`, `alinear`, `color`, `fuente`, `negrita`, `cursiva` |
 
 - `color`: `fondo`, `texto` o `acento`.
-- `campo`: `titulo`, `subtitulo`, `autor`, `coleccion`, `texto_contratapa` o `creditos`.
+- `campo`: `titulo`, `subtitulo`, `autor`, `tomo`, `coleccion`, `colaboradores`, `frase`, `texto_contratapa`, `biografia`, `creditos`, `editorial`, `edicion`, `lugar_fecha`, `web` o `precio`.
 - `tamano`: en puntos; el texto se achica solo si no entra. Sin `tamano`, usa el "Tamaño" de la ventana.
 - `alinear`: `izquierda`, `centro` o `derecha`, más `arriba`, `medio` o `abajo`.
 - `fuente`: `titulo` o `texto`. Si falta, el título usa la suya y el resto la del texto.

@@ -11,7 +11,7 @@ NUMERO = (int, float)
 
 # Qué se espera en cada clave. Lo que no coincide se descarta y se le avisa al usuario.
 ESQUEMA = {
-    "tipo": int, "patron": int, "cut_line": bool, "fold_line": bool, "bordes": bool,
+    "hoja": str, "tipo": int, "patron": int, "cut_line": bool, "fold_line": bool, "bordes": bool,
     "modules_enabled": bool, "covers_enabled": bool, "exclusion_enabled": bool,
     "separar_caras": bool, "reverso_al_reves": bool, "abrir_pdf": bool, "nitido": bool,
     "salida_tapas": {"tapas": str, "lomo_al_final": bool},
@@ -30,7 +30,7 @@ ESQUEMA = {
 }
 
 NOMBRES = {
-    "tipo": "tipo de libro", "patron": "patrón", "salida_tapas": "dónde se guardan las tapas",
+    "hoja": "hoja para imprimir", "tipo": "tipo de libro", "patron": "patrón", "salida_tapas": "dónde se guardan las tapas",
     "grafica": "PDF para gráfica", "ajuste": "ajustes de página", "blank_insertion": "páginas blancas y tapas", "numbering": "numeración",
     "pages_exclusion": "páginas excluidas", "archivo": "archivo PDF"
 }

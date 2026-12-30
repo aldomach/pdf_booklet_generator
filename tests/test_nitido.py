@@ -47,10 +47,11 @@ class TestNitido(unittest.TestCase):
         self.pdf = pdf_variado(self.carpeta)
     
     def comparar(self, formato, ajuste=None, archivo=None, grafica=None, **opciones):
+        """Con hoja="a3" los libros son un tamaño más grandes"""
         numeracion = PageNumberingConfig()
         numeracion.enabled = True
         opciones = OpcionesLibro(
-            formato, {"A5": 8, "A6": 8, "A7": 16, "A8": 32}[formato], numeracion=numeracion, linea_doblez=True, **opciones
+            formato, {"A4": 8, "A5": 8, "A6": 8, "A7": 16, "A8": 32}[formato], numeracion=numeracion, linea_doblez=True, **opciones
         )
         documento = Documento(archivo or self.pdf, [self.pdf])
         caras = []
@@ -75,6 +76,10 @@ class TestNitido(unittest.TestCase):
             salida = self.comparar(formato)
             texto = subprocess.run(["pdftotext", salida.libro, "-"], capture_output=True, text=True).stdout
             self.assertIn("1/8", texto)
+    
+    def test_en_a3(self):
+        self.comparar("A4", hoja="a3", grafica=(3, 0))
+        self.comparar("A5", hoja="a3")
     
     def test_ajustes(self):
         for ajuste in (

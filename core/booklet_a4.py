@@ -71,7 +71,7 @@ class BookletA4:
         return orden
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, candidato, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None):
+    def crear_pdf(input_pdf, output_pdf, candidato, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None, papel=A4):
         """
         Crea el PDF Booklet para hojas A4 dobladas.
         
@@ -110,8 +110,8 @@ class BookletA4:
         logging.info(f"Orden de imposición generado: {len(orden)} páginas")
         
         packet = io.BytesIO()
-        c = canvas.Canvas(packet, pagesize=landscape(A4))
-        page_width, page_height = landscape(A4)
+        c = canvas.Canvas(packet, pagesize=landscape(papel))
+        page_width, page_height = landscape(papel)
         half_width = page_width / 2
         
         # Calcular el total de páginas numerables (excluyendo omisiones)

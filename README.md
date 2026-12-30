@@ -1,13 +1,13 @@
 # Generador de Booklet PDF
 
-Aplicación de escritorio que convierte un PDF en un librito listo para imprimir en hojas A4, cortar y doblar.
+Aplicación de escritorio que convierte un PDF en un librito listo para imprimir en hojas A4 o A3, cortar y doblar.
 
 Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 
 ## Qué hace
 
-- **Cuatro tamaños:** A5 (hoja doblada), A6, A7 y A8 (hoja cortada y doblada), con cuadernillos del tamaño que elijas.
-- **Tapa, contratapa y lomo:** con una imagen, un PDF o una plantilla. Las plantillas llevan título, autor, foto, sinopsis, código QR e ISBN.
+- **Cuatro tamaños:** A5 (hoja doblada), A6, A7 y A8 (hoja cortada y doblada), con cuadernillos del tamaño que elijas. En hoja A3 salen libros A4, A5, A6 y A7.
+- **Tapa, contratapa y lomo:** con una imagen, un PDF o una plantilla. Las plantillas llevan título, autor, sinopsis, biografía con foto, editorial, código QR, ISBN y más; con casillas se elige qué va en cada parte.
 - **Páginas:** excluir, insertar en blanco o de otros archivos, y numerar.
 - **Salidas:** el libro, anverso y reverso por separado, un pliego de tapa para envolver el libro, y un PDF para gráfica con sangrado y marcas de corte.
 - **Texto nítido:** opción que conserva el texto original, sin convertirlo en imagen. El archivo pesa mucho menos y se crea en segundos.
@@ -34,7 +34,7 @@ python main.py
 ## Uso rápido
 
 1. **Seleccionar PDF.**
-2. Elegir el **tipo** y el **patrón** (cuántas hojas lleva cada cuadernillo). "Comparar..." muestra cómo queda con cada uno.
+2. Elegir la **hoja** de la impresora, el **libro** y el **patrón** (cuántas hojas lleva cada cuadernillo). "Comparar..." muestra cómo queda con cada uno.
 3. Tildar lo que haga falta en **Páginas** y completar cada "Config".
 4. Revisar la vista previa. En "Páginas del Libro", el botón **Editar acá** inserta o excluye páginas en ese lugar.
 5. **Generar PDF Booklet.** Se guarda al lado del original, como `nombre_booklet.pdf`.
@@ -43,12 +43,16 @@ python main.py
 
 Imprimir doble faz **al 100 %**, sin "ajustar a la página".
 
+El dibujo de "Opciones de Booklet" muestra los pasos del libro elegido, y el botón **?**, los de todos. En hoja A4:
+
 | Tipo | Voltear por | Cortar | Doblar |
 |---|---|---|---|
 | A5 | borde corto | no se corta | cada hoja al medio |
 | A6 | borde largo | en 2, por la línea horizontal | cada mitad al medio |
 | A7 | borde largo | en 4, por los centros | cada pieza al medio |
 | A8 | borde largo | en 8 | cada pieza al medio |
+
+En A3 los pasos son los mismos y sale el libro del tamaño siguiente: la fila de A5 da un A4, la de A6 un A5, y así.
 
 Las piezas que salgan vacías se descartan. Las demás se ponen una dentro de otra, en orden.
 

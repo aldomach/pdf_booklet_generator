@@ -61,6 +61,7 @@ class PDFSection(QGroupBox):
         self.label_paginas_original = QLabel("Páginas originales: 0")
         self.label_paginas_original.setStyleSheet("color: #2b88d8; font-weight: bold;")
         layout.addWidget(self.label_paginas_original)
+        layout.addStretch()
         
         self.setLayout(layout)
     

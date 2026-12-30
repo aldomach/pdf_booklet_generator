@@ -12,7 +12,7 @@ from .image_utils import draw_image
 from .pdf_utils import crear_cara
 
 # Reducción de cada formato respecto de una A4
-ESCALA_FORMATO = {"A5": 0.5 ** 0.5, "A6": 0.5, "A7": 0.5 ** 1.5, "A8": 0.25}
+ESCALA_FORMATO = {"A4": 1, "A5": 0.5 ** 0.5, "A6": 0.5, "A7": 0.5 ** 1.5, "A8": 0.25}
 
 # De menor a mayor. La oficio cubre el A5, que por el lomo no entra en una A4.
 HOJAS = (
@@ -20,6 +20,8 @@ HOJAS = (
     ("oficio", "oficio (Legal, 216 × 356 mm)", (355.6 * mm, 215.9 * mm)),
     ("a3", "A3", landscape(A3))
 )
+# Solo se ofrece cuando no entra en ninguna otra, como el pliego de un libro A4
+HOJA_EXTRA = ("a3mas", "A3+ (329 × 483 mm)", (483 * mm, 329 * mm))
 MARGEN_LATERAL, MARGEN_VERTICAL = 6 * mm, 2.9 * mm
 
 # Grosor aproximado en mm de una hoja común (sin brillo), según su gramaje
@@ -50,10 +52,8 @@ def hojas_posibles(formato, ancho_lomo, borde=0):
     escala = ESCALA_FORMATO[formato]
     ancho = A4[0] * escala * 2 + (ancho_lomo + 2 * borde) * mm
     alto = A4[1] * escala + 2 * borde * mm
-    return [
-        hoja for hoja in HOJAS
-        if ancho + 2 * MARGEN_LATERAL <= hoja[2][0] and alto + 2 * MARGEN_VERTICAL <= hoja[2][1]
-    ]
+    entra = lambda hoja: ancho + 2 * MARGEN_LATERAL <= hoja[2][0] and alto + 2 * MARGEN_VERTICAL <= hoja[2][1]
+    return [hoja for hoja in HOJAS if entra(hoja)] or [hoja for hoja in (HOJA_EXTRA,) if entra(hoja)]
 
 
 def elegir_hoja(formato, ancho_lomo, preferida="auto", borde=0):
@@ -63,7 +63,7 @@ def elegir_hoja(formato, ancho_lomo, preferida="auto", borde=0):
     """
     posibles = hojas_posibles(formato, ancho_lomo, borde)
     if not posibles:
-        raise ValueError("El pliego no entra en una hoja A3. Achicá el lomo o el borde para doblar.")
+        raise ValueError("El pliego no entra en una hoja A3+. Achicá el lomo o el borde para doblar.")
     return next((hoja for hoja in posibles if hoja[0] == preferida), posibles[0])
 
 
@@ -71,7 +71,7 @@ def opciones_de_hoja(formato, ancho_lomo, borde=0):
     """Lista de (clave, nombre) para elegir la hoja, con la automática primero"""
     posibles = hojas_posibles(formato, ancho_lomo, borde)
     if not posibles:
-        return [("auto", "No entra en A3")]
+        return [("auto", "No entra en A3+")]
     return [("auto", f"Automática: {posibles[0][1]}")] + [hoja[:2] for hoja in posibles]
 
 

@@ -10,7 +10,7 @@ from ui.widgets.custom_widgets import ResetSlider, pil_a_pixmap
 class SheetViewer(QWidget):
     """
     Visor de Hojas (Imposición)
-    Muestra las hojas A4 tal como se imprimirán (Anverso/Reverso).
+    Muestra las hojas tal como se imprimirán (Anverso/Reverso).
     Permite simular el contenido con números grandes.
     """
     simulation_toggled = Signal(bool) # True=Simulated, False=Real

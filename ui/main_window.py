@@ -14,12 +14,14 @@ from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplicati
 from PySide6.QtCore import QUrl, Qt, QSettings, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
+from config.blank_insertion import IMAGENES_PLANTILLA
 from config.project_config import ArchivoIncompatible, buscar_archivo
 from core.booklet_builder import (
     CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, comparar_patrones, contar_paginas, guardar_libro, preparar_paginas
 )
 from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
 from core.image_utils import pisa_alguno, se_puede_abrir
+from core.formatos import HOJAS_LIBRO
 from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
@@ -115,7 +117,7 @@ class MainWindow(QMainWindow):
         # Columna 1: Crear PDF
         self.output_section = OutputSection()
         self.output_section.generate_requested.connect(self.procesar_pdf)
-        self.output_section.update_for_booklet_type(self.booklet_section.get_type())
+        self.output_section.set_lleva_corte(self.booklet_section.lleva_corte())
         self.output_section.lines_changed.connect(self.on_lines_changed)
         self.output_section.tapas_changed.connect(self.update_preview)
         self.output_section.hoja_changed.connect(self.on_hoja_changed)
@@ -511,7 +513,7 @@ class MainWindow(QMainWindow):
     
     def on_booklet_options_changed(self):
         """Manejador cuando cambian las opciones de booklet"""
-        self.output_section.update_for_booklet_type(self.booklet_section.get_type())
+        self.output_section.set_lleva_corte(self.booklet_section.lleva_corte())
         self.actualizar_contador_paginas()
         self.update_preview()
     
@@ -596,14 +598,11 @@ class MainWindow(QMainWindow):
     
     def opciones_libro(self):
         """Copia todo lo elegido que influye en el libro, para usarlo en segundo plano"""
-        formato = self.booklet_section.get_formato()
         modulos = self.pages_section.is_modules_enabled()
         return OpcionesLibro(
-            formato=formato,
-            firma=(
-                self.booklet_section.get_candidato() if formato == "A5"
-                else self.booklet_section.get_firma_size()
-            ),
+            formato=self.booklet_section.get_formato(),
+            firma=self.booklet_section.get_firma(),
+            hoja=self.booklet_section.get_hoja(),
             excluidas=self.excluidas(),
             modulos=self.resolver_modulos() if modulos else [],
             modulos_tras_excluir=self.blank_insertion_config.modulos_sobre == "restantes",
@@ -719,6 +718,7 @@ class MainWindow(QMainWindow):
     def reunir_opciones(self, con_archivos):
         """Todo lo elegido en la ventana. Un proyecto lleva además las rutas de los archivos"""
         datos = {
+            "hoja": self.booklet_section.get_hoja(),
             "tipo": self.booklet_section.get_type_index(),
             "patron": self.booklet_section.get_pattern_index(),
             "modules_enabled": self.pages_section.is_modules_enabled(),
@@ -736,6 +736,7 @@ class MainWindow(QMainWindow):
     
     def aplicar_opciones(self, datos):
         """Restaura en la ventana lo que guardó reunir_opciones"""
+        self.booklet_section.set_hoja(datos.get("hoja", "a4"))
         self.booklet_section.set_type_index(datos.get("tipo", 0))
         self.booklet_section.set_pattern_index(datos.get("patron", 0))
         self.blank_insertion_config.from_dict(datos.get("blank_insertion", {}))
@@ -857,13 +858,16 @@ class MainWindow(QMainWindow):
             return
         patrones = self.booklet_section.get_patrones()
         resumen = comparar_patrones(self.total_paginas_original, self.opciones_libro(), [n for _, n in patrones])
-        dlg = PatternDialog([nombre for nombre, _ in patrones], resumen, self.booklet_section.get_pattern_index(), self)
+        dlg = PatternDialog(
+            [nombre for nombre, _ in patrones], resumen, self.booklet_section.get_pattern_index(), self,
+            HOJAS_LIBRO[self.booklet_section.get_hoja()].nombre
+        )
         if dlg.exec():
             self.booklet_section.set_pattern_index(dlg.result)
     
     def show_booklet_help(self):
         """Muestra el diálogo de ayuda de formatos de booklet"""
-        dialog = BookletHelpDialog(self)
+        dialog = BookletHelpDialog(self, self.booklet_section.get_hoja())
         dialog.exec()
     
     def mostrar_acerca_de(self):
@@ -893,7 +897,7 @@ class MainWindow(QMainWindow):
     
     def crear_cara_recordada(self, config, cara, size):
         """Genera una tapa, o reusa la anterior si no cambió nada"""
-        archivos = [config.get("archivo"), (config.get("plantilla") or {}).get("imagen")]
+        archivos = [config.get("archivo"), *((config.get("plantilla") or {}).get(c) for c in IMAGENES_PLANTILLA)]
         clave = json.dumps([
             config, size, [os.path.getmtime(a) if a and os.path.exists(a) else None for a in archivos]
         ])
@@ -928,7 +932,7 @@ class MainWindow(QMainWindow):
         return json.dumps([
             self.file_path, self.adjustment_config, self.calidad,
             visor.is_simulation_active(), visor.get_manual_page_count(),
-            self.booklet_section.get_type_index(), self.booklet_section.get_pattern_index(),
+            self.booklet_section.get_hoja(), self.booklet_section.get_type_index(), self.booklet_section.get_pattern_index(),
             self.output_section.is_cut_enabled(), self.output_section.is_fold_enabled(),
             self.output_section.border_checkbox.isChecked(),
             self.pages_section.is_exclusion_enabled() and self.pages_exclusion_config.excluded_pages,

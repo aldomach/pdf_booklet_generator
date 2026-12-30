@@ -17,6 +17,7 @@ from .booklet_a5 import BookletA5
 from .booklet_a7 import BookletA7
 from .booklet_a8 import BookletA8
 from .cover_sheet import agregar_hoja_lomo, crear_pliego_tapa
+from .formatos import ARMADOS, HOJAS_LIBRO, clave_armado
 from .print_shop import crear_pdf_grafica
 from .image_utils import contar_paginas_pdf
 from .pdf_loader import (
@@ -32,8 +33,14 @@ from .vector_pages import FuenteVectorial, NoSePuedeIncrustar, incrustar
 # El nombre de la clase no coincide con el del formato: viene de un esquema anterior
 CLASES = {"A5": BookletA4, "A6": BookletA5, "A7": BookletA7, "A8": BookletA8}
 
-# Páginas en cada hoja A4 (dos caras) y en cada firma (None: la elige el usuario)
+# Páginas en cada hoja (dos caras) y en cada firma (None: la elige el usuario)
 PAGINAS_POR_HOJA = {"A5": (4, None), "A6": (8, None), "A7": (16, None), "A8": (32, 32)}
+
+# Las dos tablas van por armado (ver formatos.py), que coincide con el formato solo en hoja A4
+
+
+# Puntos por pulgada de las páginas en el PDF final. Las demás se achican, y eso las hace más nítidas
+DPI_FINAL = {"A4": 200}
 
 
 @dataclass(frozen=True)
@@ -55,7 +62,7 @@ CALIDADES = {
 @dataclass
 class OpcionesLibro:
     """Copia de lo elegido en la ventana en un momento dado"""
-    formato: str
+    formato: str  # Tamaño del libro terminado
     firma: int
     excluidas: list = field(default_factory=list)
     modulos: list = field(default_factory=list)
@@ -65,6 +72,12 @@ class OpcionesLibro:
     linea_corte: bool = False
     linea_doblez: bool = False
     bordes: bool = False
+    hoja: str = "a4"  # Dónde se imprime: una de HOJAS_LIBRO
+    
+    @property
+    def armado(self):
+        """Cómo se corta y se dobla: clave de CLASES y PAGINAS_POR_HOJA"""
+        return clave_armado(self.formato, self.hoja)
 
 
 def preparar_paginas(paginas, opciones, crear=crear_cara):
@@ -94,7 +107,7 @@ def preparar_paginas(paginas, opciones, crear=crear_cara):
         paginas = add_cover_pages(paginas, tapas["tapa"], tapas["contratapa"], crear)
     
     reales = len(paginas)
-    relleno = CLASES[opciones.formato].calcular_paginacion(reales, opciones.firma) - reales
+    relleno = CLASES[opciones.armado].calcular_paginacion(reales, opciones.firma) - reales
     size = paginas[0].size if paginas else (595, 842)
     # La contratapa tiene que quedar siempre última
     con_contratapa = tapas and tapas["contratapa"].get("agregar", False) and paginas
@@ -115,13 +128,13 @@ def contar_paginas(total_pdf, opciones):
     if opciones.tapas:
         agregadas += sum(calculate_numbering_range(opciones.tapas["tapa"], opciones.tapas["contratapa"]))
     reales = originales + agregadas
-    total = CLASES[opciones.formato].calcular_paginacion(reales, opciones.firma)
+    total = CLASES[opciones.armado].calcular_paginacion(reales, opciones.firma)
     return agregadas, total - reales, total
 
 
-def contar_hojas(total, formato, firma):
+def contar_hojas(total, armado, firma):
     """Hojas de papel que ocupa un libro de 'total' páginas (ya con el relleno)"""
-    por_hoja, firma_fija = PAGINAS_POR_HOJA[formato]
+    por_hoja, firma_fija = PAGINAS_POR_HOJA[armado]
     firma = firma_fija or firma
     return sum(-(-min(firma, total - desde) // por_hoja) for desde in range(0, total, firma))
 
@@ -138,7 +151,7 @@ def comparar_patrones(total_pdf, opciones, firmas):
     for firma in firmas:
         _, relleno, total = contar_paginas(total_pdf, replace(opciones, firma=firma))
         resumen.append({
-            "hojas": contar_hojas(total, opciones.formato, firma), "cuadernillos": -(-total // firma),
+            "hojas": contar_hojas(total, opciones.armado, firma), "cuadernillos": -(-total // firma),
             "ultimo": (total - 1) % firma + 1 if total else 0, "blancas": relleno
         })
     # Menos blancas y, a igualdad, menos cuadernillos; pero sin que el último quede raquítico
@@ -165,10 +178,10 @@ def preparar_numeracion(opciones, paginas):
 
 def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_hoja=None):
     """Impone las páginas y las guarda en un PDF: todas las hojas, o solo una (desde 0)"""
-    CLASES[opciones.formato].crear_pdf(
+    CLASES[opciones.armado].crear_pdf(
         None, salida, opciones.firma, opciones.linea_corte, opciones.linea_doblez, opciones.bordes,
         preparar_numeracion(opciones, paginas), paginas, total_real_pages=reales, colores_lineas=colores_lineas,
-        solo_hoja=solo_hoja
+        solo_hoja=solo_hoja, papel=HOJAS_LIBRO[opciones.hoja].medidas
     )
 
 
@@ -188,8 +201,8 @@ class VistaHojas:
         crear = (lambda config, cara, size: pagina_blanca(size)) if simulada else crear_cara
         self.paginas, self.reales = preparar_paginas(paginas, opciones, crear)
         
-        self.cantidad = contar_hojas(len(self.paginas), opciones.formato, opciones.firma)
-        self.apaisada = opciones.formato == "A5"
+        self.cantidad = contar_hojas(len(self.paginas), opciones.armado, opciones.firma)
+        self.apaisada = ARMADOS[opciones.armado].apaisada
     
     def crear(self, indice):
         """Retorna (anverso, reverso) de una hoja, desde 0"""
@@ -204,7 +217,9 @@ class VistaHojas:
                 imagenes = self._conseguir_paginas(usadas)
                 conseguir = lambda pagina, i: imagenes[i]
             self._dibujar(indice, pdf, conseguir, COLORES_LINEAS)
-            return tuple(convert_from_path(pdf, dpi=self.calidad.dpi_hojas))
+            # En pantalla todas las hojas se ven del mismo tamaño: una más grande no necesita más puntos
+            reduccion = HOJAS_LIBRO["a4"].medidas[0] / HOJAS_LIBRO[self.opciones.hoja].medidas[0]
+            return tuple(convert_from_path(pdf, dpi=round(self.calidad.dpi_hojas * reduccion)))
     
     def _dibujar(self, indice, pdf, conseguir, colores=None):
         dibujar_hojas(
@@ -253,7 +268,7 @@ def _crear_libro(documento, ajuste, opciones, salida, avance, vectorial=None):
     """
     total = contar_paginas_pdf(documento.archivo)
     paginas, reales = preparar_paginas([PaginaPdf(i) for i in range(1, total + 1)], opciones)
-    convertir = ConversorPorBloques(documento, total, 150, ajuste)
+    convertir = ConversorPorBloques(documento, total, DPI_FINAL.get(opciones.formato, 150), ajuste)
     # Cada página se dibuja una vez por archivo; las originales, además, se incrustan
     pasos, a_dibujar = itertools.count(1), len(paginas) * (2 if salida.grafica else 1) * (2 if vectorial else 1)
     registro = []

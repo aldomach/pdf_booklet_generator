@@ -13,7 +13,7 @@ from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import QColor, QFont, QPixmap
 from PIL import Image, ImageOps
 
-from config.blank_insertion import LOMO_INICIAL, usa_plantilla
+from config.blank_insertion import IMAGENES_PLANTILLA, LOMO_INICIAL, usa_plantilla
 from core.barcodes import normalizar_isbn
 from core.cover_sheet import (
     ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
@@ -38,12 +38,29 @@ BLANCOS = {
     "contratapa": ("pagina_blanco_antes", "cantidad_blancos_antes", "Agregar página/s en blanco antes")
 }
 
-# Datos del libro: (clave, etiqueta, ejemplo, alto o None si es de un renglón)
-CAMPOS_LIBRO = (
-    ("titulo", "Título", "", None), ("subtitulo", "Subtítulo", "", None), ("autor", "Autor", "", None),
-    ("coleccion", "Colección", "opcional: colección, sello o edición", None),
-    ("texto_contratapa", "Sinopsis", "", 90), ("creditos", "Créditos", "", 46),
-    ("qr", "Código QR", "opcional: dirección web o texto", None), ("isbn", "ISBN", "opcional: 10 o 13 dígitos", None)
+# Datos del libro por grupos: (clave, etiqueta, ejemplo, alto). El alto es None si va en un
+# renglón, e IMAGEN si es un archivo
+IMAGEN = "imagen"
+GRUPOS_LIBRO = (
+    ("El libro", (
+        ("titulo", "Título", "", None), ("subtitulo", "Subtítulo", "", None),
+        ("tomo", "Tomo", "Tomo 1", None), ("coleccion", "Colección", "nombre de la serie", None),
+        ("imagen", "Imagen", "", IMAGEN)
+    )),
+    ("Quiénes lo hicieron", (
+        ("autor", "Autor", "", None), ("colaboradores", "Colaboran", "Ilustraciones de… Traducción de…", None),
+        ("biografia", "Biografía", "Quién es el autor", 64), ("foto_autor", "Foto autor", "", IMAGEN)
+    )),
+    ("Textos", (
+        ("frase", "Frase", "Una cita del libro o una crítica", 46), ("texto_contratapa", "Sinopsis", "", 90)
+    )),
+    ("Edición", (
+        ("editorial", "Editorial", "editorial o sello", None), ("edicion", "Edición", "2.ª edición", None),
+        ("lugar_fecha", "Lugar y año", "Buenos Aires, 2026", None),
+        ("creditos", "Créditos", "Diseño, corrección, derechos…", 46), ("web", "Web o redes", "www.ejemplo.com", None),
+        ("precio", "Precio", "", None), ("qr", "Código QR", "dirección web o texto", None),
+        ("isbn", "ISBN", "10 o 13 dígitos", None)
+    ))
 )
 
 TEXTO_LEGIBLE_PT = 6
@@ -301,8 +318,16 @@ class BlankInsertionDialog(QDialog):
         for columna, nombre in enumerate(("Tapa", "Contra", "Lomo"), 2):
             grilla.addWidget(QLabel(nombre), 0, columna, Qt.AlignmentFlag.AlignCenter)
         
-        self.campos, self.casillas = {}, {}
-        for fila, (clave, etiqueta, ejemplo, alto) in enumerate(CAMPOS_LIBRO, 1):
+        self.campos, self.casillas, self.botones_imagen = {}, {}, {}
+        filas = [fila for nombre, datos in GRUPOS_LIBRO for fila in (nombre, *datos)]
+        for fila, dato in enumerate(filas, 1):
+            if isinstance(dato, str):
+                grilla.addWidget(QLabel(f"<b>{dato}</b>"), fila, 0, 1, 2)
+                continue
+            clave, etiqueta, ejemplo, alto = dato
+            if alto == IMAGEN:
+                self._agregar_dato(grilla, fila, clave, etiqueta, self._fila_imagen(clave))
+                continue
             if alto:
                 campo = QPlainTextEdit(self.datos[clave])
                 campo.setFixedHeight(alto)
@@ -315,14 +340,6 @@ class BlankInsertionDialog(QDialog):
             self.campos[clave] = campo
             self._agregar_dato(grilla, fila, clave, etiqueta, campo)
         
-        fila_imagen = QHBoxLayout()
-        self.btn_imagen = QPushButton()
-        self.btn_imagen.clicked.connect(self.seleccionar_imagen)
-        fila_imagen.addWidget(self.btn_imagen, 1)
-        self.btn_quitar_imagen = QPushButton("Quitar")
-        self.btn_quitar_imagen.clicked.connect(lambda: self.set_imagen(None))
-        fila_imagen.addWidget(self.btn_quitar_imagen)
-        self._agregar_dato(grilla, len(CAMPOS_LIBRO) + 1, "imagen", "Imagen", fila_imagen)
         layout.addWidget(grupo)
         
         grupo = QGroupBox("Letras y colores")
@@ -330,7 +347,7 @@ class BlankInsertionDialog(QDialog):
         spin = QSpinBox()
         spin.setRange(8, 60)
         spin.setSuffix(" pt")
-        spin.setToolTip("Medido sobre una hoja A4; se reduce con el formato del booklet")
+        spin.setToolTip("Medido sobre un libro A4; se reduce con el tamaño del libro")
         spin.setValue(self.datos["tamano_texto"])
         spin.valueChanged.connect(lambda v: self.guardar_dato("tamano_texto", v))
         self.campos["tamano_texto"] = spin
@@ -357,6 +374,17 @@ class BlankInsertionDialog(QDialog):
 
         layout.addWidget(grupo)
         return self.grupo_plantilla
+
+    def _fila_imagen(self, clave):
+        """Botones para elegir y quitar una imagen"""
+        fila = QHBoxLayout()
+        elegir, quitar = QPushButton(), QPushButton("Quitar")
+        elegir.clicked.connect(lambda: self.seleccionar_imagen(clave))
+        quitar.clicked.connect(lambda: self.set_imagen(None, clave))
+        fila.addWidget(elegir, 1)
+        fila.addWidget(quitar)
+        self.botones_imagen[clave] = elegir, quitar
+        return fila
 
     def _agregar_dato(self, grilla, fila, clave, etiqueta, campo):
         """Agrega un renglón: etiqueta, control y una casilla por cara"""
@@ -428,10 +456,11 @@ class BlankInsertionDialog(QDialog):
             casilla.setChecked(hay_lugar and cara in self.datos["lugares"][dato])
             casilla.setEnabled(hay_lugar)
             casilla.setToolTip("" if hay_lugar else "Este diseño no tiene lugar para esto acá")
-        imagen = self.datos["imagen"]
-        self.btn_imagen.setText(os.path.basename(imagen) if imagen else "Seleccionar...")
-        self.btn_quitar_imagen.setEnabled(bool(imagen))
-        self.btn_colores.setEnabled(bool(imagen))
+        for clave, (elegir, quitar) in self.botones_imagen.items():
+            archivo = self.datos[clave]
+            elegir.setText(os.path.basename(archivo) if archivo else "Seleccionar...")
+            quitar.setEnabled(bool(archivo))
+        self.btn_colores.setEnabled(bool(self.datos["imagen"]))
         for clave, boton in self.botones_color.items():
             color = QColor(self.datos[clave])
             letra = "black" if color.lightness() > 127 else "white"
@@ -595,17 +624,18 @@ class BlankInsertionDialog(QDialog):
             self.mostrar_controles()
             self.actualizar_vista()
 
-    def seleccionar_imagen(self):
-        """Selecciona la imagen de la plantilla"""
+    def seleccionar_imagen(self, clave="imagen"):
+        """Selecciona una imagen de la plantilla: la principal o la foto del autor"""
         archivo, _ = QFileDialog.getOpenFileName(
             self, "Seleccionar imagen", "", "Imágenes (*.png *.jpg *.jpeg *.bmp *.webp)"
         )
         if archivo:
-            self.set_imagen(archivo)
+            self.set_imagen(archivo, clave)
 
-    def set_imagen(self, archivo):
-        self.datos["imagen"] = archivo
-        self.datos["ajuste_imagen"] = {}
+    def set_imagen(self, archivo, clave="imagen"):
+        self.datos[clave] = archivo
+        if clave == "imagen":
+            self.datos["ajuste_imagen"] = {}
         self.mostrar_controles()
         self.actualizar_vista()
 
@@ -682,6 +712,10 @@ class BlankInsertionDialog(QDialog):
             if not abrir_imagen(imagen):
                 avisos.append("⚠ No se pudo abrir la imagen de la plantilla.")
 
+        foto = self.datos["foto_autor"]
+        if foto and not abrir_imagen(foto):
+            avisos.append("⚠ No se pudo abrir la foto del autor.")
+
         if self.pestana == "libro":
             con_archivo = [c for c in CARAS if self.caras[c]["origen"] == "archivo" and self.caras[c]["agregar"]]
             if con_archivo:
@@ -737,7 +771,7 @@ class BlankInsertionDialog(QDialog):
         )
         if not archivo:
             return
-        en_uso = [*self.protegidos, self.datos["imagen"], *(self.caras[cara]["archivo"] for cara in CARAS)]
+        en_uso = [*self.protegidos, *(self.datos[clave] for clave in IMAGENES_PLANTILLA), *(self.caras[cara]["archivo"] for cara in CARAS)]
         if pisa_alguno([archivo], en_uso):
             QMessageBox.warning(self, "Advertencia", "Ese archivo lo usa el libro. Elegí otro nombre.")
             return

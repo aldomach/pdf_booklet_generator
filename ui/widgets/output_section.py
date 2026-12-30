@@ -32,7 +32,7 @@ class OutputSection(QGroupBox):
         
         self.cut_checkbox = QCheckBox("Corte")
         self.cut_checkbox.setChecked(True)
-        self._corte_preferido = True  # Se restaura al salir de A5, que no usa corte
+        self._corte_preferido = True  # Se restaura al salir de un libro que no usa corte
         self.cut_checkbox.toggled.connect(lambda _: self.lines_changed.emit())
         row_lines.addWidget(self.cut_checkbox)
         
@@ -244,16 +244,14 @@ class OutputSection(QGroupBox):
         self.check_lomo.setChecked(opciones.get("lomo_al_final", False))
     
     # Métodos de líneas
-    def update_for_booklet_type(self, booklet_type):
-        """Actualiza la visibilidad de las líneas según el tipo de booklet"""
-        if "Libro (A5)" in booklet_type:
-            # Para Doblar A4: solo línea de doblado, sin corte
+    def set_lleva_corte(self, lleva):
+        """Apaga la línea de corte si la hoja solo se dobla"""
+        if not lleva:
             if self.cut_checkbox.isEnabled():
                 self._corte_preferido = self.cut_checkbox.isChecked()
             self.cut_checkbox.setEnabled(False)
             self.cut_checkbox.setChecked(False)
         elif not self.cut_checkbox.isEnabled():
-            # Para otros tipos: ambas líneas disponibles
             self.cut_checkbox.setEnabled(True)
             self.cut_checkbox.setChecked(self._corte_preferido)
     
@@ -262,7 +260,7 @@ class OutputSection(QGroupBox):
         return self.cut_checkbox.isChecked()
     
     def get_cut_preference(self):
-        """Retorna la preferencia de corte del usuario, aunque A5 la tenga deshabilitada"""
+        """Retorna la preferencia de corte del usuario, aunque el tipo de libro la tenga deshabilitada"""
         if self.cut_checkbox.isEnabled():
             return self.cut_checkbox.isChecked()
         return self._corte_preferido

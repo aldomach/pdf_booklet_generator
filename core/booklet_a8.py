@@ -21,9 +21,9 @@ class BookletA8:
         return max(4, (total_paginas + 3) // 4 * 4)
 
     @staticmethod
-    def dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas):
+    def dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas, papel):
         """Corte: en 8 piezas A7 (2 columnas x 4 filas). Doblez: al medio de cada pieza."""
-        w, h = A4
+        w, h = papel
         if dibujar_linea_corte:
             dibujar_lineas_guia(
                 c, "corte", [(w/2, 0, w/2, h)] + [(0, i*h/4, w, i*h/4) for i in range(1, 4)], colores_lineas
@@ -32,7 +32,7 @@ class BookletA8:
             dibujar_lineas_guia(c, "doblez", [(x, 0, x, h) for x in (w/4, w*3/4)], colores_lineas)
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None):
+    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None, papel=A4):
         """
         Crea el PDF Booklet para formato Mini (A8).
         Imposición basada en comando pstops:
@@ -63,8 +63,8 @@ class BookletA8:
             numbering_config.omit_last += paginas_ajuste
         
         packet = io.BytesIO()
-        c = canvas.Canvas(packet, pagesize=A4)
-        page_width, page_height = A4 # 595.27, 841.89 points (210x297 mm)
+        c = canvas.Canvas(packet, pagesize=papel)
+        page_width, page_height = papel
         
         # Dimensions for A7 Virtual Page (Portrait)
         # A4 Landscape is 4x A7 Portrait width? No.
@@ -75,12 +75,7 @@ class BookletA8:
         # A4 Width 210. 105 + 105 = 210. Matches.
         # So we construct VP as A7 Portrait (74.25mm x 105mm).
         
-        vp_width_mm = 74.25
-        vp_height_mm = 105.0
-        # Convert to points (1 mm = 2.83465 pt)
-        scale = 72 / 25.4
-        vp_w = vp_width_mm * scale
-        vp_h = vp_height_mm * scale
+        vp_w, vp_h = page_height / 4, page_width / 2
         
         total_numerables = total_real_pages - numbering_config.omit_first - (numbering_config.omit_last - paginas_ajuste)
         
@@ -128,7 +123,7 @@ class BookletA8:
                     is_back=False
                 )
                 
-            BookletA8.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas)
+            BookletA8.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas, papel)
                 
             c.showPage()
             
@@ -141,7 +136,7 @@ class BookletA8:
                     is_back=True
                 )
             
-            BookletA8.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas)
+            BookletA8.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas, papel)
                 
             c.showPage()
             

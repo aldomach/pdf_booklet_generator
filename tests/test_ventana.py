@@ -456,6 +456,49 @@ class TestInsertar(PruebaVentana):
         self.assertEqual([m["archivo"] for m in dialogo.result["modules"]], [otro])
 
 
+class TestHoja(PruebaVentana):
+    def test_cambiar_de_hoja_mantiene_el_libro(self):
+        seccion = self.ventana.booklet_section
+        elegido = lambda: (seccion.get_formato(), seccion.get_firma())
+        self.assertEqual(elegido(), ("A5", 32))
+        seccion.set_hoja("a3")
+        self.assertEqual(elegido(), ("A5", 32))
+        self.assertEqual(seccion.pattern_combo.currentText(), "4 hojas A3 (32 páginas)")
+        self.assertTrue(self.ventana.output_section.cut_checkbox.isEnabled())
+        seccion.set_type_index(0)
+        self.assertEqual(elegido(), ("A4", 4))
+        self.assertFalse(self.ventana.output_section.cut_checkbox.isEnabled())
+        seccion.set_hoja("a4")
+        self.assertEqual(elegido(), ("A5", 4))  # Una A4 no da un libro A4
+        seccion.set_type_index(3)
+        seccion.set_hoja("a3")
+        self.assertEqual(elegido(), ("A7", 32))
+    
+    def test_generar_y_ver_en_a3(self):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        v.on_sheet_preview_requested(True)
+        antes = v.estado_hojas()
+        v.booklet_section.set_hoja("a3")
+        self.assertNotEqual(v.estado_hojas(), antes)
+        v.booklet_section.set_type_index(0)
+        v.on_sheet_preview_requested(False)
+        self.generar()
+        hojas = PdfReader(self.ruta("libro_booklet.pdf")).pages
+        self.assertEqual(len(hojas), 4)
+        self.assertAlmostEqual(float(hojas[0].mediabox.width) / 72 * 25.4, 420, delta=0.5)
+    
+    def test_configuracion_sin_hoja_es_a4(self):
+        """Las guardadas antes de que existiera la A3"""
+        ruta = self.ruta("vieja.json")
+        json.dump({"tipo": 1, "patron": 3}, open(ruta, "w"))
+        self.ventana.booklet_section.set_hoja("a3")
+        with self.elegir_para_abrir(ruta):
+            self.ventana.abrir_configuracion()
+        seccion = self.ventana.booklet_section
+        self.assertEqual((seccion.get_hoja(), seccion.get_formato(), seccion.get_firma()), ("a4", "A6", 32))
+
+
 class TestGuardar(PruebaVentana):
     def configurar(self):
         """Cambia todas las opciones de su valor inicial"""
@@ -463,11 +506,12 @@ class TestGuardar(PruebaVentana):
         Image.new("RGB", (50, 50), "blue").save(tapa)
         v = self.ventana
         v.pdf_section.abrir(self.pdf)
+        v.booklet_section.set_hoja("a3")
         v.booklet_section.set_type_index(1)
         v.booklet_section.set_pattern_index(2)
         v.blank_insertion_config.modules = [{"cantidad": 2, "pagina": 3, "lado": "antes", "inversa": True}]
         v.blank_insertion_config.tapa.update(archivo=tapa, adjustment={"scale": 1.4})
-        v.blank_insertion_config.contratapa.update(plantilla={"titulo": "Hola", "imagen": tapa})
+        v.blank_insertion_config.contratapa.update(plantilla={"titulo": "Hola", "imagen": tapa, "foto_autor": tapa})
         v.blank_insertion_config.lomo.update(agregar=True, ancho=7.5, hoja="a3")
         v.page_numbering_config.start_number = 9
         v.pages_exclusion_config.excluded_pages = [2]
@@ -504,7 +548,8 @@ class TestGuardar(PruebaVentana):
             self.ventana.abrir_configuracion()
         self.assertEqual(self.ventana.file_path, self.pdf)
         self.assertEqual(self.ventana.blank_insertion_config.tapa["archivo"], tapa)
-        self.assertEqual(self.ventana.blank_insertion_config.contratapa["plantilla"]["imagen"], tapa)
+        for clave in ("imagen", "foto_autor"):
+            self.assertEqual(self.ventana.blank_insertion_config.contratapa["plantilla"][clave], tapa)
     
     def test_proyecto(self):
         self.configurar()

@@ -28,11 +28,20 @@ MEDIDA_CARA = (210, 297)
 TEXTO_MINIMO_PT = 8
 
 COLORES = ("color_fondo", "color_texto", "color_acento")
-CAMPOS = ("titulo", "subtitulo", "autor", "coleccion", "texto_contratapa", "creditos", "qr", "isbn")
+CAMPOS = (
+    "titulo", "subtitulo", "tomo", "autor", "colaboradores", "coleccion", "frase", "texto_contratapa", "biografia",
+    "creditos", "editorial", "edicion", "lugar_fecha", "web", "precio", "qr", "isbn"
+)
+IMAGENES = ("imagen", "foto_autor")
+# Nunca superan el tamaño que el usuario eligió para el texto
+CAMPOS_CHICOS = {"creditos", "colaboradores", "editorial", "edicion", "lugar_fecha", "web", "precio"}
 # En qué caras va cada dato si el usuario no eligió otra cosa. "imagen" también se elige así
 LUGARES_INICIALES = {
     "titulo": ["tapa", "lomo"], "subtitulo": ["tapa"], "autor": ["tapa", "lomo"], "coleccion": ["tapa"],
     "texto_contratapa": ["contratapa"], "creditos": ["contratapa"], "qr": ["contratapa"], "isbn": ["contratapa"],
+    "tomo": ["tapa", "lomo"], "colaboradores": ["tapa"], "frase": ["contratapa"], "biografia": ["contratapa"],
+    "editorial": ["tapa", "contratapa"], "edicion": ["contratapa"], "lugar_fecha": ["contratapa"],
+    "web": ["contratapa"], "precio": ["contratapa"], "foto_autor": ["contratapa"],
     "imagen": ["tapa", "contratapa", "lomo"]
 }
 
@@ -42,11 +51,14 @@ ALINEACIONES = {
     "medio": Qt.AlignmentFlag.AlignVCenter, "abajo": Qt.AlignmentFlag.AlignBottom
 }
 
+SEPARADOR = " · "  # Entre los datos que comparten un renglón
+FOTO_AUTOR = (34, 42, 5)  # Ancho, alto y distancia al texto, en mm
+
 # Para las plantillas que no definen su lomo
 LOMO_SIMPLE = [
-    {"tipo": "texto", "campo": "titulo", "caja": [15, 12, 175, 76], "tamano": 40,
+    {"tipo": "texto", "campos": ["titulo", "tomo"], "caja": [15, 12, 175, 76], "tamano": 40,
      "alinear": "centro medio", "negrita": True},
-    {"tipo": "texto", "campo": "autor", "caja": [198, 18, 85, 64], "tamano": 24, "alinear": "centro medio"}
+    {"tipo": "texto", "campos": ["autor", "editorial"], "caja": [198, 18, 85, 64], "tamano": 24, "alinear": "centro medio"}
 ]
 
 PLANTILLAS = {}
@@ -86,7 +98,7 @@ def _validar(plantilla):
     for cara in ("tapa", "contratapa", "lomo"):
         for elemento in plantilla.get(cara, []):
             tipo = elemento.get("tipo")
-            if tipo not in (("rectangulo", "texto", "imagen") if cara == "lomo" else ("rectangulo", "marco", "imagen", "texto", "qr", "isbn")):
+            if tipo not in (("rectangulo", "texto", "imagen") if cara == "lomo" else ("rectangulo", "marco", "imagen", "texto", "columna", "qr", "isbn")):
                 raise ValueError(f"tipo desconocido: {tipo}")
             caja = elemento.get("caja")
             if tipo != "marco" and not (
@@ -96,10 +108,16 @@ def _validar(plantilla):
                 raise ValueError(f"{tipo} necesita una caja con 4 números")
             if tipo == "marco" and not isinstance(elemento.get("margen"), (int, float)):
                 raise ValueError("marco necesita un margen")
-            if tipo == "texto" and elemento.get("campo") not in CAMPOS:
-                raise ValueError(f"campo desconocido: {elemento.get('campo')}")
-            if f"color_{elemento.get('color', 'texto')}" not in COLORES:
-                raise ValueError(f"color desconocido: {elemento['color']}")
+            textos = elemento.get("textos") if tipo == "columna" else [elemento] if tipo == "texto" else []
+            if not isinstance(textos, list) or (tipo == "columna" and not textos):
+                raise ValueError("columna necesita una lista de textos")
+            for texto in textos:
+                for campo in _campos_de(texto) or [None]:
+                    if campo not in CAMPOS:
+                        raise ValueError(f"campo desconocido: {campo}")
+            for pintado in (elemento, *textos):
+                if f"color_{pintado.get('color', 'texto')}" not in COLORES:
+                    raise ValueError(f"color desconocido: {pintado['color']}")
             for palabra in elemento.get("alinear", "").split():
                 if palabra not in ALINEACIONES:
                     raise ValueError(f"alineación desconocida: {palabra}")
@@ -108,7 +126,7 @@ def _validar(plantilla):
 def completar_datos(datos=None):
     """Completa los datos faltantes; si la plantilla ya no existe, usa la primera"""
     completos = {
-        "plantilla": None, "imagen": None, "ajuste_imagen": {},
+        "plantilla": None, "ajuste_imagen": {}, **{clave: None for clave in IMAGENES},
         "fuente_titulo": "Georgia", "fuente_texto": "Georgia", "tamano_texto": 20,
         **{campo: "" for campo in CAMPOS}, **(datos or {})
     }
@@ -120,11 +138,19 @@ def completar_datos(datos=None):
     return {**iniciales, **completos, "lugares": lugares}
 
 
-def dato_de_elemento(elemento):
-    """Qué dato muestra un elemento: un campo, "imagen", o None si es un adorno"""
+def _campos_de(texto):
+    """Campos que muestra un texto: "campo" si es uno, "campos" si van varios en el mismo renglón"""
+    return texto.get("campos") or ([texto["campo"]] if texto.get("campo") else [])
+
+
+def datos_de_elemento(elemento):
+    """Qué datos muestra un elemento: campos o imágenes. Vacío si es un adorno"""
     if elemento["tipo"] == "texto":
-        return elemento["campo"]
-    return elemento["tipo"] if elemento["tipo"] in ("imagen", "qr", "isbn") else None
+        return _campos_de(elemento)
+    if elemento["tipo"] == "columna":
+        datos = [campo for texto in elemento["textos"] for campo in _campos_de(texto)]
+        return datos + ["foto_autor"] * any(texto.get("foto") for texto in elemento["textos"])
+    return [elemento["tipo"]] if elemento["tipo"] in ("imagen", "qr", "isbn") else []
 
 
 def lugares_posibles(plantilla):
@@ -132,10 +158,16 @@ def lugares_posibles(plantilla):
     posibles = {dato: set() for dato in LUGARES_INICIALES}
     for cara in ("tapa", "contratapa", "lomo"):
         for elemento in _elementos_de(plantilla, cara):
-            dato = dato_de_elemento(elemento)
-            if dato:
+            for dato in datos_de_elemento(elemento):
                 posibles[dato].add(cara)
     return posibles
+
+
+def imagenes_en_uso(datos, cara):
+    """Rutas de las imágenes que una cara muestra, estén o no en su lugar"""
+    d = completar_datos(datos)
+    posibles = lugares_posibles(d["plantilla"])
+    return [d[clave] for clave in IMAGENES if d[clave] and cara in posibles[clave] and cara in d["lugares"][clave]]
 
 
 def _elementos_de(plantilla, cara):
@@ -170,7 +202,7 @@ def componer_lomo(datos, ancho, sentido="sube"):
     Returns:
         (QImage, tamaño en pt del texto más chico o None si no hay, True si todo el texto entra)
     """
-    d = completar_datos(datos)
+    d = _datos_de_cara(datos, "lomo")
     lienzo, p = _nuevo_lienzo(d, (MEDIDA_CARA[1], ancho))
     menor, entra_todo = None, True
     imagen = abrir_imagen(d["imagen"])
@@ -191,7 +223,7 @@ def componer_lomo(datos, ancho, sentido="sube"):
                 parada = QRectF(-caja.height() / 2, -caja.width() / 2, caja.height(), caja.width())
                 _dibujar_imagen(p, imagen, parada, e.get("modo") == "cubrir", d["ajuste_imagen"])
                 p.restore()
-        elif d[e["campo"]].strip():
+        elif _contenido(e, d):
             tamano, entra = _texto(p, e, d, color, un_renglon=True)
             entra_todo = entra_todo and entra
             menor = tamano if menor is None else min(menor, tamano)
@@ -220,7 +252,7 @@ def componer_cara(datos, cara):
     Returns:
         (QImage, tamaño en pt del texto ajustable o None si no hay, True si todo el texto entra)
     """
-    d = completar_datos(datos)
+    d = _datos_de_cara(datos, cara)
     lienzo, p = _nuevo_lienzo(d, MEDIDA_CARA)
     imagen = abrir_imagen(d["imagen"])
     tamano_ajustable, entra_todo = None, True
@@ -241,10 +273,14 @@ def componer_cara(datos, cara):
         elif e["tipo"] == "imagen":
             if imagen:
                 _dibujar_imagen(p, imagen, _rect(*e["caja"]), e.get("modo") == "cubrir", d["ajuste_imagen"])
+        elif e["tipo"] == "columna":
+            tamano, entra = _columna(p, e, d)
+            entra_todo = entra_todo and entra
+            tamano_ajustable = tamano or tamano_ajustable
         else:
             tamano, entra = _texto(p, e, d, color)
             entra_todo = entra_todo and entra
-            if "tamano" not in e and d[e["campo"]].strip():
+            if "tamano" not in e and _contenido(e, d):
                 tamano_ajustable = tamano
     
     p.end()
@@ -254,6 +290,15 @@ def componer_cara(datos, cara):
 def elemento_imagen(datos, cara):
     """Retorna el elemento de imagen de una cara, o None si la plantilla no la usa ahí"""
     return next((e for e in _elementos(completar_datos(datos), cara, True) if e["tipo"] == "imagen"), None)
+
+
+def _datos_de_cara(datos, cara):
+    """Completa los datos y vacía los textos que el usuario no puso en esa cara"""
+    d = completar_datos(datos)
+    ausentes = {campo: "" for campo in CAMPOS if cara not in d["lugares"][campo]}
+    if cara not in d["lugares"]["foto_autor"]:
+        ausentes["foto_autor"] = None
+    return {**d, **ausentes}
 
 
 def _elementos(d, cara, hay_imagen):
@@ -266,7 +311,7 @@ def _elementos(d, cara, hay_imagen):
     hay_codigo = any(va[codigo] and d[codigo].strip() for codigo in ("qr", "isbn"))
     return [
         e for e in _elementos_de(d["plantilla"], cara)
-        if va.get(dato_de_elemento(e), True)
+        if (e["tipo"] != "imagen" or va["imagen"])
         and e.get("si_imagen") in (None, hay_imagen) and e.get("si_codigo") in (None, hay_codigo)
     ]
 
@@ -274,6 +319,99 @@ def _elementos(d, cara, hay_imagen):
 def _rect(x, y, ancho, alto):
     """Convierte un rectángulo de mm a píxeles"""
     return QRectF(x * PX_POR_MM, y * PX_POR_MM, ancho * PX_POR_MM, alto * PX_POR_MM)
+
+
+def _contenido(e, d):
+    """Texto de un elemento. Si son varios campos, van en un renglón y se saltean los vacíos"""
+    return SEPARADOR.join(d[campo].strip() for campo in _campos_de(e) if d[campo].strip())
+
+
+def _tamano(e, d):
+    """Tamaño inicial de un texto, en pt"""
+    tamano = e.get("tamano", d["tamano_texto"])
+    return min(tamano, d["tamano_texto"]) if set(_campos_de(e)) <= CAMPOS_CHICOS else tamano
+
+
+def _fuente(e, d, tamano):
+    fuente = QFont(d["fuente_" + e.get("fuente", "titulo" if _campos_de(e)[0] == "titulo" else "texto")])
+    fuente.setBold(e.get("negrita", False))
+    fuente.setItalic(e.get("cursiva", False))
+    fuente.setPixelSize(round(tamano * PX_POR_PT))
+    return fuente
+
+
+def _alineacion(e):
+    alineacion = Qt.AlignmentFlag(0)
+    for palabra in e.get("alinear", "izquierda arriba").split():
+        alineacion |= ALINEACIONES[palabra]
+    return alineacion
+
+
+def _columna(p, e, d):
+    """
+    Dibuja varios textos uno debajo del otro, salteando los vacíos. Si no entran, los achica a
+    todos. Un texto con "foto" lleva al costado la foto del autor.
+    
+    Returns:
+        (tamaño en pt del texto ajustable o None si no hay, True si todo entra)
+    """
+    foto = abrir_imagen(d["foto_autor"])
+    textos = [t for t in e["textos"] if _contenido(t, d) or (t.get("foto") and foto)]
+    if not textos:
+        return None, True
+    if len(textos) == 1 and not (textos[0].get("foto") and foto):
+        t = {**textos[0], "tipo": "texto", "caja": e["caja"], "alinear": e.get("alinear", "izquierda arriba")}
+        tamano, entra = _texto(p, t, d, QColor(d[f"color_{t.get('color', 'texto')}"]))
+        return (None if "tamano" in t else tamano), entra
+    
+    rect, alineacion = _rect(*e["caja"]), _alineacion(e)
+    opciones = int((alineacion & Qt.AlignmentFlag.AlignHorizontal_Mask) | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap)
+    separacion = e.get("separacion", 6) * PX_POR_MM
+    foto_ancho, foto_alto, foto_aire = (medida * PX_POR_MM for medida in FOTO_AUTOR)
+    quitar = 0
+    while True:
+        tamanos = [min(_tamano(t, d), max(TEXTO_MINIMO_PT, _tamano(t, d) - quitar)) for t in textos]
+        altos, entra = [], True
+        for t, tamano in zip(textos, tamanos):
+            con_foto = bool(t.get("foto") and foto)
+            corrido = foto_ancho + foto_aire if con_foto else 0
+            espacio = QRectF(0, 0, rect.width() - corrido, 1e5)
+            ocupado = QFontMetricsF(_fuente(t, d, tamano)).boundingRect(espacio, opciones, _contenido(t, d))
+            altos.append(max(ocupado.height(), foto_alto if con_foto else 0))
+            entra = entra and ocupado.width() <= espacio.width()
+        total = sum(altos) + separacion * (len(textos) - 1)
+        entra = entra and total <= rect.height()
+        if entra or max(tamanos) <= TEXTO_MINIMO_PT:
+            break
+        quitar += 1
+    
+    sobra = max(0, rect.height() - total)
+    y = rect.top()
+    if alineacion & Qt.AlignmentFlag.AlignBottom:
+        y += sobra
+    elif alineacion & Qt.AlignmentFlag.AlignVCenter:
+        y += sobra / 2
+    p.save()
+    p.setClipRect(rect)
+    for t, tamano, alto in zip(textos, tamanos, altos):
+        x = rect.left()
+        if t.get("foto") and foto:
+            solo_foto = not _contenido(t, d) and alineacion & Qt.AlignmentFlag.AlignHCenter
+            lugar = QRectF(rect.center().x() - foto_ancho / 2 if solo_foto else x, y, foto_ancho, foto_alto)
+            _dibujar_imagen(p, foto, lugar, True, {})
+            p.setClipRect(rect)
+            x += foto_ancho + foto_aire
+        p.setFont(_fuente(t, d, tamano))
+        p.setPen(QColor(d[f"color_{t.get('color', 'texto')}"]))
+        # Al lado de la foto se lee mejor alineado a ella
+        al_lado = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap
+        p.drawText(
+            QRectF(x, y, rect.right() - x, alto + 1), int(al_lado) if x > rect.left() else opciones, _contenido(t, d)
+        )
+        y += alto + separacion
+    p.restore()
+    ajustables = [tamano for t, tamano in zip(textos, tamanos) if "tamano" not in t]
+    return (min(ajustables) if ajustables else None), entra
 
 
 def _texto(p, e, d, color, un_renglon=False):
@@ -284,27 +422,18 @@ def _texto(p, e, d, color, un_renglon=False):
     Returns:
         (tamaño usado en pt, True si entra completo)
     """
-    # Los créditos y similares nunca superan el tamaño que el usuario eligió para el texto
-    tamano = e.get("tamano", d["tamano_texto"])
-    if e["campo"] == "creditos":
-        tamano = min(tamano, d["tamano_texto"])
-    contenido = d[e["campo"]].strip()
+    tamano = _tamano(e, d)
+    contenido = _contenido(e, d)
     if un_renglon:
         contenido = " ".join(contenido.split())
     if not contenido:
         return tamano, True
     
     rect = _rect(*e["caja"])
-    alineacion = Qt.AlignmentFlag(0)
-    for palabra in e.get("alinear", "izquierda arriba").split():
-        alineacion |= ALINEACIONES[palabra]
-    opciones = int(alineacion | (Qt.TextFlag.TextSingleLine if un_renglon else Qt.TextFlag.TextWordWrap))
+    opciones = int(_alineacion(e) | (Qt.TextFlag.TextSingleLine if un_renglon else Qt.TextFlag.TextWordWrap))
     
-    fuente = QFont(d["fuente_" + e.get("fuente", "titulo" if e["campo"] == "titulo" else "texto")])
-    fuente.setBold(e.get("negrita", False))
-    fuente.setItalic(e.get("cursiva", False))
     while True:
-        fuente.setPixelSize(round(tamano * PX_POR_PT))
+        fuente = _fuente(e, d, tamano)
         ocupado = QFontMetricsF(fuente).boundingRect(rect, opciones, contenido)
         entra = ocupado.height() <= rect.height() and ocupado.width() <= rect.width()
         if entra or tamano <= TEXTO_MINIMO_PT:
@@ -375,7 +504,7 @@ def colores_de_imagen(ruta):
     return dict(zip(COLORES, (fondo.name(), "#ffffff" if oscuro else "#1c1c1c", acento.name())))
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=4)
 def _abrir_imagen(ruta, _modificada):
     """La fecha en la clave evita usar una versión vieja del archivo"""
     try:

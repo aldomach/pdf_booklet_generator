@@ -10,6 +10,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Imprimir en hoja A3: salen libros A4, A5, A6 y A7. El pliego de tapa de un libro A4 va en hoja A3+
+- Dibujo de cómo se imprime, corta y dobla el libro elegido; la ayuda muestra todos, por hoja, y se abre con un ícono
+- Datos del libro: tomo, colaboradores, frase, biografía con foto del autor, editorial, edición, lugar y año, web y precio
 - Tapas: los datos del libro se cargan una sola vez, y con casillas se elige si van en tapa, contratapa o lomo
 - Plantilla "Foto y miniaturas": la imagen de la tapa se repite chiquita en la contratapa y el lomo
 - Las páginas insertadas pueden no llevar número, y contarse sobre el PDF original o sobre lo que queda después de excluir

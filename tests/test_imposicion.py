@@ -5,7 +5,9 @@ import unittest
 from tests.ayudas import carpeta_temporal, leer_pliegos, pagina_marcada
 from config import PageNumberingConfig
 from core import pdf_to_images
-from core.booklet_builder import CLASES, PAGINAS_POR_HOJA, OpcionesLibro, comparar_patrones, contar_hojas
+from core.booklet_builder import CLASES, PAGINAS_POR_HOJA, OpcionesLibro, comparar_patrones, contar_hojas, dibujar_hojas
+from pypdf import PdfReader
+from reportlab.lib.pagesizes import A3
 from core.image_utils import contar_paginas_pdf
 
 
@@ -48,6 +50,22 @@ class TestImposicion(unittest.TestCase):
     
     def test_a8(self):
         self.comprobar("A8", 32, (4, 10, 21, 32, 45))
+    
+    def test_en_a3(self):
+        """En A3 cada armado da el libro del tamaño siguiente, y se lee igual"""
+        for formato, armado, firma in (("A4", "A5", 8), ("A5", "A6", 16), ("A6", "A7", 32), ("A7", "A8", 32)):
+            with self.subTest(formato=formato):
+                salida = os.path.join(carpeta_temporal(self), "a3.pdf")
+                opciones = OpcionesLibro(formato, firma, hoja="a3", numeracion=PageNumberingConfig(), linea_corte=True)
+                paginas = [pagina_marcada(i) for i in range(1, 21)]
+                dibujar_hojas(paginas, 20, opciones, salida)
+                medidas = PdfReader(salida).pages[0].mediabox
+                esperadas = A3[::-1] if formato == "A4" else A3
+                self.assertAlmostEqual(float(medidas.width), esperadas[0], delta=0.1)
+                self.assertAlmostEqual(float(medidas.height), esperadas[1], delta=0.1)
+                caras = [cara.convert("RGB") for cara in pdf_to_images(salida, dpi=40)]
+                self.assertEqual(sorted(leer_pliegos(caras, armado)), lados_esperados(20, firma))
+                self.assertEqual(len(caras), 2 * contar_hojas(20, opciones.armado, firma))
 
 
 class TestPatrones(unittest.TestCase):

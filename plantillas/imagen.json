@@ -7,27 +7,29 @@
     {"tipo": "rectangulo", "caja": [0, 180, 210, 85], "color": "fondo", "opacidad": 0.82},
     {"tipo": "rectangulo", "caja": [0, 180, 210, 2], "color": "acento"},
     {"tipo": "texto", "campo": "titulo", "caja": [18, 188, 174, 40], "tamano": 44, "alinear": "izquierda medio", "negrita": true},
-    {"tipo": "texto", "campo": "subtitulo", "caja": [18, 230, 174, 14], "tamano": 18, "alinear": "izquierda medio"},
+    {"tipo": "texto", "campos": ["subtitulo", "tomo"], "caja": [18, 230, 174, 14], "tamano": 18, "alinear": "izquierda medio"},
     {"tipo": "texto", "campo": "autor", "caja": [18, 247, 174, 12], "tamano": 18, "color": "acento", "alinear": "izquierda medio", "negrita": true},
-    {"tipo": "texto", "campo": "coleccion", "caja": [18, 12, 174, 12], "tamano": 16, "alinear": "izquierda medio"}
+    {"tipo": "texto", "campo": "coleccion", "caja": [18, 12, 174, 12], "tamano": 16, "alinear": "izquierda medio"},
+    {"tipo": "texto", "campo": "colaboradores", "caja": [18, 257.5, 174, 7], "tamano": 12, "alinear": "izquierda medio"},
+    {"tipo": "texto", "campo": "editorial", "caja": [18, 275, 174, 10], "tamano": 14, "alinear": "izquierda medio"}
   ],
   "contratapa": [
     {"tipo": "imagen", "caja": [0, 0, 210, 297], "modo": "cubrir"},
     {"tipo": "rectangulo", "caja": [0, 0, 210, 297], "color": "fondo", "opacidad": 0.88, "si_imagen": true},
     {"tipo": "rectangulo", "caja": [28, 38, 45, 2], "color": "acento"},
-    {"tipo": "texto", "campo": "texto_contratapa", "caja": [28, 48, 154, 180], "alinear": "izquierda arriba", "si_codigo": false},
-    {"tipo": "texto", "campo": "creditos", "caja": [28, 240, 154, 30], "tamano": 14, "alinear": "izquierda abajo", "si_codigo": false},
-    {"tipo": "texto", "campo": "texto_contratapa", "caja": [28, 48, 154, 140], "alinear": "izquierda arriba", "si_codigo": true},
-    {"tipo": "texto", "campo": "creditos", "caja": [28, 196, 154, 24], "tamano": 14, "alinear": "izquierda abajo", "si_codigo": true},
+    {"tipo": "columna", "caja": [28, 48, 154, 180], "alinear": "izquierda arriba", "si_codigo": false, "textos": [{"campo": "frase", "cursiva": true}, {"campo": "texto_contratapa"}, {"campo": "biografia", "foto": true}]},
+    {"tipo": "columna", "caja": [28, 240, 154, 30], "alinear": "izquierda abajo", "si_codigo": false, "separacion": 1, "textos": [{"campo": "creditos", "tamano": 14}, {"campo": "colaboradores", "tamano": 14}, {"campos": ["editorial", "edicion", "lugar_fecha"], "tamano": 14}, {"campos": ["web", "precio"], "tamano": 14}]},
+    {"tipo": "columna", "caja": [28, 48, 154, 140], "alinear": "izquierda arriba", "si_codigo": true, "textos": [{"campo": "frase", "cursiva": true}, {"campo": "texto_contratapa"}, {"campo": "biografia", "foto": true}]},
+    {"tipo": "columna", "caja": [28, 196, 154, 24], "alinear": "izquierda abajo", "si_codigo": true, "separacion": 1, "textos": [{"campo": "creditos", "tamano": 14}, {"campo": "colaboradores", "tamano": 14}, {"campos": ["editorial", "edicion", "lugar_fecha"], "tamano": 14}, {"campos": ["web", "precio"], "tamano": 14}]},
     {"tipo": "qr", "caja": [28, 226, 44, 44]},
     {"tipo": "isbn", "caja": [106, 232, 76, 38]},
-    {"tipo": "texto", "campo": "titulo", "caja": [28, 12, 154, 12], "tamano": 22, "alinear": "izquierda medio", "negrita": true},
+    {"tipo": "texto", "campos": ["titulo", "tomo"], "caja": [28, 12, 154, 12], "tamano": 22, "alinear": "izquierda medio", "negrita": true},
     {"tipo": "texto", "campo": "autor", "caja": [28, 25, 154, 9], "tamano": 15, "alinear": "izquierda medio"},
     {"tipo": "texto", "campo": "coleccion", "caja": [28, 272, 154, 8], "tamano": 12, "color": "acento", "alinear": "izquierda medio"}
   ],
   "lomo": [
     {"tipo": "rectangulo", "caja": [32, 0, 2, 100], "color": "acento"},
-    {"tipo": "texto", "campo": "titulo", "caja": [42, 12, 150, 76], "tamano": 40, "alinear": "izquierda medio", "negrita": true},
-    {"tipo": "texto", "campo": "autor", "caja": [198, 18, 85, 64], "tamano": 24, "color": "acento", "alinear": "derecha medio", "negrita": true}
+    {"tipo": "texto", "campos": ["titulo", "tomo"], "caja": [42, 12, 150, 76], "tamano": 40, "alinear": "izquierda medio", "negrita": true},
+    {"tipo": "texto", "campos": ["autor", "editorial"], "caja": [198, 18, 85, 64], "tamano": 24, "color": "acento", "alinear": "derecha medio", "negrita": true}
   ]
 }

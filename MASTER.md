@@ -2,12 +2,12 @@
 Estado: borrador evolutivo, armado desde el código y `notas/`; pendiente de revisión del usuario.
 
 ## Objetivo
-App de escritorio que convierte un PDF en un booklet listo para imprimir en A4, cortar y doblar.
+App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o A3, cortar y doblar.
 
 ## Alcance actual (ya existe en la app)
 | ID | Requisito | Aceptación |
 |---|---|---|
-| RF-001 | Formatos A5, A6, A7 y A8 | Las hojas dobladas quedan en orden de lectura |
+| RF-001 | Formatos A5, A6, A7 y A8 en hoja A4; A4, A5, A6 y A7 en hoja A3 (aprobado 2026-12-30) | Las hojas dobladas quedan en orden de lectura |
 | RF-002 | Relleno automático: el mínimo que permite el armado físico | Múltiplo de 4 en todos los formatos; las piezas sobrantes se descartan; contratapa siempre última. Las blancas que agrega el usuario no tienen límite ni cuentan para esta regla |
 | RF-003 | Excluir páginas | No aparecen en el libro; se eligen por texto, en miniaturas o desde el visor |
 | RF-004 | Insertar blancas o páginas de otros archivos, tapa y contratapa | Aparecen en la posición pedida, contada sobre el PDF original desde el inicio o desde el final |
@@ -22,6 +22,8 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4, 
 | RF-013 | PDF para gráfica | Páginas sueltas a tamaño final, con sangrado, margen de seguridad y marcas de corte |
 | RF-014 | Comparar patrones | Muestra cuadernillos, hojas y blancas de cada uno, y sugiere uno |
 | RF-015 | Texto nítido, opcional | Se ve igual que con imágenes, pero con el texto original; si una página no lo permite (notas, formularios, protección), va como imagen |
+| RF-016 | Dibujo de cómo se imprime y se arma el libro elegido (aprobado 2026-12-30) | Cambia con la hoja y el libro; coincide con el armado real |
+| RF-017 | Más datos del libro: tomo, colaboradores, frase, biografía con foto, editorial, edición, lugar y año, web y precio (aprobado 2026-12-30) | Se eligen por cara con casillas; los vacíos no dejan hueco y las tapas ya hechas no cambian |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance

@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 class PatternDialog(QDialog):
     """Tabla con un patrón por fila. Al aceptar, deja el índice elegido en self.result"""
     
-    def __init__(self, nombres, resumen, actual, parent=None):
+    def __init__(self, nombres, resumen, actual, parent=None, hoja="A4"):
         """
         Args:
             resumen: Lista de diccionarios de core.booklet_builder.comparar_patrones
@@ -23,7 +23,7 @@ class PatternDialog(QDialog):
         layout = QVBoxLayout(self)
         
         self.tabla = QTableWidget(len(nombres), 5)
-        self.tabla.setHorizontalHeaderLabels(["Patrón", "Cuadernillos", "El último tiene", "Hojas A4", "Blancas de relleno"])
+        self.tabla.setHorizontalHeaderLabels(["Patrón", "Cuadernillos", "El último tiene", f"Hojas {hoja}", "Blancas de relleno"])
         self.tabla.verticalHeader().hide()
         self.tabla.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.tabla.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)

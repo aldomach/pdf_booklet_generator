@@ -71,7 +71,7 @@ class TestPlantillas(unittest.TestCase):
         foto = os.path.join(carpeta, "foto.png")
         Image.new("RGB", (90, 90), "red").save(foto)
         textos = {d: "Texto" for d in cover_templates.CAMPOS}
-        base = {**textos, "isbn": "978-3-16-148410-0", "imagen": foto}
+        base = {**textos, "isbn": "978-3-16-148410-0", "imagen": foto, "foto_autor": foto}
         nada = {dato: [] for dato in cover_templates.LUGARES_INICIALES}
         
         def dibujar(plantilla, lugares):
@@ -190,6 +190,52 @@ class TestCodigos(unittest.TestCase):
             self.assertGreater(abs(brillo("color_fondo") - brillo("color_acento")), 80, color)
 
 
+class TestDatosDelLibro(unittest.TestCase):
+    """Los datos que van debajo de otros, o en el mismo renglón"""
+    CLAVES = ("clasica", "imagen", "minimal", "miniaturas")
+    
+    def cara(self, cara, **datos):
+        imagen, _, entra = cover_templates.componer_cara(datos, cara)
+        return bytes(imagen.constBits()), entra
+    
+    def test_cada_dato_se_dibuja_donde_se_tilda(self):
+        for plantilla in self.CLAVES:
+            posibles = cover_templates.lugares_posibles(plantilla)
+            for campo in set(cover_templates.CAMPOS) - {"qr", "isbn"}:
+                self.assertTrue(posibles[campo], f"{plantilla} no tiene lugar para {campo}")
+                for cara in ("tapa", "contratapa"):
+                    base = {"plantilla": plantilla, "lugares": {campo: [cara]}}
+                    vacia, con_dato = self.cara(cara, **base), self.cara(cara, **base, **{campo: "Algo"})
+                    self.assertEqual(vacia != con_dato, cara in posibles[campo], f"{plantilla}, {campo}, {cara}")
+                    sin_tildar = self.cara(cara, plantilla=plantilla, lugares={campo: []}, **{campo: "Algo"})
+                    self.assertEqual(sin_tildar, vacia)
+    
+    def test_todo_junto_entra(self):
+        foto = os.path.join(carpeta_temporal(self), "foto.png")
+        Image.new("RGB", (300, 400), "red").save(foto)
+        datos = {campo: "Un texto breve" for campo in cover_templates.CAMPOS}
+        datos.update(texto_contratapa="Una sinopsis común. " * 15, biografia="Nació y escribió. " * 8, isbn="978-3-16-148410-0")
+        for plantilla in self.CLAVES:
+            for cara in ("tapa", "contratapa"):
+                self.assertTrue(self.cara(cara, **datos, plantilla=plantilla, foto_autor=foto)[1], (plantilla, cara))
+            self.assertTrue(cover_templates.componer_lomo({**datos, "plantilla": plantilla}, 30)[2])
+            self.assertFalse(self.cara("contratapa", **{**datos, "biografia": "Larguísima. " * 900}, plantilla=plantilla)[1])
+    
+    def test_foto_del_autor(self):
+        foto = os.path.join(carpeta_temporal(self), "foto.png")
+        Image.new("RGB", (300, 400), "red").save(foto)
+        rojos = lambda imagen: sum(1 for p in imagen.resize((210, 297)).getdata() if p[0] > 230 and p[1] < 30)
+        for datos in ({}, {"biografia": "Nació en 1970."}):
+            caras = [
+                cover_templates.generar_cara({"plantilla": "clasica", "foto_autor": foto, **datos}, cara)
+                for cara in ("contratapa", "tapa")
+            ]
+            self.assertAlmostEqual(rojos(caras[0]), 34 * 42, delta=120)
+            self.assertEqual(rojos(caras[1]), 0)
+        self.assertEqual(cover_templates.imagenes_en_uso({"plantilla": "clasica", "foto_autor": foto}, "contratapa"), [foto])
+        self.assertEqual(cover_templates.imagenes_en_uso({"plantilla": "clasica", "foto_autor": foto}, "tapa"), [])
+
+
 class TestPliego(unittest.TestCase):
     def setUp(self):
         self.carpeta = carpeta_temporal(self)
@@ -202,7 +248,7 @@ class TestPliego(unittest.TestCase):
     
     def test_medidas_reales(self):
         for formato, escala in ESCALA_FORMATO.items():
-            for borde in (0, 15):
+            for borde in (0, 12 if formato == "A4" else 15):
                 with self.subTest(formato=formato, borde=borde):
                     self.config["lomo"]["borde"] = borde
                     crear_pliego_tapa(self.config, formato, self.salida)
@@ -223,9 +269,10 @@ class TestPliego(unittest.TestCase):
         self.assertEqual(claves("A5", 5), ["oficio", "a3"])
         self.assertEqual(claves("A6", 5), ["a4", "oficio", "a3"])
         self.assertEqual(claves("A5", 5, 15), ["a3"])
+        self.assertEqual(claves("A4", 5), ["a3mas"])  # Solo se ofrece si no hay otra
         self.config["lomo"].update(ancho=60, borde=30)
         with self.assertRaises(ValueError):
-            crear_pliego_tapa(self.config, "A5", self.salida)
+            crear_pliego_tapa(self.config, "A4", self.salida)
     
     def test_ancho_del_lomo(self):
         self.assertEqual(anchos_lomo(200), (10.0, 15.0))

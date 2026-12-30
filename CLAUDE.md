@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 @AGENTS.md
 @HANDOFF.md
 
-PySide6 desktop app that turns a PDF into print-ready booklets imposed on A4 sheets. UI text, comments, docstrings and most identifiers are in Spanish; keep new code consistent with that.
+PySide6 desktop app that turns a PDF into print-ready booklets imposed on A4 or A3 sheets. UI text, comments, docstrings and most identifiers are in Spanish; keep new code consistent with that.
 
 ## Commands
 
@@ -27,7 +27,7 @@ Nothing calls `logging.basicConfig`, so the many `logging.info` progress message
 
 ## Architecture
 
-By default every page is a rasterized PIL image. The pipeline works on a list where source pages are `PaginaPdf` placeholders, converted only when drawn or shown (`core/pdf_loader.py`), and a `Booklet*` class draws them onto A4 with ReportLab. With "Texto nítido" (`SalidaLibro.nitido`), `core/vector_pages.py` places the original pages instead: a `PaginaVectorial` mimics the image methods the imposition classes use (`size`, `rotate`, `transpose`), records where it was drawn, and `incrustar` adds the real page afterwards. Any new image method used on a page while drawing needs an equivalent there.
+By default every page is a rasterized PIL image. The pipeline works on a list where source pages are `PaginaPdf` placeholders, converted only when drawn or shown (`core/pdf_loader.py`), and a `Booklet*` class draws them onto the sheet (`papel`) with ReportLab. With "Texto nítido" (`SalidaLibro.nitido`), `core/vector_pages.py` places the original pages instead: a `PaginaVectorial` mimics the image methods the imposition classes use (`size`, `rotate`, `transpose`), records where it was drawn, and `incrustar` adds the real page afterwards. Any new image method used on a page while drawing needs an equivalent there.
 
 - `config/`: state objects with `to_dict`/`from_dict`, saved as JSON by `ProjectConfig`.
 - `core/`: page-list transformations (`pdf_utils.py`), image helpers, one imposition class per format, and `booklet_builder.py`, which runs the whole pipeline without touching widgets.
@@ -37,14 +37,14 @@ By default every page is a rasterized PIL image. The pipeline works on a list wh
 
 The classes are named after an older scheme. The first two are swapped relative to what you would expect:
 
-| UI type (`booklet_section.get_type()`) | Class | Pages per A4 sheet | Size argument |
-|---|---|---|---|
-| `Libro (A5) ...` | `BookletA4` (landscape, folded) | 4 | `get_candidato()` |
-| `Libro (A6) ...` | `BookletA5` (cut in half, then folded) | 8 | `get_firma_size()` |
-| `Pocket (A7) ...` | `BookletA7` | 16 | `get_firma_size()` |
-| `Mini (A8) ...` | `BookletA8` | 32 | `get_firma_size()` |
+| Key in `ARMADOS` | Class | Pages per sheet | Book on A4 | Book on A3 |
+|---|---|---|---|---|
+| `A5` | `BookletA4` (landscape, folded) | 4 | A5 | A4 |
+| `A6` | `BookletA5` (cut in half, then folded) | 8 | A6 | A5 |
+| `A7` | `BookletA7` | 16 | A7 | A6 |
+| `A8` | `BookletA8` | 32 | A8 | A7 |
 
-`get_type()` returns the full combo text including dimensions, so dispatch uses substring checks such as `"Libro (A6)" in modo`, never equality. Signature sizes are also parsed out of the pattern combo's text, so changing those labels changes behavior.
+`core/formatos.py` is the only source for sheets, book sizes, pattern labels and folding steps. `OpcionesLibro.formato` is the finished book size (use it for `ESCALA_FORMATO`, covers and print shop) and `OpcionesLibro.armado` is how the sheet is cut and folded (use it for `CLASES` and `PAGINAS_POR_HOJA`). They only match on A4. Saved `tipo` is an index into the formats of the saved `hoja`.
 
 Each class has static `calcular_paginacion(total, base)` and `crear_pdf(...)` with the same positional signature. A7 and A8 use hard-coded position maps derived from `pstops` specs; A4 and A5 generate an imposition order. `solo_hoja` draws a single sheet (used by the preview). `crear_pdf` ignores `input_pdf`, and it may mutate both `pages` and `numbering_config.omit_last` when it has to pad, so pass copies.
 
@@ -58,7 +58,7 @@ Each class has static `calcular_paginacion(total, base)` and `crear_pdf(...)` wi
 6. Pad with blanks to the format's multiple, inserted *before* the back cover so it stays last
 7. Impose and draw, numbering at draw time
 
-Steps 2-6 live in `booklet_builder.preparar_paginas`, shared by the final PDF (`guardar_libro`, 150 dpi) and the previews. User choices reach it as an `OpcionesLibro` snapshot, so it can run in a background thread. `actualizar_contador_paginas` still recomputes the page count separately. A new format needs entries in `CLASES` and `PAGINAS_POR_HOJA`, plus the combos in `BookletSection` and the text in `BookletHelpDialog`.
+Steps 2-6 live in `booklet_builder.preparar_paginas`, shared by the final PDF (`guardar_libro`, 150 dpi) and the previews. User choices reach it as an `OpcionesLibro` snapshot, so it can run in a background thread. `actualizar_contador_paginas` still recomputes the page count separately. A new format needs entries in `CLASES`, `PAGINAS_POR_HOJA` and `core/formatos.py`; the combos, the drawing (`ui/widgets/format_diagram.py`) and the help dialog read from there. All cells must keep the A4 proportion.
 
 `total_real_pages` is the page count before padding. It is passed to `crear_pdf` so padding is left out of numbering.
 
@@ -66,7 +66,7 @@ Pages inserted from other files are numbered from `SEPARACION` up, so `Documento
 
 ### Covers and extra outputs
 
-`ui/dialogs/insertion_dialog.py` edits front cover, back cover and spine. Templates are JSON files in `plantillas/` (format in `plantillas/LEEME.md`), drawn by `core/cover_templates.py` with Qt. Book data (title, author, etc.) is shared by the three faces; `datos["lugares"]` says on which faces each item goes, and a template only shows it if it has an element for it there. The spine only appears in the cover sheet or on its own page (`core/cover_sheet.py`). `core/print_shop.py` writes single pages with bleed and crop marks. `SalidaLibro` decides file names; the source PDF must never be written.
+`ui/dialogs/insertion_dialog.py` edits front cover, back cover and spine. Templates are JSON files in `plantillas/` (format in `plantillas/LEEME.md`), drawn by `core/cover_templates.py` with Qt. Book data (title, author, etc.) is shared by the three faces; `datos["lugares"]` says on which faces each item goes, and a template only shows it if it has an element for it there. A new text field goes in `CAMPOS` and `LUGARES_INICIALES`, in `GRUPOS_LIBRO` (the dialog) and in every template, usually inside a `columna`; image files go in `IMAGENES` and `IMAGENES_PLANTILLA`. The spine only appears in the cover sheet or on its own page (`core/cover_sheet.py`). `core/print_shop.py` writes single pages with bleed and crop marks. `SalidaLibro` decides file names; the source PDF must never be written.
 
 Settings and projects share one JSON format; `ESQUEMA` in `config/project_config.py` lists every accepted key, so new options must be added there as well as in `reunir_opciones` and `aplicar_opciones`.
 

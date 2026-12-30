@@ -43,7 +43,7 @@ class BookletA5:
         return orden
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None):
+    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None, papel=A4):
         """
         Crea el PDF Booklet para hojas A4 cortadas.
         
@@ -82,8 +82,8 @@ class BookletA5:
         logging.info(f"Orden de imposición generado: {len(orden)} páginas")
         
         packet = io.BytesIO()
-        c = canvas.Canvas(packet, pagesize=A4)
-        page_width, page_height = A4
+        c = canvas.Canvas(packet, pagesize=papel)
+        page_width, page_height = papel
         quad_width = page_width / 2
         quad_height = page_height / 2
         

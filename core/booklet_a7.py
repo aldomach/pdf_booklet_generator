@@ -33,16 +33,16 @@ class BookletA7:
         return desde_afuera if posicion < 8 else total - 1 - desde_afuera
 
     @staticmethod
-    def dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas):
+    def dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas, papel):
         """Corte: en 4 piezas A6 por los centros. Doblez: al medio de cada pieza."""
-        w, h = A4
+        w, h = papel
         if dibujar_linea_corte:
             dibujar_lineas_guia(c, "corte", [(w/2, 0, w/2, h), (0, h/2, w, h/2)], colores_lineas)
         if dibujar_linea_doblar:
             dibujar_lineas_guia(c, "doblez", [(0, y, w, y) for y in (h/4, h*3/4)], colores_lineas)
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None):
+    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None, solo_hoja=None, papel=A4):
         """
         Crea el PDF Booklet para formato Pocket (A7) usando mapping basado en pstops.
         
@@ -85,8 +85,8 @@ class BookletA7:
             numbering_config.omit_last += paginas_ajuste
         
         packet = io.BytesIO()
-        c = canvas.Canvas(packet, pagesize=A4)
-        page_width, page_height = A4
+        c = canvas.Canvas(packet, pagesize=papel)
+        page_width, page_height = papel
         
         # Grid dimensions: 2 Cols, 4 Rows
         col_width = page_width / 2
@@ -135,7 +135,7 @@ class BookletA7:
                     if page_num > numbering_config.omit_first and page_num <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
                         draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=x, offset_y=y, w=col_width, h=row_height, giro=rot)
 
-            BookletA7.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas)
+            BookletA7.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas, papel)
             c.showPage()
             
             # --- BACK SIDE ---
@@ -166,7 +166,7 @@ class BookletA7:
                     if page_num > numbering_config.omit_first and page_num <= total_real_pages - (numbering_config.omit_last - paginas_ajuste):
                         draw_page_number(c, page_num - numbering_config.omit_first, total_numerables, numbering_config, offset_x=x, offset_y=y, w=col_width, h=row_height, giro=rot)
 
-            BookletA7.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas)
+            BookletA7.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas, papel)
             c.showPage()
 
         c.save()

@@ -9,6 +9,9 @@ LOMO_INICIAL = {
     "agregar": False, "ancho": 5.0, "sentido": "sube", "papel": 80, "carton": 2.0, "hoja": "auto", "borde": 0
 }
 
+# Archivos de imagen que guarda una plantilla, además de sus textos
+IMAGENES_PLANTILLA = ("imagen", "foto_autor")
+
 
 def usa_plantilla(cara):
     """Indica si una cara (tapa o contratapa) se crea con plantilla en lugar de un archivo"""
@@ -62,12 +65,12 @@ class BlankInsertionConfig:
                 del tapa_copy["archivo"]
             if "archivo" in contratapa_copy:
                 del contratapa_copy["archivo"]
-            # La plantilla se guarda, pero sin la ruta de su imagen
+            # La plantilla se guarda, pero sin las rutas de sus imágenes
             data["lomo"] = copy.deepcopy(self.lomo)
             data["modules"] = [m for m in data["modules"] if not m.get("archivo")]
             for cara in (tapa_copy, contratapa_copy, data["lomo"]):
                 if cara.get("plantilla"):
-                    cara["plantilla"]["imagen"] = None
+                    cara["plantilla"].update({clave: None for clave in IMAGENES_PLANTILLA})
             data["tapa"] = tapa_copy
             data["contratapa"] = contratapa_copy
         
@@ -88,26 +91,28 @@ class BlankInsertionConfig:
         for cara, anterior in ((self.tapa, otra.tapa), (self.contratapa, otra.contratapa)):
             if not cara.get("archivo") and anterior.get("archivo"):
                 cara["archivo"], cara["page_number"] = anterior["archivo"], anterior["page_number"]
-        imagen = next(
-            (c["plantilla"]["imagen"] for c in (otra.tapa, otra.contratapa) if (c.get("plantilla") or {}).get("imagen")),
-            None
-        )
-        for cara in (self.tapa, self.contratapa, self.lomo):
-            if cara.get("plantilla") and not cara["plantilla"].get("imagen"):
-                cara["plantilla"]["imagen"] = imagen
+        for clave in IMAGENES_PLANTILLA:
+            imagen = next(
+                (c["plantilla"][clave] for c in (otra.tapa, otra.contratapa) if (c.get("plantilla") or {}).get(clave)),
+                None
+            )
+            for cara in (self.tapa, self.contratapa, self.lomo):
+                if cara.get("plantilla") and not cara["plantilla"].get(clave):
+                    cara["plantilla"][clave] = imagen
     
     def archivos(self):
         """Rutas de todos los archivos que usa: lista de (diccionario, clave) para leerlas o cambiarlas"""
         lugares = [(self.tapa, "archivo"), (self.contratapa, "archivo")]
         lugares += [
-            (cara["plantilla"], "imagen") for cara in (self.tapa, self.contratapa, self.lomo) if cara.get("plantilla")
+            (cara["plantilla"], clave) for cara in (self.tapa, self.contratapa, self.lomo) if cara.get("plantilla")
+            for clave in IMAGENES_PLANTILLA
         ]
         lugares += [(modulo, "archivo") for modulo in self.modules]
         return [(datos, clave) for datos, clave in lugares if datos.get(clave)]
     
     def archivos_del_libro(self, con_tapas, con_modulos):
         """Rutas de los archivos que aparecen en el libro o en su pliego, según lo que esté activado"""
-        from core.cover_templates import elemento_imagen
+        from core.cover_templates import imagenes_en_uso
         
         rutas = [modulo.get("archivo") for modulo in self.modules] if con_modulos else []
         for nombre, cara in (("tapa", self.tapa), ("contratapa", self.contratapa), ("lomo", self.lomo)):
@@ -115,8 +120,8 @@ class BlankInsertionConfig:
                 continue
             if nombre != "lomo" and not usa_plantilla(cara):
                 rutas.append(cara.get("archivo"))
-            elif cara.get("plantilla") and elemento_imagen(cara["plantilla"], nombre):
-                rutas.append(cara["plantilla"].get("imagen"))
+            elif cara.get("plantilla"):
+                rutas += imagenes_en_uso(cara["plantilla"], nombre)
         return list(dict.fromkeys(ruta for ruta in rutas if ruta))
     
     def tiene_contenido_propio(self):
