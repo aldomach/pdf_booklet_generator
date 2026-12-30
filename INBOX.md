@@ -1,12 +1,12 @@
 # Bandeja de ideas
-Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, ordenadas por prioridad sugerida. IDE-001 a IDE-065 e IDE-067 ya se hicieron (ver CHANGELOG).
+Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, ordenadas por prioridad sugerida. IDE-001 a IDE-067 ya se hicieron (ver CHANGELOG).
 
 ## Anotaciones rápidas del usuario
-Escribir acá sin formato, una por línea. El agente las pasa a las tablas con su ID y las quita de esta lista.
 
 - 
 
 ## Pendientes
 | ID | Idea |
 |---|---|
-| IDE-066 | Compatibilidad con Linux: código adaptado; falta probarlo en Linux (hace falta permiso para descargar PySide6 ahí) |
+| IDE-068 | «Crear PDF», tapas «Dentro del libro»: aclarar que salen como una página más del libro. El lomo se imprime solo si se tilda, a elección en otro PDF o en una hoja a continuación, en el mismo PDF y del mismo tamaño |
+| IDE-069 | Botón en la ventana principal para guardar e imprimir tapa, contratapa y lomo, que pueden ir en otro tamaño de hoja y en otra impresora |

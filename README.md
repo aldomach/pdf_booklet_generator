@@ -37,7 +37,7 @@ python main.py
 
 `python empaquetar.py` (con `pip install pyinstaller` y poppler instalado) crea la carpeta `dist/PDFBooklet` y comprueba que funcione. Se usa abriendo `PDFBooklet.exe`; para llevarla a otra computadora hay que copiar la carpeta entera. Incluye poppler, que es software libre con licencia GPL: tenerlo en cuenta si se distribuye.
 
-El mismo comando en Linux crea el programa para Linux (`dist/PDFBooklet/PDFBooklet`), que sí necesita `poppler-utils`. En Linux todavía no se probó. Las letras Georgia y Arial no suelen estar: se usan otras parecidas, o se instalan con `ttf-mscorefonts-installer`.
+El mismo comando en Linux crea el programa para Linux (`dist/PDFBooklet/PDFBooklet`), que sí necesita `poppler-utils`; en escritorios X11, también `libxcb-cursor0`. Probado en Debian 12. Las letras Georgia y Arial no suelen estar: se usan otras parecidas, o se instalan con `ttf-mscorefonts-installer`.
 
 ## Uso rápido
 

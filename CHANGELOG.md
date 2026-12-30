@@ -16,7 +16,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Cuatro estilos de tapa: "Cartel", "Franja lateral", "Revista" y "Etiqueta de cuaderno"
 - Imprimir o guardar en PDF la tapa y la contratapa, sueltas o en pliego, desde su ventana y a tamaño real
 - "Seleccionar PDF" empieza en Documentos; con "Recordar carpeta", en la del último PDF
-- Preparado para Linux, todavía sin probar ahí: `empaquetar.py` crea el programa del sistema donde se corre
+- Funciona en Linux (probado en Debian 12): `empaquetar.py` crea el programa del sistema donde se corre
 - Imprimir en hoja carta y oficio, y libros apaisados en todas las hojas. Las tapas, las vistas y la salida para gráfica toman la forma de cada libro
 - Programa para Windows que se usa sin instalar Python ni poppler (`empaquetar.py`)
 - Al buscar en internet, la foto del autor llega antes que las tapas y no se descarga dos veces
