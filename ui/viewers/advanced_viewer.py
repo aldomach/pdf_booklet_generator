@@ -1,13 +1,14 @@
 """
-Visor avanzado de páginas con formato libro abierto y animación flip 3D
+Visor avanzado de páginas con formato libro abierto. El modo lectura (reading_viewer.py) es
+este mismo visor con otra forma de dibujar el libro.
 Muestra el booklet final con tapa y contratapa siempre
 """
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, 
-    QScrollArea, QMenu
+    QScrollArea, QMenu, QLineEdit
 )
-from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve, Property
-from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QTransform
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QPixmap, QPainter, QColor, QPen
 from PIL import Image
 from core.pdf_loader import PaginaPdf, es_del_libro
 from core.simulation_utils import pagina_cargando
@@ -15,12 +16,11 @@ from ui.widgets.custom_widgets import ResetSlider, pil_a_pixmap
 
 
 class FlipPage(QLabel):
-    """Widget de página con animación flip 3D y contorno"""
+    """Widget de página con contorno"""
     
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._flip_angle = 0
         self._original_pixmap = None
         self._is_blank = True
         self._zoom_level = 1.0  # Default zoom level (100%)
@@ -53,7 +53,7 @@ class FlipPage(QLabel):
         self._update_display()
     
     def _update_display(self):
-        """Actualiza la visualización con transformación 3D y bordes"""
+        """Actualiza la visualización, con sus bordes"""
         if not self._original_pixmap and not self._is_blank:
             return
             
@@ -110,24 +110,7 @@ class FlipPage(QLabel):
         painter.drawRect(r)
         painter.end()
 
-        # Aplicar rotación si hay flip
-        if self._flip_angle != 0:
-            transform = QTransform()
-            # Simular perspectiva 3D con escala horizontal
-            scale_x = abs(1 - abs(self._flip_angle) / 90.0)
-            transform.scale(scale_x, 1.0)
-            result_pixmap = result_pixmap.transformed(transform, Qt.TransformationMode.SmoothTransformation)
-        
         self.setPixmap(result_pixmap)
-    
-    @Property(float)
-    def flip_angle(self):
-        return self._flip_angle
-    
-    @flip_angle.setter
-    def flip_angle(self, angle):
-        self._flip_angle = angle
-        self._update_display()
 
 
 class AdvancedViewer(QWidget):
@@ -135,6 +118,7 @@ class AdvancedViewer(QWidget):
     
     page_exclusion_requested = Signal(int)  # page_number
     reemplazo_pedido = Signal(int)  # página del PDF que se cambia por una en blanco
+    lectura_pedida = Signal()
     insercion_pedida = Signal(int, str, bool)  # página del PDF, "antes" o "despues", de un archivo
     
     def __init__(self, parent=None):
@@ -243,7 +227,21 @@ class AdvancedViewer(QWidget):
         self.info_label.setFixedHeight(25)
         toolbar_layout.addWidget(self.info_label)
         
+        self.campo_ir = QLineEdit()
+        self.campo_ir.setPlaceholderText("Ir a...")
+        self.campo_ir.setToolTip("Número de página del libro (no del PDF) y Enter")
+        self.campo_ir.setFixedSize(60, 25)
+        self.campo_ir.setStyleSheet("font-size: 9pt;")
+        self.campo_ir.returnPressed.connect(self.on_ir_a)
+        toolbar_layout.addWidget(self.campo_ir)
+        
         toolbar_layout.addStretch(1)
+        
+        self.btn_leer = QPushButton("Modo lectura")
+        self.btn_leer.setToolTip("Hojear el libro en una ventana grande o en pantalla completa (F11)")
+        self.btn_leer.setStyleSheet("font-size: 9pt; padding: 3px 8px;")
+        self.btn_leer.clicked.connect(self.lectura_pedida.emit)
+        toolbar_layout.addWidget(self.btn_leer)
         
         # Editar el libro en el lugar que se está mirando
         self.btn_editar = QPushButton("Editar acá")
@@ -254,8 +252,19 @@ class AdvancedViewer(QWidget):
         self.btn_editar.setMenu(self.menu_editar)
         toolbar_layout.addWidget(self.btn_editar)
         
+        self.toolbar_frame, self.toolbar_layout = toolbar_frame, toolbar_layout
         layout.addWidget(toolbar_frame)
         
+        # Páginas a la vista
+        self.current_left_page_num = None
+        self.current_right_page_num = None
+        
+        layout.addWidget(self.crear_area_libro(), 1)  # El libro ocupa todo el espacio disponible
+        self.setLayout(layout)
+    
+    # Cómo se dibuja el libro: lo que cambia en el modo lectura
+    def crear_area_libro(self):
+        """Crea el lugar donde se ven las dos páginas"""
         # ============================================================
         # ÁREA DE SCROLL PARA EL LIBRO
         # ============================================================
@@ -292,25 +301,29 @@ class AdvancedViewer(QWidget):
         
         scroll_area.setWidget(book_widget)
         
-        layout.addWidget(scroll_area, 1)  # El scroll ocupa todo el espacio disponible
-        
-        self.setLayout(layout)
-        
-        # Variables para rastrear páginas actuales
-        self.current_left_page_num = None
-        self.current_right_page_num = None
-        
-        # Guardar referencia al scroll area para cálculos de altura
         self.scroll_area = scroll_area
-        self.toolbar_frame = toolbar_frame
+        return scroll_area
+    
+    def aplicar_zoom(self):
+        self.left_page.set_zoom(self.zoom_level)
+        self.right_page.set_zoom(self.zoom_level)
+    
+    def poner_imagenes(self, izquierda, derecha, falta_izquierda, falta_derecha):
+        """Muestra dos páginas (None si de ese lado no hay)"""
+        self.left_page.set_page_image(izquierda, is_blank=falta_izquierda)
+        self.right_page.set_page_image(derecha, is_blank=falta_derecha)
+        # Otra vez cuando Qt terminó de acomodar todo, para que se dibuje bien
+        QTimer.singleShot(0, self.left_page._update_display)
+        QTimer.singleShot(0, self.right_page._update_display)
+    
+    def animar(self, adelante):
+        """Avisa que se va a dar vuelta una hoja; después llega poner_imagenes con las nuevas"""
     
     def on_zoom_changed(self, value):
         """Maneja cambios en el zoom"""
         self.zoom_level = value / 100.0
         self.lbl_zoom_val.setText(f"{value}%")
-        # Actualizar zoom en ambas páginas
-        self.left_page.set_zoom(self.zoom_level)
-        self.right_page.set_zoom(self.zoom_level)
+        self.aplicar_zoom()
     
     def load_pages(self, pages, excluded_pages=None):
         """
@@ -351,17 +364,13 @@ class AdvancedViewer(QWidget):
         # Ajustar altura de páginas según espacio disponible
         self._adjust_page_heights()
         
-        # Inicializar zoom en las páginas
-        self.left_page.set_zoom(self.zoom_level)
-        self.right_page.set_zoom(self.zoom_level)
-        
+        self.aplicar_zoom()
         self.update_display()
     
     def update_display(self):
         """Actualiza la visualización del spread actual"""
         if not self.pages:
-            self.left_page.set_page_image(None, is_blank=True)
-            self.right_page.set_page_image(None, is_blank=True)
+            self.poner_imagenes(None, None, True, True)
             self.info_label.setText("Sin páginas")
             self.current_left_page_num = None
             self.current_right_page_num = None
@@ -417,8 +426,7 @@ class AdvancedViewer(QWidget):
             self.current_left_page_num = total_pages
         
         # Aplicar imágenes
-        self.left_page.set_page_image(self._conseguir(left_img), is_blank=is_left_blank)
-        self.right_page.set_page_image(self._conseguir(right_img), is_blank=is_right_blank)
+        self.poner_imagenes(self._conseguir(left_img), self._conseguir(right_img), is_left_blank, is_right_blank)
         self.numeros_visibles = {p.numero for p in (left_img, right_img) if isinstance(p, PaginaPdf)}
         if self.fuente:
             # Tener listas las que siguen y las anteriores
@@ -426,11 +434,6 @@ class AdvancedViewer(QWidget):
             self.fuente.adelantar(
                 p.numero for p in self.pages[desde:desde + 8] if isinstance(p, PaginaPdf)
             )
-        
-        # Forzar actualización visual para asegurar renderizado correcto
-        from PySide6.QtCore import QTimer
-        QTimer.singleShot(0, self.left_page._update_display)
-        QTimer.singleShot(0, self.right_page._update_display)
         
         self.info_label.setText(self._describir_paginas())
         self.update_buttons()
@@ -492,6 +495,8 @@ class AdvancedViewer(QWidget):
     
     def update_buttons(self):
         """Actualiza el estado de los botones de navegación"""
+        self.btn_leer.setEnabled(bool(self.pages))
+        self.campo_ir.setEnabled(bool(self.pages))
         self.btn_first.setEnabled(self.current_spread > 0)
         self.btn_prev.setEnabled(self.current_spread > 0)
         self.btn_next.setEnabled(self.current_spread < self.total_spreads - 1)
@@ -502,41 +507,36 @@ class AdvancedViewer(QWidget):
         return Image.new('RGB', (595, 842), 'white')
     
     def go_previous(self):
-        """Va al spread anterior con animación"""
-        if self.current_spread > 0:
-            self.animate_flip(-1)
-            self.current_spread -= 1
-            self.update_display()
+        self.ir_a_abertura(self.current_spread - 1)
     
     def go_next(self):
-        """Va al spread siguiente con animación"""
-        if self.current_spread < self.total_spreads - 1:
-            self.animate_flip(1)
-            self.current_spread += 1
-            self.update_display()
+        self.ir_a_abertura(self.current_spread + 1)
     
     def go_first(self):
-        """Va al primer spread (tapa)"""
-        if self.current_spread > 0:
-            self.current_spread = 0
-            self.update_display()
+        """Va a la tapa"""
+        self.ir_a_abertura(0)
     
     def go_last(self):
-        """Va al último spread (contratapa)"""
-        if self.current_spread < self.total_spreads - 1:
-            self.current_spread = self.total_spreads - 1
+        """Va a la contratapa"""
+        self.ir_a_abertura(self.total_spreads - 1)
+    
+    def ir_a_abertura(self, nueva):
+        """Abre el libro en otro lugar: 0 es la tapa, 1 las páginas 2 y 3, etc."""
+        if 0 <= nueva < self.total_spreads and nueva != self.current_spread:
+            self.animar(nueva > self.current_spread)
+            self.current_spread = nueva
             self.update_display()
     
-    def animate_flip(self, direction):
-        """Anima el efecto de voltear página"""
-        page = self.right_page if direction > 0 else self.left_page
-        
-        anim = QPropertyAnimation(page, b"flip_angle")
-        anim.setDuration(300)
-        anim.setStartValue(0)
-        anim.setEndValue(90 if direction > 0 else -90)
-        anim.setEasingCurve(QEasingCurve.Type.InOutQuad)
-        anim.start()
+    def ir_a_pagina(self, numero):
+        """Abre el libro en una página, contada en el libro armado; si no existe, en la más cercana"""
+        ultima = numero >= len(self.pages)
+        self.ir_a_abertura(self.total_spreads - 1 if ultima else max(1, numero) // 2)
+    
+    def on_ir_a(self):
+        texto = self.campo_ir.text().strip()
+        if texto.isdigit():
+            self.ir_a_pagina(int(texto))
+        self.campo_ir.clear()
     
     def update_excluded_pages(self, excluded_pages):
         """Actualiza las páginas excluidas desde fuente externa"""

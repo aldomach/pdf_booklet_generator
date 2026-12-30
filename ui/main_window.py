@@ -34,6 +34,7 @@ from ui.dialogs.parts_dialog import PartsDialog
 from ui.dialogs.pattern_dialog import PatternDialog
 from ui.dialogs.modules_dialog import ModulesDialog, elegir_archivo_a_insertar, paginas_de_modulo
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
+from ui.viewers import ReadingWindow
 from ui.widgets import (
     PDFSection, BookletSection, OutputSection,
     PagesSection, PreviewSection
@@ -71,6 +72,8 @@ class MainWindow(QMainWindow):
         self.calidad = preferencias.abrir().value("calidad_vista", "normal")
         if self.calidad not in CALIDADES:
             self.calidad = "normal"
+        
+        self.lectura = None  # ReadingWindow, mientras está abierta
         
         # Cambios de páginas que se pueden deshacer: (nombre, cómo estaba antes)
         self.hechos, self.deshechos = [], []
@@ -145,6 +148,7 @@ class MainWindow(QMainWindow):
         self.preview_section.set_calidad(self.calidad)
         self.preview_section.calidad_changed.connect(self.on_calidad_changed)
         self.preview_section.page_exclusion_requested.connect(self.on_exclusion_from_preview)
+        self.preview_section.viewer.lectura_pedida.connect(self.abrir_lectura)
         self.preview_section.viewer.insercion_pedida.connect(self.on_insercion_desde_vista)
         self.preview_section.viewer.reemplazo_pedido.connect(self.on_reemplazo_desde_vista)
         self.preview_section.sheet_preview_requested.connect(self.on_sheet_preview_requested)
@@ -210,6 +214,11 @@ class MainWindow(QMainWindow):
         self.accion_actualizar.setShortcut("F5")
         self.accion_actualizar.triggered.connect(self.update_preview)
         menu_ver.addAction(self.accion_actualizar)
+        
+        accion_leer = QAction("Modo lectura", self)
+        accion_leer.setShortcut("F11")
+        accion_leer.triggered.connect(self.abrir_lectura)
+        menu_ver.addAction(accion_leer)
         
         menu_ver.addSeparator()
         self.crear_menu_tema(menu_ver)
@@ -383,6 +392,8 @@ class MainWindow(QMainWindow):
         if self.fuente:
             self.fuente.set_dpi(CALIDADES[calidad].dpi_paginas)
             self.preview_section.viewer.update_display()
+            if self.lectura:
+                self.lectura.visor.update_display()
         self.revisar_vista_hojas()
     
     def on_trabajo_fallido(self, que, error):
@@ -452,7 +463,7 @@ class MainWindow(QMainWindow):
                 pagina, lado = (len(anteriores), "despues") if anteriores else (1, "antes")
             modulo = {"cantidad": 1, "pagina": pagina, "lado": lado, "inversa": False}
             if con_archivo:
-                modulo["archivo"] = elegir_archivo_a_insertar(self)
+                modulo["archivo"] = elegir_archivo_a_insertar(self.lectura or self)
                 if not modulo["archivo"]:
                     return
             if not self.pages_section.is_modules_enabled():
@@ -479,7 +490,37 @@ class MainWindow(QMainWindow):
             return
         
         excluidas = self.pages_exclusion_config.excluded_pages if self.fuente else []
-        self.preview_section.load_pages(self.prepare_pages_for_booklet()[0], excluidas)
+        paginas = self.prepare_pages_for_booklet()[0]
+        self.preview_section.load_pages(paginas, excluidas)
+        if self.lectura:
+            self.lectura.visor.load_pages(paginas, excluidas)
+    
+    def abrir_lectura(self):
+        """Abre el libro en grande, en el lugar que se estaba mirando"""
+        principal = self.preview_section.viewer
+        if self.lectura or not principal.pages:
+            return
+        self.lectura = ReadingWindow(self, self.preview_section.combo_calidad)
+        visor = self.lectura.visor
+        visor.fuente, visor.accion_deshacer = self.fuente, self.accion_deshacer
+        # Los atajos de deshacer también tienen que andar en esta ventana
+        self.lectura.addActions([self.accion_deshacer, self.accion_rehacer])
+        visor.page_exclusion_requested.connect(self.on_exclusion_from_preview)
+        visor.insercion_pedida.connect(self.on_insercion_desde_vista)
+        visor.reemplazo_pedido.connect(self.on_reemplazo_desde_vista)
+        if self.fuente:
+            self.fuente.llego.connect(visor.pagina_llego)
+        visor.current_spread = principal.current_spread
+        visor.load_pages(principal.pages, principal.excluded_pages)
+        self.lectura.cerrada.connect(self.on_lectura_cerrada)
+        self.lectura.showMaximized()
+    
+    def on_lectura_cerrada(self):
+        """La vista de la ventana principal queda en la página donde se dejó de leer"""
+        visor, self.lectura = self.lectura.visor, None
+        if self.fuente:
+            self.fuente.llego.disconnect(visor.pagina_llego)
+        self.preview_section.viewer.ir_a_abertura(visor.current_spread)
     
     def tapas_en_libro(self):
         """Indica si la tapa y la contratapa van dentro del libro (y no en un pliego aparte)"""
