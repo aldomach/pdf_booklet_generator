@@ -249,6 +249,7 @@ class AdvancedViewer(QWidget):
         self.btn_editar = QPushButton("Editar acá")
         self.btn_editar.setStyleSheet("font-size: 9pt; padding: 3px 20px 3px 8px;")
         self.menu_editar = QMenu(self)
+        self.accion_deshacer = None  # La pone la ventana principal
         self.menu_editar.aboutToShow.connect(self.armar_menu_editar)
         self.btn_editar.setMenu(self.menu_editar)
         toolbar_layout.addWidget(self.btn_editar)
@@ -436,6 +437,9 @@ class AdvancedViewer(QWidget):
     def armar_menu_editar(self):
         """Ofrece insertar entre las páginas que se ven, o excluir una de ellas"""
         self.menu_editar.clear()
+        if self.accion_deshacer:
+            self.menu_editar.addAction(self.accion_deshacer)
+            self.menu_editar.addSeparator()
         paginas = {
             lado: self.pages[numero - 1].numero
             for lado, numero in (("despues", self.current_left_page_num), ("antes", self.current_right_page_num))

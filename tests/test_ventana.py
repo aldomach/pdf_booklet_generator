@@ -204,6 +204,48 @@ class TestInsertar(PruebaVentana):
                     v.on_reemplazo_desde_vista(pagina)
                     self.assertEqual([getattr(p, "numero", "-") for p in v.prepare_pages_for_booklet()[0]][:6], esperado)
     
+    def test_deshacer(self):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        visor = v.preview_section.viewer
+        visor.go_next()
+        
+        def libro():
+            return [getattr(p, "numero", "-") for p in v.prepare_pages_for_booklet()[0]][:6]
+        
+        def elegir(texto):
+            visor.armar_menu_editar()
+            next(a for a in visor.menu_editar.actions() if texto in a.text()).trigger()
+        
+        self.assertFalse(v.accion_deshacer.isEnabled())
+        for sobre in ("original", "restantes"):
+            with self.subTest(sobre=sobre):
+                v.blank_insertion_config.modulos_sobre = sobre
+                v.olvidar_cambios()
+                inicio = v.estado_paginas()
+                elegir("Reemplazar la página 2")
+                self.assertEqual(libro(), [1, "-", 3, 4, 5, 6])
+                elegir("Excluir la página 3")
+                self.assertEqual(libro()[:4], [1, "-", 4, 5])
+                self.assertEqual(len(v.hechos), 2)  # Cada acción es un solo paso
+                elegir("Deshacer: excluir la página 3")
+                self.assertEqual(libro(), [1, "-", 3, 4, 5, 6])
+                self.assertEqual(visor.current_spread, 1)
+                v.accion_deshacer.trigger()
+                self.assertEqual(libro(), [1, 2, 3, 4, 5, 6])
+                self.assertEqual(v.estado_paginas(), inicio)  # También las casillas
+                self.assertFalse(v.accion_deshacer.isEnabled())
+                v.accion_rehacer.trigger()
+                self.assertEqual(libro(), [1, "-", 3, 4, 5, 6])
+                v.pages_section.check_modules.setChecked(False)
+                self.assertFalse(v.accion_rehacer.isEnabled())
+                v.accion_deshacer.trigger()
+                v.accion_deshacer.trigger()
+                self.assertEqual(v.estado_paginas(), inicio)
+        elegir("Excluir la página 2")
+        v.pdf_section.abrir(self.pdf)
+        self.assertFalse(v.accion_deshacer.isEnabled())
+    
     def test_datos_del_libro(self):
         from ui.dialogs import BlankInsertionDialog
         dialogo = BlankInsertionDialog({}, self.ventana)

@@ -4,6 +4,7 @@ Ventana principal de la aplicación
 import os
 import json
 import copy
+from contextlib import contextmanager
 from PIL import Image
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QGridLayout, 
@@ -20,7 +21,7 @@ from core.booklet_builder import (
 from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
 from core.page_ranges import escribir_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
-from core.pdf_utils import crear_cara, reemplazar_entre_restantes
+from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
 from ui.background import Trabajos
 from ui.page_source import ColaVisible, FuentePaginas
 from ui.dialogs.pattern_dialog import PatternDialog
@@ -62,11 +63,18 @@ class MainWindow(QMainWindow):
         if self.calidad not in CALIDADES:
             self.calidad = "normal"
         
+        # Cambios de páginas que se pueden deshacer: (nombre, cómo estaba antes)
+        self.hechos, self.deshechos = [], []
+        self.en_cambio = True  # Mientras se arma la ventana no se anota nada
+        
         # Crear menú
         self.crear_menu()
         
         # Crear UI
         self.init_ui()
+        self.preview_section.viewer.accion_deshacer = self.accion_deshacer
+        self.en_cambio = False
+        self.olvidar_cambios()
     
     def init_ui(self):
         """Inicializa la interfaz de usuario con cuadrícula 2x2"""
@@ -172,6 +180,15 @@ class MainWindow(QMainWindow):
             entrada.triggered.connect(funcion)
             menu_archivo.addAction(entrada)
         
+        menu_edicion = menu_bar.addMenu("Edición")
+        self.accion_deshacer = QAction(self)
+        self.accion_deshacer.setShortcut("Ctrl+Z")
+        self.accion_deshacer.triggered.connect(lambda: self.volver_a(self.hechos, self.deshechos))
+        self.accion_rehacer = QAction(self)
+        self.accion_rehacer.setShortcut("Ctrl+Y")
+        self.accion_rehacer.triggered.connect(lambda: self.volver_a(self.deshechos, self.hechos))
+        menu_edicion.addActions([self.accion_deshacer, self.accion_rehacer])
+        
         # Menú Ver
         menu_ver = menu_bar.addMenu("Ver")
         
@@ -268,6 +285,69 @@ class MainWindow(QMainWindow):
         self.fuente.llego.connect(visor.pagina_llego)
         self.preview_section.sheet_viewer.set_file_status(True, total_pages)
         self.update_preview()
+        self.olvidar_cambios()
+    
+    # Deshacer
+    def estado_paginas(self):
+        """Copia de lo que se puede deshacer: páginas excluidas e insertadas"""
+        exclusion, insercion = self.pages_exclusion_config, self.blank_insertion_config
+        return {
+            "excluir": self.pages_section.is_exclusion_enabled(),
+            "texto": exclusion.exclusion_text, "excluidas": list(exclusion.excluded_pages),
+            "insertar": self.pages_section.is_modules_enabled(),
+            "modulos": [normalizar_modulo(modulo) for modulo in insercion.modules], "sobre": insercion.modulos_sobre
+        }
+    
+    @contextmanager
+    def cambio_de_paginas(self, nombre):
+        """Anota como un solo paso, para deshacer, todo lo que cambie adentro"""
+        if self.en_cambio:
+            yield
+            return
+        self.en_cambio = True
+        try:
+            yield
+        finally:
+            self.en_cambio = False
+        actual = self.estado_paginas()
+        if actual != self.ultimo_estado:
+            self.hechos.append((nombre, self.ultimo_estado))
+            self.deshechos.clear()
+            self.ultimo_estado = actual
+            self.actualizar_deshacer()
+    
+    def volver_a(self, origen, destino):
+        """Pasa al estado anterior (o al siguiente), y guarda el actual para poder volver"""
+        if not origen:
+            return
+        nombre, estado = origen.pop()
+        destino.append((nombre, self.ultimo_estado))
+        exclusion, insercion = self.pages_exclusion_config, self.blank_insertion_config
+        self.en_cambio = True
+        try:
+            exclusion.exclusion_text, exclusion.excluded_pages = estado["texto"], list(estado["excluidas"])
+            insercion.modules, insercion.modulos_sobre = copy.deepcopy(estado["modulos"]), estado["sobre"]
+            self.pages_section.set_exclusion_enabled(estado["excluir"])
+            self.pages_section.set_modules_enabled(estado["insertar"])
+            self.update_preview()
+        finally:
+            self.en_cambio = False
+        self.ultimo_estado = estado
+        self.actualizar_deshacer()
+    
+    def olvidar_cambios(self):
+        """Empieza de cero, por ejemplo al abrir otro PDF: lo anterior ya no corresponde"""
+        self.hechos.clear()
+        self.deshechos.clear()
+        self.ultimo_estado = self.estado_paginas()
+        self.actualizar_deshacer()
+    
+    def actualizar_deshacer(self):
+        for accion, texto, pasos in (
+            (self.accion_deshacer, "Deshacer", self.hechos), (self.accion_rehacer, "Rehacer", self.deshechos)
+        ):
+            accion.setText(f"{texto}: {pasos[-1][0]}" if pasos else texto)
+            accion.setEnabled(bool(pasos))
     
     def on_calidad_changed(self, calidad):
         """Cambia la calidad de las vistas. Lo anterior se ve hasta que llega lo nuevo"""
@@ -302,9 +382,10 @@ class MainWindow(QMainWindow):
     
     def on_exclusion_changed(self, enabled):
         """Manejador cuando cambia la exclusión de páginas"""
-        self.pages_exclusion_config.enabled = enabled
-        self.actualizar_contador_paginas()
-        self.update_preview()
+        with self.cambio_de_paginas("exclusión activada" if enabled else "exclusión desactivada"):
+            self.pages_exclusion_config.enabled = enabled
+            self.actualizar_contador_paginas()
+            self.update_preview()
     
     def excluidas(self):
         """Páginas del PDF que se excluyen, o ninguna si la exclusión está apagada"""
@@ -314,41 +395,44 @@ class MainWindow(QMainWindow):
     
     def on_exclusion_from_preview(self, page_number):
         """Excluye una página desde la vista previa"""
-        excluidas = sorted({*self.excluidas(), page_number})
-        self.pages_exclusion_config.excluded_pages = excluidas
-        self.pages_exclusion_config.exclusion_text = escribir_rangos(excluidas)
-        self.pages_section.set_exclusion_enabled(True)
-        self.update_preview()
+        with self.cambio_de_paginas(f"excluir la página {page_number}"):
+            excluidas = sorted({*self.excluidas(), page_number})
+            self.pages_exclusion_config.excluded_pages = excluidas
+            self.pages_exclusion_config.exclusion_text = escribir_rangos(excluidas)
+            self.pages_section.set_exclusion_enabled(True)
+            self.update_preview()
     
     def on_reemplazo_desde_vista(self, pagina):
         """Cambia una página del PDF por una en blanco"""
-        config = self.blank_insertion_config
-        if config.modulos_sobre == "restantes":
-            quedan = [n for n in range(1, self.total_paginas_original + 1) if n not in self.excluidas()]
-            anteriores = config.modules if self.pages_section.is_modules_enabled() else []
-            config.modules = reemplazar_entre_restantes(anteriores, quedan.index(pagina), len(quedan))
-            self.pages_section.set_modules_enabled(True)
-            self.on_exclusion_from_preview(pagina)
-        else:
-            self.on_exclusion_from_preview(pagina)
-            self.on_insercion_desde_vista(pagina, "antes", False)
+        with self.cambio_de_paginas(f"reemplazar la página {pagina}"):
+            config = self.blank_insertion_config
+            if config.modulos_sobre == "restantes":
+                quedan = [n for n in range(1, self.total_paginas_original + 1) if n not in self.excluidas()]
+                anteriores = config.modules if self.pages_section.is_modules_enabled() else []
+                config.modules = reemplazar_entre_restantes(anteriores, quedan.index(pagina), len(quedan))
+                self.pages_section.set_modules_enabled(True)
+                self.on_exclusion_from_preview(pagina)
+            else:
+                self.on_exclusion_from_preview(pagina)
+                self.on_insercion_desde_vista(pagina, "antes", False)
     
     def on_insercion_desde_vista(self, pagina, lado, con_archivo):
         """Inserta páginas en el lugar que se está mirando"""
-        if self.blank_insertion_config.modulos_sobre == "restantes":
-            # Pasar de la página del PDF a su lugar entre las que quedan
-            anteriores = [n for n in range(1, pagina + (lado == "despues")) if n not in self.excluidas()]
-            pagina, lado = (len(anteriores), "despues") if anteriores else (1, "antes")
-        modulo = {"cantidad": 1, "pagina": pagina, "lado": lado, "inversa": False}
-        if con_archivo:
-            modulo["archivo"] = elegir_archivo_a_insertar(self)
-            if not modulo["archivo"]:
-                return
-        if not self.pages_section.is_modules_enabled():
-            self.blank_insertion_config.modules = []  # Estaban apagados: no revivir los de antes
-        self.blank_insertion_config.modules.append(modulo)
-        self.pages_section.set_modules_enabled(True)
-        self.update_preview()
+        with self.cambio_de_paginas("insertar páginas"):
+            if self.blank_insertion_config.modulos_sobre == "restantes":
+                # Pasar de la página del PDF a su lugar entre las que quedan
+                anteriores = [n for n in range(1, pagina + (lado == "despues")) if n not in self.excluidas()]
+                pagina, lado = (len(anteriores), "despues") if anteriores else (1, "antes")
+            modulo = {"cantidad": 1, "pagina": pagina, "lado": lado, "inversa": False}
+            if con_archivo:
+                modulo["archivo"] = elegir_archivo_a_insertar(self)
+                if not modulo["archivo"]:
+                    return
+            if not self.pages_section.is_modules_enabled():
+                self.blank_insertion_config.modules = []  # Estaban apagados: no revivir los de antes
+            self.blank_insertion_config.modules.append(modulo)
+            self.pages_section.set_modules_enabled(True)
+            self.update_preview()
     
     def update_preview(self):
         """Actualiza la vista previa avanzada y los contadores"""
@@ -391,8 +475,9 @@ class MainWindow(QMainWindow):
     
     def on_modules_changed(self, enabled):
         """Manejador cuando cambian los módulos"""
-        self.actualizar_contador_paginas()
-        self.update_preview()
+        with self.cambio_de_paginas("inserción activada" if enabled else "inserción desactivada"):
+            self.actualizar_contador_paginas()
+            self.update_preview()
     
     def on_covers_changed(self, enabled):
         """Manejador cuando cambian las tapas"""
@@ -417,16 +502,17 @@ class MainWindow(QMainWindow):
     # Diálogos de configuración
     def abrir_config_exclusion(self):
         """Abre el diálogo de configuración de exclusión de páginas"""
-        dlg = PagesExclusionDialog(
-            self.pages_exclusion_config.to_dict(),
-            self.total_paginas_original,
-            self.fuente.miniaturas if self.fuente else None,
-            self
-        )
-        if dlg.exec():
-            self.pages_exclusion_config.from_dict(dlg.result)
-            self.actualizar_contador_paginas()
-            self.update_preview()
+        with self.cambio_de_paginas("cambios en la exclusión"):
+            dlg = PagesExclusionDialog(
+                self.pages_exclusion_config.to_dict(),
+                self.total_paginas_original,
+                self.fuente.miniaturas if self.fuente else None,
+                self
+            )
+            if dlg.exec():
+                self.pages_exclusion_config.from_dict(dlg.result)
+                self.actualizar_contador_paginas()
+                self.update_preview()
     
     def abrir_config_numeracion(self):
         """Abre el diálogo de configuración de numeración"""
@@ -436,14 +522,15 @@ class MainWindow(QMainWindow):
     
     def abrir_config_modulos(self):
         """Abre el diálogo de configuración de módulos"""
-        config = self.blank_insertion_config
-        dlg = ModulesDialog(
-            {"modules": config.modules, "modulos_sobre": config.modulos_sobre}, self, self.total_paginas_original,
-            self.excluidas()
-        )
-        if dlg.exec():
-            config.modules, config.modulos_sobre = dlg.result["modules"], dlg.result["modulos_sobre"]
-            self.update_preview()
+        with self.cambio_de_paginas("cambios en los módulos"):
+            config = self.blank_insertion_config
+            dlg = ModulesDialog(
+                {"modules": config.modules, "modulos_sobre": config.modulos_sobre}, self, self.total_paginas_original,
+                self.excluidas()
+            )
+            if dlg.exec():
+                config.modules, config.modulos_sobre = dlg.result["modules"], dlg.result["modulos_sobre"]
+                self.update_preview()
     
     def abrir_config_tapas(self):
         """Abre el diálogo de configuración de tapas"""
@@ -617,6 +704,7 @@ class MainWindow(QMainWindow):
         if self.fuente:
             self.apply_current_adjustments()
         self.update_preview()
+        self.olvidar_cambios()
     
     def guardar_en(self, ruta, con_archivos):
         """Guarda y avisa. Retorna True si se pudo"""
@@ -663,6 +751,7 @@ class MainWindow(QMainWindow):
             self.aplicar_opciones(datos)
             self.blank_insertion_config.conservar_archivos(anteriores)
             self.update_preview()
+            self.olvidar_cambios()
             self.preview_section.trabajos.avisar(f"✔ Configuración cargada: {os.path.basename(ruta)}")
     
     def guardar_proyecto(self):
@@ -705,6 +794,7 @@ class MainWindow(QMainWindow):
             m for m in self.blank_insertion_config.modules if m.get("archivo", True)
         ]
         self.update_preview()
+        self.olvidar_cambios()
         self.set_ruta_proyecto(ruta)
         if faltan:
             QMessageBox.warning(

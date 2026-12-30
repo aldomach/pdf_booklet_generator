@@ -14,6 +14,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Plantilla "Foto y miniaturas": la imagen de la tapa se repite chiquita en la contratapa y el lomo
 - Las páginas insertadas pueden no llevar número, y contarse sobre el PDF original o sobre lo que queda después de excluir
 - "Reemplazar por una en blanco", desde "Editar acá"
+- Deshacer y rehacer (Ctrl+Z, Ctrl+Y) lo que se excluye, inserta o reemplaza
 - "Texto nítido": usa las páginas originales sin convertirlas en imagen. En un libro de 300 páginas, menos de 1 s y 0,3 MB en lugar de 55 s y 155 MB
 - Proyectos (opciones y archivos), menú Archivo completo con atajos, y "Guardar como" si el libro ya existe
 - Insertar páginas en blanco o de otro PDF o imagen, antes o después de una página, desde el inicio o desde el final
