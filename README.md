@@ -13,7 +13,7 @@ Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 - **Texto nítido:** opción que conserva el texto original, sin convertirlo en imagen. El archivo pesa mucho menos y se crea en segundos.
 - **Vista previa** del libro abierto y de las hojas como se imprimen.
 - **Proyectos y configuraciones:** se elige qué partes guardar y qué partes abrir; los datos del libro también se guardan solos.
-- **Buscar el libro en internet:** trae título, autor, sinopsis, editorial, ISBN y más desde Open Library.
+- **Buscar el libro en internet:** trae título, autor, sinopsis, editorial, ISBN, tapas y más desde Open Library, y la biografía y foto del autor desde Wikipedia. Cada cara se crea con plantilla o usa la imagen completa.
 
 El PDF original nunca se modifica.
 

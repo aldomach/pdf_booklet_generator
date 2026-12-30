@@ -1,24 +1,31 @@
 """Buscar los datos del libro en internet, con respuestas de ejemplo: no se conecta"""
 import io
+import os
+import ssl
 import unittest
 import urllib.error
 from unittest import mock
 
-from tests.ayudas import app, esperar
+from PIL import Image
+
+from tests.ayudas import app, carpeta_temporal, esperar
 from core import book_search
 from ui.background import Trabajos
-from ui.dialogs.book_search_dialog import BookSearchDialog
+from ui.dialogs import book_search_dialog
+from ui.dialogs.book_search_dialog import NO_CAMBIAR, PLANTILLA, BookSearchDialog
 
 OBRA = {
     "key": "/works/OL1W", "title": "La obra", "authors": [{"author": {"key": "/authors/OL1A"}}],
+    "covers": [12, -1, 11], "excerpts": [{"excerpt": "Había una vez."}],
     "description": {"value": "Una *gran* novela de [Pérez](http://x).\r\n\r\nSegundo.\r\n\r\n----------\r\nAlso in: otra"}
 }
 EDICIONES = [
-    {"title": "The work", "publish_date": "May 2020", "languages": [{"key": "/languages/eng"}]},
+    {"title": "The work", "publish_date": "May 2020", "languages": [{"key": "/languages/eng"}],
+        "covers": [13], "contributions": ["Breccia, Alberto, 1919-", "Luis Sainz (Editor)"]},
     {
         "title": "La obra.", "subtitle": "Memorias", "publishers": ["Sello S.A."], "publish_date": "3 mar 1998",
         "publish_places": ["[Madrid]"], "languages": [{"key": "/languages/spa"}], "isbn_10": ["8437624746"],
-        "edition_name": "2a ed.", "contributors": [{"role": "Traductor", "name": "Ana"}, {"name": "Luis"}]
+        "edition_name": "2a ed.", "covers": [11], "contributors": [{"role": "Traductor", "name": "Ana"}, {"name": "Luis"}]
     }
 ]
 RESPUESTAS = {
@@ -29,17 +36,52 @@ RESPUESTAS = {
     "/works/OL1W.json": {"type": {"key": "/type/redirect"}, "location": "/works/OL3W"},
     "/works/OL3W.json": {**OBRA, "key": "/works/OL3W"},
     "/works/OL3W/editions.json": {"entries": EDICIONES},
-    "/authors/OL1A.json": {"name": "Juan Pérez", "bio": "Nació en 1950.\n([Source][1])\n\n[1]: http://x"},
+    "/authors/OL1A.json": {"name": "Juan Pérez", "photos": [21], "remote_ids": {"wikidata": "Q5"}, "bio": "Nació en 1950.\n([Source][1])\n\n[1]: http://x"},
     "/isbn/9788437624747.json": {**EDICIONES[1], "works": [{"key": "/works/OL3W"}]}
 }
+FOTO_WIKIPEDIA = "https://thumb.wikimedia.org/juan.jpg"
+WIKIPEDIA = {
+    book_search.WIKIDATA: {"entities": {"Q5": {"sitelinks": {"eswiki": {"title": "Juan Pérez"}}}}},
+    book_search.WIKIPEDIA: {"query": {"pages": [{
+        "extract": "Juan Pérez\u200b fue un escritor.[1]\nOtro párrafo.", "thumbnail": {"source": FOTO_WIKIPEDIA}
+    }]}}
+}
+
+
+def jpg(ancho=300, alto=450, color="red"):
+    archivo = io.BytesIO()
+    Image.new("RGB", (ancho, alto), color).save(archivo, "JPEG")
+    return archivo.getvalue()
+
+
+def grande(numero, tipo="b"):
+    return f"{book_search.IMAGENES}/{tipo}/id/{numero}.jpg?default=false"
 
 
 class TestBusqueda(unittest.TestCase):
     def setUp(self):
-        self.pedidos = []
+        self.pedidos, self.descargas, self.wikipedia = [], [], {}
+        self.imagenes = {}  # Las que no estén acá "no existen"
         
-        def pedir(ruta, **_parametros):
+        def descargar(direccion):
+            self.descargas.append(direccion)
+            contenido = self.imagenes.get(direccion)
+            if isinstance(contenido, Exception):
+                raise contenido
+            return contenido
+        
+        self.carpeta = os.path.join(carpeta_temporal(self), "Imágenes")
+        for lugar, nombre, nuevo in (
+            (book_search, "_descargar", descargar), (book_search_dialog, "carpeta_imagenes", lambda: self.carpeta)
+        ):
+            reemplazo = mock.patch.object(lugar, nombre, nuevo)
+            reemplazo.start()
+            self.addCleanup(reemplazo.stop)
+        
+        def pedir(ruta, sitio=book_search.SITIO, **_parametros):
             self.pedidos.append(ruta)
+            if sitio in self.wikipedia:
+                return self.wikipedia[sitio]
             respuesta = RESPUESTAS.get(ruta, {})
             if isinstance(respuesta, Exception):
                 raise respuesta
@@ -57,8 +99,94 @@ class TestBusqueda(unittest.TestCase):
         self.assertEqual(book_search.datos_de_edicion(traido, traido["ediciones"][0]), {
             "titulo": "La obra", "subtitulo": "Memorias", "autor": "Juan Pérez", "colaboradores": "Traductor: Ana; Luis",
             "editorial": "Sello S.A.", "edicion": "2a ed.", "lugar_fecha": "Madrid, 1998", "isbn": "9788437624747",
-            "texto_contratapa": "Una gran novela de Pérez.\n\nSegundo.", "biografia": "Nació en 1950."
+            "texto_contratapa": "Una gran novela de Pérez.\n\nSegundo.", "biografia": "Nació en 1950.",
+            "frase": "Había una vez."
         })
+    
+    def abierto(self, actuales=None, **opciones):
+        """Ventana con la primera obra ya elegida"""
+        campos = {"titulo": "Título", "autor": "Autor", "frase": "Frase"}
+        dialogo = BookSearchDialog(self.trabajos, campos, actuales or {}, **opciones)
+        dialogo.texto.setText("la obra")
+        dialogo.buscar()
+        esperar(dialogo)
+        dialogo.lista.setCurrentRow(0)
+        esperar(dialogo)
+        return dialogo
+    
+    def test_wikipedia(self):
+        self.wikipedia = WIKIPEDIA
+        libro = book_search.traer_libro(book_search.buscar_libros("obra")[0])
+        self.assertEqual(book_search.datos_de_edicion(libro, {})["biografia"], "Juan Pérez fue un escritor.")
+        tapas, fotos = book_search.imagenes_de(libro, EDICIONES[1])
+        self.assertEqual([t["grande"] for t in tapas], [grande(11), grande(12), grande(13)])  # Primero la propia
+        self.assertEqual([f["grande"] for f in fotos], [FOTO_WIKIPEDIA, grande(21, "a")])
+        # Una dirección de otro sitio no se usa, y si falla queda lo del catálogo
+        paginas = {"query": {"pages": [{"extract": "x", "thumbnail": {"source": "https://wikimedia.org.malo.com/a.jpg"}}]}}
+        self.wikipedia = {**WIKIPEDIA, book_search.WIKIPEDIA: paginas}
+        self.assertIsNone(book_search.traer_libro(book_search.buscar_libros("obra")[0])["wikipedia"]["foto"])
+        self.wikipedia = {}
+        with mock.patch.dict(RESPUESTAS, {"/w/api.php": book_search.SinConexion("x")}):
+            libro = book_search.traer_libro(book_search.buscar_libros("obra")[0])
+        self.assertEqual(book_search.datos_de_edicion(libro, {})["biografia"], "Nació en 1950.")
+    
+    def test_resumen_y_colaboradores(self):
+        largo = "Una oración. " * 100
+        self.assertLessEqual(len(book_search._resumen(largo)), book_search.LARGO_BIOGRAFIA)
+        self.assertTrue(book_search._resumen(largo).endswith("oración."))
+        libro = {"obra": {}, "autores": [], "ediciones": [], "wikipedia": {}}
+        self.assertEqual(
+            book_search.datos_de_edicion(libro, EDICIONES[0])["colaboradores"], "Alberto Breccia; Luis Sainz (Editor)"
+        )
+    
+    def test_plantilla_o_como_estaba(self):
+        dialogo = self.abierto(caras_propias=["contratapa"])
+        self.assertEqual(dialogo.combos["tapa"].currentData(), PLANTILLA)
+        self.assertEqual(dialogo.combos["contratapa"].currentData(), NO_CAMBIAR)
+        self.assertFalse(dialogo.casillas["frase"].isChecked())
+        dialogo.combos["foto_autor"].setCurrentIndex(0)
+        dialogo.accept()
+        self.assertEqual(dialogo.caras, {"tapa": PLANTILLA})
+        self.assertEqual(dialogo.result, {"titulo": "La obra", "autor": "Juan Pérez"})
+        self.assertFalse(os.path.exists(self.carpeta))
+    
+    def test_imagenes_elegidas(self):
+        self.imagenes = {grande(11): jpg(), grande(21, "a"): jpg(color="blue"), grande(11).replace(".jpg", "-M.jpg"): jpg(20, 30)}
+        dialogo = self.abierto()
+        tapa = dialogo.combos["tapa"]
+        tapa.setCurrentIndex(tapa.findData(grande(11)))
+        self.assertFalse(tapa.itemIcon(tapa.currentIndex()).isNull())
+        dialogo.combo_edicion.setCurrentIndex(1)
+        self.assertEqual(tapa.currentData(), grande(11))  # Cambiar de edición conserva lo elegido
+        dialogo.combo_edicion.setCurrentIndex(0)
+        dialogo.accept()
+        esperar(dialogo)
+        self.assertEqual(dialogo.caras["contratapa"], PLANTILLA)
+        self.assertEqual(os.path.basename(dialogo.caras["tapa"]), "La obra - tapa.jpg")
+        self.assertEqual(os.path.basename(dialogo.result["foto_autor"]), "La obra - autor.jpg")
+        with open(dialogo.caras["tapa"], "rb") as archivo:
+            self.assertEqual(archivo.read(), jpg())
+    
+    def test_imagen_que_no_llega(self):
+        self.imagenes = {grande(11): jpg(), grande(21, "a"): b"<html>"}
+        dialogo = self.abierto()
+        dialogo.combos["tapa"].setCurrentIndex(dialogo.combos["tapa"].findData(grande(11)))
+        for contenido in (b"<html>", jpg()[:400], None, book_search.SinConexion("Sin internet")):
+            self.imagenes[grande(21, "a")] = contenido
+            dialogo.accept()
+            self.assertFalse(dialogo.btn_usar.isEnabled())
+            esperar(dialogo)
+            self.assertIn("⚠", dialogo.estado.text())
+            self.assertTrue(dialogo.btn_usar.isEnabled())
+            self.assertEqual(dialogo.result, {})
+        self.assertFalse(os.path.exists(self.carpeta))  # No deja una sola de las dos
+    
+    def test_guardar_sin_pisar(self):
+        rutas = []
+        for color in ("red", "blue", "red"):
+            self.imagenes["x"] = jpg(color=color)
+            rutas += book_search.guardar_imagenes({"x": 'A: ¿"qué"? / b...'}, self.carpeta).values()
+        self.assertEqual([os.path.basename(ruta) for ruta in rutas], ["A ¿ qué b.jpg", "A ¿ qué b (2).jpg", "A ¿ qué b.jpg"])
     
     def test_ventana(self):
         campos = {"titulo": "Título", "autor": "Autor", "editorial": "Editorial", "isbn": "ISBN"}
@@ -74,6 +202,8 @@ class TestBusqueda(unittest.TestCase):
         # Lo que ya estaba cargado no se reemplaza si no se marca
         self.assertFalse(dialogo.casillas["titulo"].isChecked())
         dialogo.casillas["isbn"].setChecked(False)
+        self.assertEqual(dialogo.combos["foto_autor"].currentData(), grande(21, "a"))  # Se propone sola
+        dialogo.combos["foto_autor"].setCurrentIndex(0)
         dialogo.accept()
         self.assertEqual(dialogo.result, {"autor": "Juan Pérez", "editorial": "Sello S.A."})
     
@@ -115,6 +245,18 @@ class TestPedir(unittest.TestCase):
                 return book_search._pedir("/search.json", q="ñandú & cía")
             finally:
                 self.pedido = abrir.call_args[0][0]
+    
+    def test_certificado_vencido_en_windows(self):
+        """Prueba con los certificados del sistema, pero nunca deja de comprobarlos"""
+        vencido = urllib.error.URLError(ssl.SSLCertVerificationError("vencido"))
+        with mock.patch.object(book_search.urllib.request, "urlopen", side_effect=[vencido, io.BytesIO(b"{}")]) as abrir:
+            self.assertEqual(book_search._pedir("/x"), {})
+        contexto = abrir.call_args_list[0][1]["context"]
+        self.assertEqual((contexto.verify_mode, contexto.check_hostname), (ssl.CERT_REQUIRED, True))
+        self.assertNotIn("context", abrir.call_args_list[1][1])
+        with mock.patch.object(book_search.urllib.request, "urlopen", side_effect=[vencido, vencido]):
+            with self.assertRaises(book_search.SinConexion):
+                book_search._pedir("/x")
     
     def test_respuestas(self):
         self.assertEqual(self.pedir(io.BytesIO(b'{"a": 1}')), {"a": 1})

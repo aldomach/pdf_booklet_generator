@@ -10,6 +10,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Buscar en internet también trae imágenes de tapa, foto y biografía del autor (Wikipedia en español), y elige por cada cara si se crea con plantilla o usa la imagen completa. Las imágenes quedan en `Imágenes/PDF Booklet`
+- Aviso si la imagen de una tapa es chica para el tamaño del libro
 - Elegir qué se guarda y qué se abre, en configuraciones y proyectos; lo que no se marca queda como está
 - Datos del libro: se guardan y se abren solos, y se pueden buscar en internet (Open Library) por ISBN, título o autor
 - Imprimir en hoja A3: salen libros A4, A5, A6 y A7. El pliego de tapa de un libro A4 va en hoja A3+

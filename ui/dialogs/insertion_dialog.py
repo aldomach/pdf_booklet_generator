@@ -24,7 +24,7 @@ from core.cover_templates import (
     CAMPOS, MEDIDA_CARA, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
     completar_datos,    componer_cara, componer_lomo, elemento_imagen, lugares_posibles, transformacion_imagen
 )
-from core.image_transform_utils import apply_image_adjustments
+from core.image_transform_utils import apply_image_adjustments, escala_para
 from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf, pisa_alguno
 from ui.background import Trabajos
 from ui.dialogs.book_search_dialog import BookSearchDialog
@@ -68,6 +68,9 @@ GRUPOS_LIBRO = (
 )
 
 TEXTO_LEGIBLE_PT = 6
+MEDIDA_VISTA = 1600
+PUNTOS_MINIMOS = 100  # Por pulgada: con menos, una imagen impresa se ve borrosa
+RECORTE_ACEPTABLE = 1.12  # Hasta cuánto agrandar una tapa traída de internet para que llene la página
 
 
 class BlankInsertionDialog(QDialog):
@@ -573,9 +576,28 @@ class BlankInsertionDialog(QDialog):
     def buscar_datos(self):
         """Busca el libro en internet"""
         etiquetas = {clave: etiqueta for _, datos in GRUPOS_LIBRO for clave, etiqueta, *_ in datos}
-        dialogo = BookSearchDialog(self.trabajos, etiquetas, {clave: self.datos[clave] for clave in CAMPOS}, self)
+        actuales = {clave: self.datos[clave] for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}
+        propias = [c for c in CARAS if not self.caras[c]["agregar"] or (
+            self.caras[c]["origen"] == "archivo" and self.caras[c]["archivo"]
+        )]
+        dialogo = BookSearchDialog(self.trabajos, etiquetas, actuales, self, propias)
         if dialogo.exec():
-            self.poner_datos(dialogo.result)
+            for cara, eleccion in dialogo.caras.items():
+                self.caras[cara]["agregar"] = True
+                if eleccion == "plantilla":
+                    self.caras[cara]["origen"] = "plantilla"
+                else:
+                    self.usar_imagen_completa(cara, eleccion)
+            nuevos = dialogo.result
+            self.poner_datos({**nuevos, "ajuste_imagen": {}} if "imagen" in nuevos else nuevos)
+
+    def usar_imagen_completa(self, cara, archivo):
+        """Usa una imagen como cara entera; si tiene casi la forma de la página, la llena"""
+        self.poner_archivo(cara, archivo)
+        if self.imagenes[cara]:
+            escala = escala_para("cubrir", *self.imagenes[cara].size, *MEDIDA_CARA)
+            if escala <= RECORTE_ACEPTABLE:
+                self.caras[cara]["adjustment"] = {"scale": escala}
 
     def abrir_datos(self):
         """Toma solo los datos del libro de cualquier archivo guardado con la app"""
@@ -706,13 +728,17 @@ class BlankInsertionDialog(QDialog):
             "PDF/Imágenes (*.pdf *.png *.jpg *.jpeg *.bmp *.webp)"
         )
         if archivo:
-            self.caras[self.cara]["archivo"] = archivo
-            paginas = self.paginas[self.cara] = self.abrir_archivo(self.cara)
-            # La contratapa suele ser la última página del PDF
-            numero = max(1, paginas) if self.cara == "contratapa" else 1
-            self.caras[self.cara].update(page_number=numero, adjustment={})
+            self.poner_archivo(self.cara, archivo)
             self.mostrar_controles()
             self.actualizar_vista()
+
+    def poner_archivo(self, cara, archivo):
+        """Hace que una cara use un archivo, sin ajustes"""
+        self.caras[cara].update(archivo=archivo, origen="archivo")
+        paginas = self.paginas[cara] = self.abrir_archivo(cara)
+        # La contratapa suele ser la última página del PDF
+        numero = max(1, paginas) if cara == "contratapa" else 1
+        self.caras[cara].update(page_number=numero, adjustment={})
 
     def seleccionar_imagen(self, clave="imagen"):
         """Selecciona una imagen de la plantilla: la principal o la foto del autor"""
@@ -754,7 +780,7 @@ class BlankInsertionDialog(QDialog):
                 return contar_paginas_pdf(archivo)
             with Image.open(archivo) as original:
                 imagen = ImageOps.exif_transpose(original)  # Fotos de celular
-            imagen.thumbnail((1600, 1600))  # Alcanza para la vista; el PDF usa la original
+            imagen.thumbnail((MEDIDA_VISTA, MEDIDA_VISTA))  # Alcanza para la vista; el PDF usa la original
             self.imagenes[cara] = imagen
             return 1
         except Exception as e:
@@ -777,6 +803,8 @@ class BlankInsertionDialog(QDialog):
             elif self.paginas[cara]:
                 pagina = self._pagina(cara)
                 pixmap = pil_a_pixmap(apply_image_adjustments(pagina, config["adjustment"]))
+                if config["agregar"]:
+                    avisos += self._aviso_borrosa(cara)
                 if cara == self.cara:
                     original = pil_a_pixmap(pagina)
                     sobrante = (original, transformacion_imagen(
@@ -823,6 +851,17 @@ class BlankInsertionDialog(QDialog):
             return self.imagenes[cara]
         numero = max(1, min(self.caras[cara]["page_number"], self.paginas[cara]))
         return abrir_pagina_pdf(self.caras[cara]["archivo"], numero, dpi=72)
+
+    def _aviso_borrosa(self, cara):
+        """Avisa si una imagen es chica para el tamaño del libro"""
+        imagen = self.imagenes[cara]  # None si es un PDF
+        if imagen and max(imagen.size) < MEDIDA_VISTA:
+            impreso = [medida * ESCALA_FORMATO[self.formato] / 25.4 for medida in MEDIDA_CARA]
+            escala = self.caras[cara]["adjustment"].get("scale", 1)
+            puntos = max(imagen.width / impreso[0], imagen.height / impreso[1]) / escala
+            if puntos < PUNTOS_MINIMOS:
+                return [f"⚠ La imagen de {cara} es chica: impresa en {self.formato} puede verse borrosa."]
+        return []
 
     def _avisos_texto(self, cara, tamano, entra):
         """Avisa si un texto no entra o si se va a imprimir demasiado chico"""

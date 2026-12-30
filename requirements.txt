@@ -9,6 +9,9 @@ Pillow>=10.1.0
 reportlab>=4.0.0
 pypdf>=5.2.0,<6
 
+# Certificados para buscar los datos del libro en internet
+certifi
+
 # poppler-utils es requerido para pdf2image pero debe instalarse por separado
 # En Windows: descargar de https://github.com/oschwartz10612/poppler-windows/releases/
 # En Linux: sudo apt-get install poppler-utils
