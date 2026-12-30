@@ -1,156 +1,164 @@
 """
-Plantillas para generar tapa y contratapa.
+Generación de tapa y contratapa con plantillas.
 
+Cada plantilla es un archivo JSON de la carpeta plantillas/ (formato en plantillas/LEEME.md).
 Las caras se dibujan en proporción A4: todas las celdas del booklet (A5 a A8) la comparten,
-así que la tapa ocupa la página completa. Las medidas están en mm sobre una A4 (210 x 297).
+así que la tapa ocupa la página completa.
+
+El lomo se dibuja acostado y se gira. Solo sale en el pliego de tapa (core/cover_sheet.py).
 """
+import json
 import logging
 import os
 from functools import lru_cache
 
 from PIL import Image, ImageOps
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QTransform
 
-ANCHO_PX = 1654  # A4 a 200 dpi
-ALTO_PX = 2339
-PX_POR_MM = ANCHO_PX / 210
-PX_POR_PT = 200 / 72
+from .image_transform_utils import ubicar_imagen
+
+CARPETA_PLANTILLAS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plantillas")
+
+PUNTOS_POR_PULGADA = 200
+PX_POR_MM = 1654 / 210
+PX_POR_PT = PUNTOS_POR_PULGADA / 72
+MEDIDA_CARA = (210, 297)
 TEXTO_MINIMO_PT = 8
 
-PLANTILLAS = {
-    "clasica": {
-        "nombre": "Clásica centrada",
-        "usa_imagen": True,
-        "colores": {"color_fondo": "#f7f1e3", "color_texto": "#2b2b2b", "color_acento": "#8c2f2b"}
-    },
-    "imagen": {
-        "nombre": "Imagen completa con franja",
-        "usa_imagen": True,
-        "colores": {"color_fondo": "#14213d", "color_texto": "#ffffff", "color_acento": "#fca311"}
-    },
-    "minimal": {
-        "nombre": "Minimal tipográfica",
-        "usa_imagen": False,
-        "colores": {"color_fondo": "#ffffff", "color_texto": "#111111", "color_acento": "#d62828"}
+COLORES = ("color_fondo", "color_texto", "color_acento")
+CAMPOS = ("titulo", "subtitulo", "autor", "texto_contratapa", "creditos")
+ALINEACIONES = {
+    "izquierda": Qt.AlignmentFlag.AlignLeft, "centro": Qt.AlignmentFlag.AlignHCenter,
+    "derecha": Qt.AlignmentFlag.AlignRight, "arriba": Qt.AlignmentFlag.AlignTop,
+    "medio": Qt.AlignmentFlag.AlignVCenter, "abajo": Qt.AlignmentFlag.AlignBottom
+}
+
+# Para las plantillas que no definen su lomo
+LOMO_SIMPLE = [
+    {"tipo": "texto", "campo": "titulo", "caja": [15, 12, 175, 76], "tamano": 40,
+     "alinear": "centro medio", "negrita": True},
+    {"tipo": "texto", "campo": "autor", "caja": [198, 18, 85, 64], "tamano": 24, "alinear": "centro medio"}
+]
+
+PLANTILLAS = {}
+ERRORES_PLANTILLAS = []
+
+
+def cargar_plantillas():
+    """Lee la carpeta de plantillas. Las que tienen errores se saltean y se informan"""
+    PLANTILLAS.clear()
+    ERRORES_PLANTILLAS.clear()
+    encontradas = {}
+    archivos = os.listdir(CARPETA_PLANTILLAS) if os.path.isdir(CARPETA_PLANTILLAS) else []
+    for archivo in sorted(archivos):
+        clave, extension = os.path.splitext(archivo)
+        if extension.lower() != ".json":
+            continue
+        try:
+            with open(os.path.join(CARPETA_PLANTILLAS, archivo), encoding="utf-8-sig") as f:
+                plantilla = json.load(f)
+            _validar(plantilla)
+            encontradas[clave] = plantilla
+        except Exception as e:
+            logging.error(f"Plantilla {archivo} con errores: {e}")
+            ERRORES_PLANTILLAS.append(f"{archivo}: {e}")
+    PLANTILLAS.update(sorted(encontradas.items(), key=lambda p: (p[1].get("orden", 999), p[1]["nombre"])))
+
+
+def _validar(plantilla):
+    """Comprueba que la plantilla se pueda dibujar; lanza ValueError si no"""
+    if not plantilla.get("nombre"):
+        raise ValueError("falta el nombre")
+    for color in COLORES:
+        if not QColor(plantilla.get("colores", {}).get(color, "")).isValid():
+            raise ValueError(f"{color} no es un color válido")
+    for cara in ("tapa", "contratapa", "lomo"):
+        for elemento in plantilla.get(cara, []):
+            tipo = elemento.get("tipo")
+            if tipo not in (("rectangulo", "texto") if cara == "lomo" else ("rectangulo", "marco", "imagen", "texto")):
+                raise ValueError(f"tipo desconocido: {tipo}")
+            caja = elemento.get("caja")
+            if tipo != "marco" and not (
+                isinstance(caja, list) and len(caja) == 4
+                and all(isinstance(n, (int, float)) for n in caja) and min(caja[2:]) > 0
+            ):
+                raise ValueError(f"{tipo} necesita una caja con 4 números")
+            if tipo == "marco" and not isinstance(elemento.get("margen"), (int, float)):
+                raise ValueError("marco necesita un margen")
+            if tipo == "texto" and elemento.get("campo") not in CAMPOS:
+                raise ValueError(f"campo desconocido: {elemento.get('campo')}")
+            if f"color_{elemento.get('color', 'texto')}" not in COLORES:
+                raise ValueError(f"color desconocido: {elemento['color']}")
+            for palabra in elemento.get("alinear", "").split():
+                if palabra not in ALINEACIONES:
+                    raise ValueError(f"alineación desconocida: {palabra}")
+
+
+def completar_datos(datos=None):
+    """Completa los datos faltantes; si la plantilla ya no existe, usa la primera"""
+    completos = {
+        "plantilla": None, "imagen": None, "ajuste_imagen": {},
+        "fuente_titulo": "Georgia", "fuente_texto": "Georgia", "tamano_texto": 20,
+        **{campo: "" for campo in CAMPOS}, **(datos or {})
     }
-}
-
-DATOS_INICIALES = {
-    "plantilla": "clasica",
-    "titulo": "",
-    "subtitulo": "",
-    "autor": "",
-    "imagen": None,
-    "texto_contratapa": "",
-    "creditos": "",
-    "fuente_titulo": "Georgia",
-    "fuente_texto": "Georgia",
-    "tamano_texto": 20,
-    **PLANTILLAS["clasica"]["colores"]
-}
-
-CENTRO = Qt.AlignmentFlag.AlignHCenter
-IZQUIERDA = Qt.AlignmentFlag.AlignLeft
-ARRIBA = Qt.AlignmentFlag.AlignTop
-MEDIO = Qt.AlignmentFlag.AlignVCenter
-ABAJO = Qt.AlignmentFlag.AlignBottom
-
-
-def completar_datos(datos):
-    """Completa los datos faltantes y descarta una plantilla desconocida"""
-    completos = {**DATOS_INICIALES, **(datos or {})}
     if completos["plantilla"] not in PLANTILLAS:
-        completos["plantilla"] = "clasica"
-    return completos
+        completos["plantilla"] = next(iter(PLANTILLAS), None)
+    plantilla = PLANTILLAS.get(completos["plantilla"], {})
+    iniciales = plantilla.get("colores", dict(zip(COLORES, ("#ffffff", "#000000", "#000000"))))
+    return {**iniciales, **completos}
 
 
-def generar_tapa(datos):
-    """Genera la tapa como imagen PIL"""
-    return _a_pil(componer_tapa(datos))
+def generar_cara(datos, cara):
+    """Genera "tapa" o "contratapa" como imagen PIL"""
+    return _a_pil(componer_cara(datos, cara)[0])
 
 
-def generar_contratapa(datos):
-    """Genera la contratapa como imagen PIL"""
-    return _a_pil(componer_contratapa(datos)[0])
+def generar_lomo(datos, ancho, sentido="sube"):
+    """Genera el lomo como imagen PIL (ver componer_lomo)"""
+    return _a_pil(componer_lomo(datos, ancho, sentido)[0])
 
 
-def componer_tapa(datos):
-    """Dibuja la tapa y retorna un QImage"""
-    d = completar_datos(datos)
-    lienzo, p = _nuevo_lienzo(d)
-    texto, acento = QColor(d["color_texto"]), QColor(d["color_acento"])
-    imagen = _imagen_de(d)
-
-    if d["plantilla"] == "clasica":
-        _marco(p, acento)
-        # Sin imagen, el bloque del título baja hacia el centro de la página
-        y = 40 if imagen else 75
-        _texto(p, (25, y, 160, 62), d["titulo"], d["fuente_titulo"], 48, texto, CENTRO | ABAJO, negrita=True)
-        p.fillRect(_rect(85, y + 67, 40, 1), acento)
-        _texto(p, (30, y + 73, 150, 24), d["subtitulo"], d["fuente_texto"], 20, texto, CENTRO | ARRIBA, cursiva=True)
-        if imagen:
-            _dibujar_imagen(p, imagen, _rect(45, 142, 120, 95), recortar=False)
-        _texto(p, (25, 246, 160, 24), d["autor"], d["fuente_texto"], 22, texto, CENTRO | MEDIO)
-
-    elif d["plantilla"] == "imagen":
-        if imagen:
-            _dibujar_imagen(p, imagen, _rect(0, 0, 210, 297), recortar=True)
-        p.fillRect(_rect(0, 180, 210, 85), _con_opacidad(d["color_fondo"], 0.82))
-        p.fillRect(_rect(0, 180, 210, 2), acento)
-        _texto(p, (18, 188, 174, 40), d["titulo"], d["fuente_titulo"], 44, texto, IZQUIERDA | MEDIO, negrita=True)
-        _texto(p, (18, 230, 174, 14), d["subtitulo"], d["fuente_texto"], 18, texto, IZQUIERDA | MEDIO)
-        _texto(p, (18, 247, 174, 12), d["autor"], d["fuente_texto"], 18, acento, IZQUIERDA | MEDIO, negrita=True)
-
-    else:
-        _texto(p, (20, 30, 170, 120), d["titulo"], d["fuente_titulo"], 72, texto, IZQUIERDA | ABAJO, negrita=True)
-        p.fillRect(_rect(20, 158, 45, 4), acento)
-        _texto(p, (20, 170, 160, 40), d["subtitulo"], d["fuente_texto"], 24, texto, IZQUIERDA | ARRIBA)
-        _texto(p, (20, 250, 170, 22), d["autor"], d["fuente_texto"], 22, texto, IZQUIERDA | ABAJO)
-
-    p.end()
-    return lienzo
+def _a_pil(lienzo):
+    return Image.frombytes(
+        "RGBA", (lienzo.width(), lienzo.height()), bytes(lienzo.constBits())
+    ).convert("RGB")
 
 
-def componer_contratapa(datos):
+def componer_lomo(datos, ancho, sentido="sube"):
     """
-    Dibuja la contratapa.
-
+    Dibuja el lomo.
+    
+    Args:
+        ancho: En mm, a escala de una A4 (como el resto de las medidas)
+        sentido: "sube" si se lee de abajo hacia arriba; "baja" si es al revés
+        
     Returns:
-        (QImage, tamaño usado en pt sobre A4, True si el texto entra completo)
+        (QImage, tamaño en pt del texto más chico o None si no hay, True si todo el texto entra)
     """
     d = completar_datos(datos)
-    lienzo, p = _nuevo_lienzo(d)
-    texto, acento = QColor(d["color_texto"]), QColor(d["color_acento"])
-    alineacion = IZQUIERDA
-
-    if d["plantilla"] == "clasica":
-        _marco(p, acento)
-        alineacion = CENTRO
-    elif d["plantilla"] == "imagen":
-        imagen = _imagen_de(d)
-        if imagen:
-            _dibujar_imagen(p, imagen, _rect(0, 0, 210, 297), recortar=True)
-            p.fillRect(_rect(0, 0, 210, 297), _con_opacidad(d["color_fondo"], 0.88))
-        p.fillRect(_rect(28, 38, 45, 2), acento)
-    else:
-        p.fillRect(_rect(28, 36, 45, 4), acento)
-
-    tamano, entra = _texto(
-        p, (28, 48, 154, 180), d["texto_contratapa"], d["fuente_texto"],
-        d["tamano_texto"], texto, alineacion | (MEDIO if alineacion == CENTRO else ARRIBA)
-    )
-    _, entran_creditos = _texto(
-        p, (28, 240, 154, 30), d["creditos"], d["fuente_texto"],
-        min(14, d["tamano_texto"]), texto, alineacion | ABAJO
-    )
-
+    lienzo, p = _nuevo_lienzo(d, (MEDIDA_CARA[1], ancho))
+    menor, entra_todo = None, True
+    for e in PLANTILLAS.get(d["plantilla"], {}).get("lomo", LOMO_SIMPLE):
+        x, arriba, largo, alto = e["caja"]
+        e = {**e, "caja": [x, arriba * ancho / 100, largo, alto * ancho / 100]}
+        color = QColor(d[f"color_{e.get('color', 'texto')}"])
+        if e["tipo"] == "rectangulo":
+            color.setAlphaF(e.get("opacidad", 1))
+            p.fillRect(_rect(*e["caja"]), color)
+        elif d[e["campo"]].strip():
+            tamano, entra = _texto(p, e, d, color, un_renglon=True)
+            entra_todo = entra_todo and entra
+            menor = tamano if menor is None else min(menor, tamano)
     p.end()
-    return lienzo, tamano, entra and entran_creditos
+    return lienzo.transformed(QTransform().rotate(-90 if sentido == "sube" else 90)), menor, entra_todo
 
 
-def _nuevo_lienzo(d):
-    lienzo = QImage(ANCHO_PX, ALTO_PX, QImage.Format.Format_RGBA8888)
+def _nuevo_lienzo(d, medida):
+    lienzo = QImage(
+        max(1, round(medida[0] * PX_POR_MM)), max(1, round(medida[1] * PX_POR_MM)),
+        QImage.Format.Format_RGBA8888
+    )
     lienzo.fill(QColor(d["color_fondo"]))
     p = QPainter(lienzo)
     p.setRenderHints(
@@ -160,87 +168,139 @@ def _nuevo_lienzo(d):
     return lienzo, p
 
 
+def componer_cara(datos, cara):
+    """
+    Dibuja una cara.
+    
+    Returns:
+        (QImage, tamaño en pt del texto ajustable o None si no hay, True si todo el texto entra)
+    """
+    d = completar_datos(datos)
+    lienzo, p = _nuevo_lienzo(d, MEDIDA_CARA)
+    imagen = abrir_imagen(d["imagen"])
+    tamano_ajustable, entra_todo = None, True
+    for e in _elementos(d, cara, imagen is not None):
+        color = QColor(d[f"color_{e.get('color', 'texto')}"])
+        if e["tipo"] == "rectangulo":
+            color.setAlphaF(e.get("opacidad", 1))
+            p.fillRect(_rect(*e["caja"]), color)
+        elif e["tipo"] == "marco":
+            m = e["margen"]
+            p.setPen(QPen(color, e.get("grosor", 0.5) * PX_POR_MM))
+            p.drawRect(_rect(m, m, MEDIDA_CARA[0] - 2 * m, MEDIDA_CARA[1] - 2 * m))
+        elif e["tipo"] == "imagen":
+            if imagen:
+                _dibujar_imagen(p, imagen, _rect(*e["caja"]), e.get("modo") == "cubrir", d["ajuste_imagen"])
+        else:
+            tamano, entra = _texto(p, e, d, color)
+            entra_todo = entra_todo and entra
+            if "tamano" not in e and d[e["campo"]].strip():
+                tamano_ajustable = tamano
+    
+    p.end()
+    return lienzo, tamano_ajustable, entra_todo
+
+
+def elemento_imagen(datos, cara):
+    """Retorna el elemento de imagen de una cara, o None si la plantilla no la usa ahí"""
+    return next((e for e in _elementos(completar_datos(datos), cara, True) if e["tipo"] == "imagen"), None)
+
+
+def _elementos(d, cara, hay_imagen):
+    """Elementos que corresponde dibujar según haya o no imagen"""
+    return [
+        e for e in PLANTILLAS.get(d["plantilla"], {}).get(cara, [])
+        if e.get("si_imagen") in (None, hay_imagen)
+    ]
+
+
 def _rect(x, y, ancho, alto):
     """Convierte un rectángulo de mm a píxeles"""
     return QRectF(x * PX_POR_MM, y * PX_POR_MM, ancho * PX_POR_MM, alto * PX_POR_MM)
 
 
-def _con_opacidad(color, opacidad):
-    resultado = QColor(color)
-    resultado.setAlphaF(opacidad)
-    return resultado
-
-
-def _marco(p, color):
-    """Marco doble de la plantilla clásica"""
-    for margen, grosor in ((12, 0.9), (14.5, 0.3)):
-        p.setPen(QPen(color, grosor * PX_POR_MM))
-        p.drawRect(_rect(margen, margen, 210 - 2 * margen, 297 - 2 * margen))
-
-
-def _texto(p, caja, contenido, familia, tamano_pt, color, alineacion, negrita=False, cursiva=False):
+def _texto(p, e, d, color, un_renglon=False):
     """
-    Dibuja texto dentro de una caja en mm, achicándolo si no entra.
-
+    Dibuja un elemento de texto, achicándolo si no entra en su caja. En un solo renglón, si
+    aun así no entra, no lo dibuja.
+    
     Returns:
         (tamaño usado en pt, True si entra completo)
     """
-    contenido = (contenido or "").strip()
+    # Los créditos y similares nunca superan el tamaño que el usuario eligió para el texto
+    tamano = e.get("tamano", d["tamano_texto"])
+    if e["campo"] == "creditos":
+        tamano = min(tamano, d["tamano_texto"])
+    contenido = d[e["campo"]].strip()
+    if un_renglon:
+        contenido = " ".join(contenido.split())
     if not contenido:
-        return tamano_pt, True
-
-    rect = _rect(*caja)
-    opciones = int(alineacion | Qt.TextFlag.TextWordWrap)
-    fuente = QFont(familia)
-    fuente.setBold(negrita)
-    fuente.setItalic(cursiva)
-
+        return tamano, True
+    
+    rect = _rect(*e["caja"])
+    alineacion = Qt.AlignmentFlag(0)
+    for palabra in e.get("alinear", "izquierda arriba").split():
+        alineacion |= ALINEACIONES[palabra]
+    opciones = int(alineacion | (Qt.TextFlag.TextSingleLine if un_renglon else Qt.TextFlag.TextWordWrap))
+    
+    fuente = QFont(d["fuente_" + e.get("fuente", "titulo" if e["campo"] == "titulo" else "texto")])
+    fuente.setBold(e.get("negrita", False))
+    fuente.setItalic(e.get("cursiva", False))
     while True:
-        fuente.setPixelSize(round(tamano_pt * PX_POR_PT))
+        fuente.setPixelSize(round(tamano * PX_POR_PT))
         ocupado = QFontMetricsF(fuente).boundingRect(rect, opciones, contenido)
         entra = ocupado.height() <= rect.height() and ocupado.width() <= rect.width()
-        if entra or tamano_pt <= TEXTO_MINIMO_PT:
+        if entra or tamano <= TEXTO_MINIMO_PT:
             break
-        tamano_pt -= 1
-
+        tamano -= 1
+    if un_renglon and not entra:
+        return tamano, False
+    
     p.save()
     p.setClipRect(rect)
     p.setFont(fuente)
     p.setPen(color)
     p.drawText(rect, opciones, contenido)
     p.restore()
-    return tamano_pt, entra
+    return tamano, entra
 
 
-def _dibujar_imagen(p, imagen, destino, recortar):
-    """Dibuja la imagen sin deformarla: recortada para cubrir el destino, o entera y centrada"""
-    escalas = (destino.width() / imagen.width(), destino.height() / imagen.height())
-    escala = max(escalas) if recortar else min(escalas)
-    ancho, alto = imagen.width() * escala, imagen.height() * escala
+def transformacion_imagen(ancho, alto, marco, ajuste, cubrir=False):
+    """QTransform que ubica una imagen (con origen en su centro) dentro del marco"""
+    escala, dx, dy = ubicar_imagen(ancho, alto, marco.width(), marco.height(), ajuste, cubrir)
+    # Qt aplica primero la escala (con los espejos), después el giro y al final el corrimiento
+    trans = QTransform()
+    trans.translate(marco.center().x() + dx, marco.center().y() + dy)
+    trans.rotate(ajuste.get("rotation", 0))
+    trans.scale(
+        -escala if ajuste.get("flip_h") else escala, -escala if ajuste.get("flip_v") else escala
+    )
+    return trans
+
+
+def _dibujar_imagen(p, imagen, destino, cubrir, ajuste):
     p.save()
     p.setClipRect(destino)
-    p.drawImage(
-        QRectF(destino.center().x() - ancho / 2, destino.center().y() - alto / 2, ancho, alto), imagen
-    )
+    p.setTransform(transformacion_imagen(imagen.width(), imagen.height(), destino, ajuste, cubrir), True)
+    p.drawImage(QRectF(-imagen.width() / 2, -imagen.height() / 2, imagen.width(), imagen.height()), imagen)
     p.restore()
 
 
-def _imagen_de(d):
-    """Retorna la imagen elegida, o None si no hay, no se usa o no se puede abrir"""
-    ruta = d["imagen"]
-    if not ruta or not PLANTILLAS[d["plantilla"]]["usa_imagen"] or not os.path.exists(ruta):
+def abrir_imagen(ruta):
+    """Abre una imagen como QImage, o retorna None si no hay o no se puede abrir"""
+    if not ruta or not os.path.exists(ruta):
         return None
-    return cargar_imagen(ruta, os.path.getmtime(ruta))
+    return _abrir_imagen(ruta, os.path.getmtime(ruta))
 
 
 @lru_cache(maxsize=2)
-def cargar_imagen(ruta, _modificada):
-    """Abre una imagen como QImage (la fecha evita usar una versión vieja del archivo)"""
+def _abrir_imagen(ruta, _modificada):
+    """La fecha en la clave evita usar una versión vieja del archivo"""
     try:
         with Image.open(ruta) as original:
             # Respetar la orientación de las fotos de celular
             img = ImageOps.exif_transpose(original)
-            img.thumbnail((ALTO_PX, ALTO_PX))
+            img.thumbnail((2400, 2400))
             img = img.convert("RGBA")
         return QImage(img.tobytes(), img.width, img.height, QImage.Format.Format_RGBA8888).copy()
     except Exception as e:
@@ -248,7 +308,4 @@ def cargar_imagen(ruta, _modificada):
         return None
 
 
-def _a_pil(lienzo):
-    return Image.frombytes(
-        "RGBA", (lienzo.width(), lienzo.height()), bytes(lienzo.constBits())
-    ).convert("RGB")
+cargar_plantillas()

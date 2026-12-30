@@ -1,314 +1,142 @@
+"""
+Vista de una página con sus ajustes, para "Ajustar PDF"
+"""
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, 
-    QSlider, QCheckBox, QGraphicsView, QGraphicsScene, QGraphicsPixmapItem,
-    QFrame, QSpinBox, QGraphicsRectItem, QGraphicsDropShadowEffect,
-    QDoubleSpinBox
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGraphicsView, QGraphicsScene,
+    QGraphicsPixmapItem, QFrame, QSpinBox, QGraphicsRectItem, QGraphicsDropShadowEffect
 )
-from PySide6.QtCore import Qt, Signal, QRectF, QTimer
-from PySide6.QtGui import QImage, QPixmap, QTransform, QColor, QPen, QPainterPath
-from core.image_transform_utils import aplanar, tamano_pagina, tamano_girado
-from .custom_widgets import ResetSlider
+from PySide6.QtCore import Qt, QRectF, QTimer
+from PySide6.QtGui import QColor, QPen, QPainterPath, QTransform
+from core.image_transform_utils import tamano_pagina, ubicar_imagen
+from .custom_widgets import ResetSlider, pil_a_pixmap
+from .image_adjust_panel import ImageAdjustPanel
+
+
+class ImagenMovible(QGraphicsPixmapItem):
+    """Imagen que se arrastra con el mouse y avisa su nueva posición"""
+    def __init__(self, pixmap, al_mover):
+        super().__init__(pixmap)
+        self.al_mover = al_mover
+        self.setFlag(QGraphicsPixmapItem.GraphicsItemFlag.ItemIsMovable)
+        self.setFlag(QGraphicsPixmapItem.GraphicsItemFlag.ItemSendsGeometryChanges)
+        self.setCursor(Qt.CursorShape.SizeAllCursor)
+    
+    def itemChange(self, change, value):
+        if change == QGraphicsPixmapItem.GraphicsItemChange.ItemPositionHasChanged:
+            self.al_mover(self.pos())
+        return super().itemChange(change, value)
 
 
 class PDFAdjustmentWidget(QWidget):
-    """
-    Diálogo para ajustar las páginas del PDF (Rotación, Espejo, Escala).
-    Proporciona vista previa en tiempo real.
-    """
+    """Ajusta las páginas del PDF (giro, espejo, escala y posición) con vista en tiempo real"""
+    
     def __init__(self, pages=None, current_config=None, parent=None):
         super().__init__(parent)
-        
-        # Datos
         self.pages = pages if pages else []
         self.current_page_index = 0
+        self.ubicando = False  # True mientras el programa (no el mouse) mueve la imagen
         
-        # Configuración inicial
-        if current_config:
-            self.config = current_config.copy()
-        else:
-            self.config = {
-                'rotation': 0,
-                'flip_h': False,
-                'flip_v': False,
-                'scale': 1.0
-            }
-            
-        self.init_ui()
+        self.init_ui(current_config)
         self.load_current_page()
-        
-    def init_ui(self):
-        main_layout = QHBoxLayout()
+    
+    def init_ui(self, current_config):
+        main_layout = QHBoxLayout(self)
         
         # --- VISTA PREVIA (IZQUIERDA/CENTRO) ---
         viewport_layout = QVBoxLayout()
         self.scene = QGraphicsScene()
         self.view = QGraphicsView(self.scene)
-        self.view.setBackgroundBrush(QColor("#404040")) # Dark Gray Background
+        self.view.setBackgroundBrush(QColor("#404040"))
         self.view.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         viewport_layout.addWidget(self.view)
         
-        nota = QLabel("El marco rojo es el borde de la página. Lo que queda afuera no se imprime.")
+        nota = QLabel(
+            "Arrastrá la imagen para ubicarla. El marco rojo es el borde de la página: "
+            "lo que queda afuera no se imprime."
+        )
         nota.setAlignment(Qt.AlignmentFlag.AlignCenter)
         viewport_layout.addWidget(nota)
-        
         main_layout.addLayout(viewport_layout, stretch=1)
         
         # --- PANEL DERECHO (CONTROLES) ---
         panel_controls = QFrame()
         panel_controls.setFrameShape(QFrame.Shape.StyledPanel)
-        panel_controls.setFixedWidth(300)
+        panel_controls.setFixedWidth(340)
         layout_controls = QVBoxLayout(panel_controls)
         
-        # Titulo
         lbl_title = QLabel("Ajustes de Página")
         lbl_title.setStyleSheet("font-size: 14px; font-weight: bold;")
         layout_controls.addWidget(lbl_title)
-        layout_controls.addSpacing(15)
         
-        # 1. Rotación
-        layout_controls.addWidget(QLabel("Rotación:"))
-        self.slider_rotation = ResetSlider(Qt.Orientation.Horizontal, default_value=0)
-        self.slider_rotation.setRange(-180, 180) 
-        self.slider_rotation.setValue(0)
-        self.slider_rotation.valueChanged.connect(self.on_rotation_slider_changed)
-        layout_controls.addWidget(self.slider_rotation)
+        self.panel = ImageAdjustPanel(current_config)
+        self.panel.cambiado.connect(self.update_view_transform)
+        layout_controls.addWidget(self.panel)
+        layout_controls.addSpacing(20)
         
-        self.spin_rotation = QDoubleSpinBox()
-        self.spin_rotation.setRange(-180.0, 180.0)
-        self.spin_rotation.setSingleStep(1.0)
-        self.spin_rotation.setDecimals(1)
-        self.spin_rotation.setSuffix("°")
-        self.spin_rotation.setValue(0.0)
-        self.spin_rotation.valueChanged.connect(self.on_rotation_spin_changed)
-        layout_controls.addWidget(self.spin_rotation)
-        layout_controls.addSpacing(10)
-        
-        # 2. Espejo
-        layout_controls.addWidget(QLabel("Espejo:"))
-        flip_layout = QHBoxLayout()
-        self.check_flip_h = QCheckBox("Horizontal")
-        self.check_flip_h.toggled.connect(self.on_transform_changed)
-        flip_layout.addWidget(self.check_flip_h)
-        
-        self.check_flip_v = QCheckBox("Vertical")
-        self.check_flip_v.toggled.connect(self.on_transform_changed)
-        flip_layout.addWidget(self.check_flip_v)
-        layout_controls.addLayout(flip_layout)
-        layout_controls.addSpacing(10)
-        
-        # 3. Escala
-        layout_controls.addWidget(QLabel("Escala:"))
-        self.slider_scale = ResetSlider(Qt.Orientation.Horizontal, default_value=100)
-        self.slider_scale.setRange(10, 500)
-        self.slider_scale.setValue(100)
-        self.slider_scale.valueChanged.connect(self.on_scale_slider_changed)
-        layout_controls.addWidget(self.slider_scale)
-        
-        self.spin_scale = QDoubleSpinBox()
-        self.spin_scale.setRange(0.10, 5.00)
-        self.spin_scale.setSingleStep(0.10)
-        self.spin_scale.setDecimals(2)
-        self.spin_scale.setSuffix("x")
-        self.spin_scale.setValue(1.00)
-        self.spin_scale.valueChanged.connect(self.on_scale_spin_changed)
-        layout_controls.addWidget(self.spin_scale)
-        layout_controls.addSpacing(15)
-        
-        # 4. Restablecer
-        btn_reset = QPushButton("Restablecer")
-        btn_reset.clicked.connect(self.reset_controls)
-        layout_controls.addWidget(btn_reset)
-        
-        # DIVIDER
-        layout_controls.addSpacing(15)
-        line = QFrame()
-        line.setFrameShape(QFrame.Shape.HLine)
-        line.setFrameShadow(QFrame.Shadow.Sunken)
-        layout_controls.addWidget(line)
-        layout_controls.addSpacing(15)
-        
-        # 5. Zoom Vista
         layout_controls.addWidget(QLabel("Zoom Vista:"))
         self.slider_zoom_view = ResetSlider(Qt.Orientation.Horizontal, default_value=100)
-        self.slider_zoom_view.setRange(10, 500)
-        self.slider_zoom_view.setValue(100)
-        self.slider_zoom_view.valueChanged.connect(self.on_zoom_slider_changed)
-        layout_controls.addWidget(self.slider_zoom_view)
-        
         self.spin_zoom_view = QSpinBox()
-        self.spin_zoom_view.setRange(10, 500)
         self.spin_zoom_view.setSingleStep(10)
         self.spin_zoom_view.setSuffix("%")
-        self.spin_zoom_view.setValue(100)
-        self.spin_zoom_view.valueChanged.connect(self.on_zoom_spin_changed)
-        layout_controls.addWidget(self.spin_zoom_view)
+        for control in (self.slider_zoom_view, self.spin_zoom_view):
+            control.setRange(10, 500)
+            control.setValue(100)
+            control.valueChanged.connect(self.apply_zoom)
+            layout_controls.addWidget(control)
         
         btn_fit = QPushButton("Ajustar a Pantalla")
         btn_fit.clicked.connect(self.fit_view)
         layout_controls.addWidget(btn_fit)
-        
         layout_controls.addSpacing(20)
         
-        # 6. Navegación
         layout_controls.addWidget(QLabel("Navegación:"))
         nav_layout = QHBoxLayout()
         self.btn_prev = QPushButton("<")
         self.btn_prev.setFixedSize(40, 30)
         self.btn_prev.clicked.connect(self.prev_page)
         nav_layout.addWidget(self.btn_prev)
-        
         self.lbl_page = QLabel("1 / 1")
         self.lbl_page.setAlignment(Qt.AlignmentFlag.AlignCenter)
         nav_layout.addWidget(self.lbl_page)
-        
         self.btn_next = QPushButton(">")
         self.btn_next.setFixedSize(40, 30)
         self.btn_next.clicked.connect(self.next_page)
         nav_layout.addWidget(self.btn_next)
-        
         layout_controls.addLayout(nav_layout)
         
         layout_controls.addStretch()
-        
-        
         main_layout.addWidget(panel_controls)
-        
-        self.setLayout(main_layout)
-        
-        # Inicializar controles con config
-        self.update_controls_from_config()
-
+    
     def showEvent(self, event):
         super().showEvent(event)
         # Ajustar vista inicial cuando se muestra el diálogo
         QTimer.singleShot(50, self.fit_view)
-
-    def on_zoom_slider_changed(self, value):
-        self.spin_zoom_view.blockSignals(True)
-        self.spin_zoom_view.setValue(value)
-        self.spin_zoom_view.blockSignals(False)
-        self.apply_zoom(value)
-
-    def on_zoom_spin_changed(self, value):
-        self.slider_zoom_view.blockSignals(True)
-        self.slider_zoom_view.setValue(value)
-        self.slider_zoom_view.blockSignals(False)
-        self.apply_zoom(value)
-
+    
     def apply_zoom(self, value):
-        factor = value / 100.0
+        self._mostrar_zoom(value)
         self.view.resetTransform()
-        self.view.scale(factor, factor)
-
+        self.view.scale(value / 100.0, value / 100.0)
+    
     def fit_view(self):
         if hasattr(self, 'page_container'):
             self.view.fitInView(self.page_container, Qt.AspectRatioMode.KeepAspectRatio)
-            # Sincronizar slider
-            current_scale = self.view.transform().m11()
-            val = int(current_scale * 100)
-            
-            self.spin_zoom_view.blockSignals(True)
-            self.slider_zoom_view.blockSignals(True)
-            
-            self.spin_zoom_view.setValue(val)
-            self.slider_zoom_view.setValue(val)
-            
-            self.spin_zoom_view.blockSignals(False)
-            self.slider_zoom_view.blockSignals(False)
-
-    def update_controls_from_config(self):
-        # Rotation
-        self.spin_rotation.blockSignals(True)
-        self.slider_rotation.blockSignals(True)
-        
-        val = self.config.get('rotation', 0)
-        self.spin_rotation.setValue(val)
-        self.slider_rotation.setValue(int(val))
-        
-        self.spin_rotation.blockSignals(False)
-        self.slider_rotation.blockSignals(False)
-        
-        # Flip
-        # Leer ambos antes: el primer setChecked emite toggled y pisa la configuración
-        flip_h, flip_v = self.config['flip_h'], self.config['flip_v']
-        self.check_flip_h.setChecked(flip_h)
-        self.check_flip_v.setChecked(flip_v)
-        
-        # Scale
-        self.spin_scale.blockSignals(True)
-        self.slider_scale.blockSignals(True)
-        self.spin_scale.setValue(self.config['scale'])
-        self.slider_scale.setValue(int(self.config['scale'] * 100))
-        self.spin_scale.blockSignals(False)
-        self.slider_scale.blockSignals(False)
-
-    def reset_controls(self):
-        self.config = {
-            'rotation': 0,
-            'flip_h': False,
-            'flip_v': False,
-            'scale': 1.0
-        }
-        self.update_controls_from_config()
-        self.load_current_page() # Refresh view
-
-    def on_rotation_slider_changed(self, value):
-        self.spin_rotation.blockSignals(True)
-        self.spin_rotation.setValue(float(value))
-        self.spin_rotation.blockSignals(False)
-        self.config['rotation'] = float(value)
-        self.update_view_transform()
-
-    def on_rotation_spin_changed(self, value):
-        self.slider_rotation.blockSignals(True)
-        self.slider_rotation.setValue(int(value))
-        self.slider_rotation.blockSignals(False)
-        self.config['rotation'] = value
-        self.update_view_transform()
-
-    def on_scale_slider_changed(self, value):
-        scale = value / 100.0
-        self.spin_scale.blockSignals(True)
-        self.spin_scale.setValue(scale)
-        self.spin_scale.blockSignals(False)
-        self.config['scale'] = scale
-        self.update_view_transform()
-
-    def on_scale_spin_changed(self, value):
-        slider_val = int(value * 100)
-        self.slider_scale.blockSignals(True)
-        self.slider_scale.setValue(slider_val)
-        self.slider_scale.blockSignals(False)
-        self.config['scale'] = value
-        self.update_view_transform()
-
-    def on_transform_changed(self):
-        self.config['flip_h'] = self.check_flip_h.isChecked()
-        self.config['flip_v'] = self.check_flip_v.isChecked()
-        self.update_view_transform()
-
+            self._mostrar_zoom(int(self.view.transform().m11() * 100))
+    
+    def _mostrar_zoom(self, value):
+        for control in (self.slider_zoom_view, self.spin_zoom_view):
+            control.blockSignals(True)
+            control.setValue(value)
+            control.blockSignals(False)
+    
     def load_current_page(self):
         if not self.pages:
             return
-            
-        pil_img = self.pages[self.current_page_index]
         
-        # Convert PIL to QPixmap
-        pil_img = aplanar(pil_img)
-        
-        data = pil_img.tobytes("raw", "RGB")
-        width, height = pil_img.width, pil_img.height
-        bytes_per_line = width * 3  # RGB888 is 3 bytes per pixel
-        
-        # Create QImage with explicit bytesPerLine to avoid alignment crashes
-        # Then .copy() creates a deep copy, decoupling from 'data' and ensuring memory safety
-        qimage = QImage(data, width, height, bytes_per_line, QImage.Format.Format_RGB888).copy()
-        pixmap = QPixmap.fromImage(qimage)
-        
+        pixmap = pil_a_pixmap(self.pages[self.current_page_index])
         self.scene.clear()
         
         # Página real, centrada en 0,0
-        w, h = tamano_pagina(width, height)
+        w, h = tamano_pagina(pixmap.width(), pixmap.height())
         self.tamano_marco = (w, h)
         pagina = QRectF(-w/2, -h/2, w, h)
         
@@ -323,8 +151,8 @@ class PDFAdjustmentWidget(QWidget):
         self.scene.addItem(self.page_container)
         
         # Imagen: es lo único que se mueve con los ajustes
-        self.image_item = QGraphicsPixmapItem(pixmap)
-        self.image_item.setOffset(-width/2, -height/2)
+        self.image_item = ImagenMovible(pixmap, self.on_imagen_arrastrada)
+        self.image_item.setOffset(-pixmap.width()/2, -pixmap.height()/2)
         self.image_item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
         self.scene.addItem(self.image_item)
         
@@ -338,79 +166,46 @@ class PDFAdjustmentWidget(QWidget):
         pen_marco.setCosmetic(True)  # Mismo grosor con cualquier zoom
         self.scene.addRect(pagina, pen_marco)
         
-        # Center view initial with margin
         self.view.setSceneRect(QRectF(-w, -h, w*2, h*2))
-        
-        # Apply current transforms visually
         self.update_view_transform()
         
-        # Update Nav Labels
         self.lbl_page.setText(f"Página {self.current_page_index + 1} de {len(self.pages)}")
         self.btn_prev.setEnabled(self.current_page_index > 0)
         self.btn_next.setEnabled(self.current_page_index < len(self.pages) - 1)
-
+    
     def update_view_transform(self):
         """Ubica la imagen en la página con la misma cuenta que apply_image_adjustments"""
         if not hasattr(self, 'image_item'):
             return
         
-        rot = self.config['rotation']
+        config = self.panel.config
         pixmap = self.image_item.pixmap()
-        ancho, alto = tamano_girado(pixmap.width(), pixmap.height(), rot)
-        pagina_w, pagina_h = self.tamano_marco
-        escala = min(pagina_w / ancho, pagina_h / alto) * self.config['scale']
+        escala, dx, dy = ubicar_imagen(pixmap.width(), pixmap.height(), *self.tamano_marco, config)
         
         # Qt aplica primero la escala (con los espejos) y después el giro
         trans = QTransform()
-        trans.rotate(rot)
-        trans.scale(
-            -escala if self.config['flip_h'] else escala,
-            -escala if self.config['flip_v'] else escala
-        )
+        trans.rotate(config['rotation'])
+        trans.scale(-escala if config['flip_h'] else escala, -escala if config['flip_v'] else escala)
         self.image_item.setTransform(trans)
-
+        
+        self.ubicando = True
+        self.image_item.setPos(dx, dy)
+        self.ubicando = False
+    
+    def on_imagen_arrastrada(self, pos):
+        """Pasa al panel la posición elegida con el mouse"""
+        if not self.ubicando:
+            self.panel.mover(pos.x() / self.tamano_marco[0] * 100, pos.y() / self.tamano_marco[1] * 100)
+    
     def prev_page(self):
         if self.current_page_index > 0:
             self.current_page_index -= 1
             self.load_current_page()
-
+    
     def next_page(self):
         if self.current_page_index < len(self.pages) - 1:
             self.current_page_index += 1
             self.load_current_page()
     
     def get_config(self):
-        return self.config
-
-    def set_pages(self, pages, page_index=0):
-        """Establece las páginas y muestra la indicada (limitada al rango disponible)"""
-        self.pages = pages
-        self.current_page_index = max(0, min(page_index, len(pages) - 1))
-        
-        if not pages:
-            # Vaciar la vista y olvidar los elementos que la escena acaba de destruir
-            self.scene.clear()
-            for nombre in ("page_container", "image_item"):
-                if hasattr(self, nombre):
-                    delattr(self, nombre)
-            self.lbl_page.setText("1 / 1")
-            return
-        
-        self.load_current_page()
-        
-        # Ajustar zoom automáticamente después de cargar
-        QTimer.singleShot(100, self.fit_view)
-
-    def set_config(self, config):
-        """Establece la configuración y actualiza controles"""
-        if config:
-            self.config = config.copy()
-        else:
-            self.config = {
-                'rotation': 0,
-                'flip_h': False,
-                'flip_v': False,
-                'scale': 1.0
-            }
-        self.update_controls_from_config()
-        self.update_view_transform()
+        return self.panel.config

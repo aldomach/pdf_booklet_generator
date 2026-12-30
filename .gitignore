@@ -91,6 +91,7 @@ $RECYCLE.BIN/
 *.json
 !package.json
 !.amds.json
+!plantillas/*.json
 
 # Archivos de configuración local específicos del usuario
 config_local.*

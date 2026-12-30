@@ -1,360 +1,579 @@
 """
-Diálogo de configuración de inserción de tapa y contratapa
+Ventana única de tapa, contratapa y lomo: usar una imagen o PDF, o crearlos con una plantilla
 """
-import os
 import copy
 import logging
+import os
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel, QPushButton,
-    QCheckBox, QSpinBox, QDialogButtonBox, QFileDialog, QTabWidget, QWidget
+    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox, QLabel, QLineEdit, QPlainTextEdit,
+    QPushButton, QCheckBox, QRadioButton, QComboBox, QFontComboBox, QSpinBox, QColorDialog,
+    QDialogButtonBox, QDoubleSpinBox, QFileDialog, QMessageBox, QScrollArea, QTabBar, QWidget, QFrame
 )
-from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QColor # Not needed actually, widget handles it
+from PySide6.QtCore import Qt, QRectF, QTimer
+from PySide6.QtGui import QColor, QFont, QPixmap
 from PIL import Image
-from pdf2image import convert_from_path
-from core.cover_templates import PLANTILLAS, completar_datos, generar_tapa, generar_contratapa
-from ui.widgets.pdf_adjustment_widget import PDFAdjustmentWidget
-from ui.dialogs.cover_generator_dialog import CoverGeneratorDialog
 
+from config.blank_insertion import usa_plantilla
+from core.cover_sheet import ESCALA_FORMATO, ancho_lomo_sugerido, crear_pliego_tapa
+from core.cover_templates import (
+    MEDIDA_CARA, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, completar_datos,
+    componer_cara, componer_lomo, elemento_imagen, transformacion_imagen
+)
+from core.image_transform_utils import apply_image_adjustments
+from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf
+from ui.widgets.cover_faces_view import CoverFacesView
+from ui.widgets.custom_widgets import pil_a_pixmap
+from ui.widgets.image_adjust_panel import ImageAdjustPanel
 
+CARAS = ("tapa", "contratapa")
+PESTANAS = (*CARAS, "lomo")
 
+# Claves de la configuración que cambian de nombre según la cara
+BLANCOS = {
+    "tapa": ("pagina_blanco_despues", "cantidad_blancos_despues", "Agregar página/s en blanco después"),
+    "contratapa": ("pagina_blanco_antes", "cantidad_blancos_antes", "Agregar página/s en blanco antes")
+}
+
+# Campos de la plantilla que se editan en cada cara
+CAMPOS_DE_CARA = {
+    "tapa": ("titulo", "subtitulo", "autor"),
+    "contratapa": ("texto_contratapa", "creditos", "tamano_texto"),
+    "lomo": ("titulo", "autor")
+}
+
+TEXTO_LEGIBLE_PT = 6
 
 
 class BlankInsertionDialog(QDialog):
-    """Diálogo para configurar la inserción de tapa y contratapa"""
-    
-    def __init__(self, current_config=None, parent=None, formato="A5"):
+    """Configura la tapa y la contratapa. Al aceptar, deja la configuración en self.result"""
+
+    def __init__(self, current_config=None, parent=None, formato="A5", paginas=0):
         super().__init__(parent)
+        self.setWindowTitle("Tapa y contratapa")
+        self.setMinimumSize(900, 600)
+        self.resize(1150, 740)
+
+        cargar_plantillas()  # Para tomar las que se agregaron con la app abierta
         self.formato = formato
-        self.setWindowTitle("Configurar Tapa y Contratapa")
-        self.setMinimumSize(1100, 800) # Más grande para acomodar los ajustes
-        self.resize(1100, 800)
-        
-        # Guardar configuración
-        if current_config is not None:
-            self.original_config = current_config
-            self.config = copy.deepcopy(current_config)
-        else:
-            self.original_config = {}
-            self.config = {
-                "modules": [],
-                "tapa": {
-                    "agregar": True,
-                    "archivo": None,
-                    "pagina_blanco_despues": True,
-                    "cantidad_blancos_despues": 1,
-                    "page_number": 1,
-                    "adjustment": {}
-                },
-                "contratapa": {
-                    "agregar": True,
-                    "archivo": None,
-                    "pagina_blanco_antes": True,
-                    "cantidad_blancos_antes": 1,
-                    "page_number": 1,
-                    "adjustment": {}
-                }
+        self.cantidad_paginas = paginas
+        self.original_config = current_config or {}
+        self.config = copy.deepcopy(self.original_config)
+        self.caras = {}
+        for cara in CARAS:
+            activar, cantidad, _ = BLANCOS[cara]
+            self.caras[cara] = {
+                "agregar": True, "archivo": None, "page_number": 1, "adjustment": {},
+                activar: True, cantidad: 1, **self.config.get(cara, {})
             }
-        
-        self.modules = self.config.get("modules", [])
-        self.tapa_config = self.config.get("tapa", {
-            "agregar": True,
-            "archivo": None,
-            "pagina_blanco_despues": True,
-            "cantidad_blancos_despues": 1,
-            "page_number": 1
-        })
-        # Asegurar que exista cantidad_blancos_despues
-        if "cantidad_blancos_despues" not in self.tapa_config:
-            self.tapa_config["cantidad_blancos_despues"] = 1
-            
-        self.contratapa_config = self.config.get("contratapa", {
-            "agregar": True,
-            "archivo": None,
-            "pagina_blanco_antes": True,
-            "cantidad_blancos_antes": 1,
-            "page_number": 1
-        })
-        # Asegurar que exista cantidad_blancos_antes
-        if "cantidad_blancos_antes" not in self.contratapa_config:
-            self.contratapa_config["cantidad_blancos_antes"] = 1
-        
+            self.caras[cara]["origen"] = "plantilla" if usa_plantilla(self.caras[cara]) else "archivo"
+
+        self.caras["lomo"] = {
+            "agregar": False, "ancho": 5.0, "sentido": "sube", **self.config.get("lomo", {}), "origen": "plantilla"
+        }
+
+        # Tapa, contratapa y lomo comparten los datos de la plantilla, para que combinen.
+        # Si había datos distintos, valen primero los que están en uso.
+        guardados = [c for c in self.caras.values() if c.get("plantilla")]
+        guardados.sort(key=lambda c: not usa_plantilla(c))
+        self.datos = completar_datos(copy.deepcopy(guardados[0]["plantilla"]) if guardados else None)
+
+        # Cantidad de páginas de cada archivo (0 si no hay o no se puede abrir)
+        self.imagenes = {}
+        self.paginas = {cara: self.abrir_archivo(cara) for cara in CARAS}
+        self.cara = "tapa"
+        self.mostrando = False  # True mientras se cargan los controles, para ignorar sus señales
+        self.inicio_arrastre = None
+
+        # Junta los cambios seguidos (escribir, arrastrar) en un solo redibujo
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(40)
+        self.timer.timeout.connect(self.actualizar_vista)
+
         self.init_ui()
-        self.actualizar_widgets()
-    
+        self.elegir_cara("tapa")
+
+    # Interfaz
     def init_ui(self):
         """Inicializa la interfaz del diálogo"""
         main_layout = QVBoxLayout(self)
-        
-        self.btn_plantilla = QPushButton("Crear con plantilla...")
-        self.btn_plantilla.clicked.connect(self.crear_con_plantilla)
-        main_layout.addWidget(self.btn_plantilla, alignment=Qt.AlignmentFlag.AlignLeft)
-        
-        # Tabs para Tapa y Contratapa
-        self.tabs = QTabWidget()
-        self.tabs.setStyleSheet("""
-            QTabWidget::pane {
-                border: 1px solid palette(mid);
-                background-color: palette(base);
-                border-radius: 4px;
-            }
-            QTabBar::tab {
-                padding: 10px 30px;
-                font-size: 13px;
-                font-weight: bold;
-                background-color: palette(window);
-                color: palette(window-text);
-                border-top-left-radius: 4px;
-                border-top-right-radius: 4px;
-                margin-right: 2px;
-            }
-            QTabBar::tab:selected {
-                background-color: palette(base);
-                border: 1px solid palette(mid);
-                border-bottom: 2px solid palette(highlight);
-            }
-        """)
-        
-        # Tab Tapa
-        self.tabs.addTab(self.create_tapa_section(), "Tapa")
-        
-        # Tab Contratapa
-        self.tabs.addTab(self.create_contratapa_section(), "Contratapa")
-        
-        main_layout.addWidget(self.tabs)
-        
-        # Botones Aceptar/Cancelar
-        self.button_box = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        columnas = QHBoxLayout()
+
+        izquierda = QVBoxLayout()
+        self.vista = CoverFacesView()
+        self.vista.cara_elegida.connect(self.on_cara_apretada)
+        self.vista.imagen_arrastrada.connect(self.on_imagen_arrastrada)
+        izquierda.addWidget(self.vista, 1)
+        ayuda = QLabel("Clic en una cara para editarla. Arrastrá su imagen para ubicarla.")
+        ayuda.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        izquierda.addWidget(ayuda)
+        self.label_aviso = QLabel()
+        self.label_aviso.setWordWrap(True)
+        izquierda.addWidget(self.label_aviso)
+        columnas.addLayout(izquierda, 1)
+
+        derecha = QVBoxLayout()
+        self.tabs = QTabBar()
+        self.tabs.setExpanding(True)
+        self.tabs.addTab("Tapa")
+        self.tabs.addTab("Contratapa")
+        self.tabs.addTab("Lomo")
+        self.tabs.currentChanged.connect(lambda i: self.elegir_cara(PESTANAS[i]))
+        derecha.addWidget(self.tabs)
+
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        self.check_agregar = QCheckBox()
+        self.check_agregar.toggled.connect(lambda v: self.guardar("agregar", v))
+        layout.addWidget(self.check_agregar)
+
+        self.contenido = QWidget()
+        layout_contenido = QVBoxLayout(self.contenido)
+        layout_contenido.setContentsMargins(0, 0, 0, 0)
+        self.radio_archivo = QRadioButton("Usar una imagen o PDF")
+        self.radio_plantilla = QRadioButton("Crear con plantilla")
+        self.radio_plantilla.toggled.connect(self.on_origen_cambiado)
+        layout_contenido.addWidget(self.radio_archivo)
+        layout_contenido.addWidget(self.radio_plantilla)
+        layout_contenido.addWidget(self.crear_grupo_lomo())
+        layout_contenido.addWidget(self.crear_grupo_archivo())
+        layout_contenido.addWidget(self.crear_grupo_plantilla())
+
+        self.grupo_ajuste = QGroupBox("Ajuste de la imagen")
+        self.ajuste = ImageAdjustPanel()
+        self.ajuste.cambiado.connect(self.on_ajuste_cambiado)
+        QVBoxLayout(self.grupo_ajuste).addWidget(self.ajuste)
+        layout_contenido.addWidget(self.grupo_ajuste)
+
+        fila_blancos = QHBoxLayout()
+        self.check_blancos = QCheckBox()
+        self.check_blancos.toggled.connect(lambda v: self.guardar(BLANCOS[self.cara][0], v))
+        fila_blancos.addWidget(self.check_blancos, 1)
+        self.spin_blancos = QSpinBox()
+        self.spin_blancos.setRange(1, 99)
+        self.spin_blancos.valueChanged.connect(lambda v: self.guardar(BLANCOS[self.cara][1], v))
+        fila_blancos.addWidget(self.spin_blancos)
+        layout_contenido.addLayout(fila_blancos)
+        layout.addWidget(self.contenido)
+        layout.addStretch()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(panel)
+        scroll.setFixedWidth(420)
+        derecha.addWidget(scroll, 1)
+        columnas.addLayout(derecha)
+        main_layout.addLayout(columnas, 1)
+
+        self.button_box = QDialogButtonBox()
+        self.btn_pliego = self.button_box.addButton(
+            "Guardar pliego de tapa (PDF)...", QDialogButtonBox.ButtonRole.ActionRole
         )
+        self.btn_pliego.setToolTip("Contratapa, lomo y tapa en una sola hoja, a tamaño real y con marcas de corte")
+        self.btn_pliego.clicked.connect(self.guardar_pliego)
+        self.button_box.addButton("Aceptar", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.button_box.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
-        
-        self.setLayout(main_layout)
-    
-    def create_tapa_section(self):
-        """Crea la sección de tapa"""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        
-        # Fila superior (Configuración)
-        row_top = QHBoxLayout()
-        
-        self.check_tapa = QCheckBox("Agregar Tapa")
-        self.check_tapa.setChecked(self.tapa_config.get("agregar", True))
-        row_top.addWidget(self.check_tapa)
-        
-        self.btn_select_tapa = QPushButton("Seleccionar PDF/Imagen")
-        self.btn_select_tapa.clicked.connect(self.seleccionar_tapa)
-        if self.tapa_config.get("archivo"):
-            base_name = os.path.basename(self.tapa_config["archivo"])
-            self.btn_select_tapa.setText(base_name)
-        row_top.addWidget(self.btn_select_tapa)
-        
-        layout.addLayout(row_top)
-        
-        # Widget de Ajuste (Preview + Controles)
-        self.tapa_widget = PDFAdjustmentWidget()
-        layout.addWidget(self.tapa_widget)
-        
-        # Opciones extra
-        row_blank = QHBoxLayout()
-        self.check_tapa_blanco = QCheckBox("Agregar página/s en blanco después")
-        self.check_tapa_blanco.setChecked(self.tapa_config.get("pagina_blanco_despues", True))
-        self.check_tapa_blanco.toggled.connect(self.on_tapa_blanco_toggled)
-        row_blank.addWidget(self.check_tapa_blanco)
-        
-        row_blank.addWidget(QLabel("Cantidad:"))
-        self.spin_tapa_blancos = QSpinBox()
-        self.spin_tapa_blancos.setRange(1, 99)
-        self.spin_tapa_blancos.setValue(self.tapa_config.get("cantidad_blancos_despues", 1))
-        self.spin_tapa_blancos.setEnabled(self.check_tapa_blanco.isChecked())
-        row_blank.addWidget(self.spin_tapa_blancos)
-        
-        layout.addLayout(row_blank)
-        
-        return widget
-    
-    def create_contratapa_section(self):
-        """Crea la sección de contratapa"""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
-        
-        # Fila superior
-        row_top = QHBoxLayout()
-        
-        self.check_contratapa = QCheckBox("Agregar Contratapa")
-        self.check_contratapa.setChecked(self.contratapa_config.get("agregar", True))
-        row_top.addWidget(self.check_contratapa)
-        
-        self.btn_select_contratapa = QPushButton("Seleccionar PDF/Imagen")
-        self.btn_select_contratapa.clicked.connect(self.seleccionar_contratapa)
-        if self.contratapa_config.get("archivo"):
-            base_name = os.path.basename(self.contratapa_config["archivo"])
-            self.btn_select_contratapa.setText(base_name)
-        row_top.addWidget(self.btn_select_contratapa)
-        
-        layout.addLayout(row_top)
-        
-        # Widget de Ajuste
-        self.contratapa_widget = PDFAdjustmentWidget()
-        layout.addWidget(self.contratapa_widget)
-        
-        # Opciones extra
-        row_blank = QHBoxLayout()
-        self.check_contratapa_blanco = QCheckBox("Agregar página/s en blanco antes")
-        self.check_contratapa_blanco.setChecked(self.contratapa_config.get("pagina_blanco_antes", True))
-        self.check_contratapa_blanco.toggled.connect(self.on_contratapa_blanco_toggled)
-        row_blank.addWidget(self.check_contratapa_blanco)
-        
-        row_blank.addWidget(QLabel("Cantidad:"))
-        self.spin_contratapa_blancos = QSpinBox()
-        self.spin_contratapa_blancos.setRange(1, 99)
-        self.spin_contratapa_blancos.setValue(self.contratapa_config.get("cantidad_blancos_antes", 1))
-        self.spin_contratapa_blancos.setEnabled(self.check_contratapa_blanco.isChecked())
-        row_blank.addWidget(self.spin_contratapa_blancos)
-        
-        layout.addLayout(row_blank)
-        
-        return widget
-    
-    def on_tapa_blanco_toggled(self, checked):
-        """Habilita/deshabilita el spinbox de cantidad de blancos en tapa"""
-        self.spin_tapa_blancos.setEnabled(checked)
-    
-    def on_contratapa_blanco_toggled(self, checked):
-        """Habilita/deshabilita el spinbox de cantidad de blancos en contratapa"""
-        self.spin_contratapa_blancos.setEnabled(checked)
-    
-    def seleccionar_tapa(self):
-        """Selecciona el archivo de tapa"""
-        archivo, _ = QFileDialog.getOpenFileName(
-            self, "Seleccionar Tapa", "",
-            "PDF/Imágenes (*.pdf *.png *.jpg *.jpeg *.bmp)"
+
+    def crear_grupo_lomo(self):
+        """Medidas del lomo"""
+        self.grupo_lomo = QGroupBox("Lomo")
+        form = QFormLayout(self.grupo_lomo)
+        self.spin_lomo = QDoubleSpinBox()
+        self.spin_lomo.setRange(1, 60)
+        self.spin_lomo.setSingleStep(0.5)
+        self.spin_lomo.setDecimals(1)
+        self.spin_lomo.setSuffix(" mm")
+        self.spin_lomo.valueChanged.connect(lambda v: self.guardar("ancho", v))
+        form.addRow("Ancho real:", self.spin_lomo)
+
+        sugerido = ancho_lomo_sugerido(self.cantidad_paginas)
+        self.btn_sugerido = QPushButton(f"Usar {sugerido} mm ({self.cantidad_paginas} páginas, papel de 80 g)")
+        self.btn_sugerido.clicked.connect(lambda: self.spin_lomo.setValue(sugerido))
+        self.btn_sugerido.setVisible(sugerido >= 1)
+        form.addRow(self.btn_sugerido)
+
+        self.combo_sentido = QComboBox()
+        self.combo_sentido.addItem("De abajo hacia arriba", "sube")
+        self.combo_sentido.addItem("De arriba hacia abajo", "baja")
+        self.combo_sentido.currentIndexChanged.connect(
+            lambda: self.guardar("sentido", self.combo_sentido.currentData())
         )
-        if archivo:
-            self.tapa_config["archivo"] = archivo
-            self.tapa_config.pop("plantilla", None)
-            self.btn_select_tapa.setText(os.path.basename(archivo))
-            self.tapa_widget.set_pages(self.load_images(archivo))
-    
-    def seleccionar_contratapa(self):
-        """Selecciona el archivo de contratapa"""
-        archivo, _ = QFileDialog.getOpenFileName(
-            self, "Seleccionar Contratapa", "",
-            "PDF/Imágenes (*.pdf *.png *.jpg *.jpeg *.bmp)"
+        form.addRow("Se lee:", self.combo_sentido)
+
+        nota = QLabel(
+            "El lomo sale solo en el pliego de tapa, para envolver un libro pegado o cosido. "
+            "Un cuadernillo abrochado no lleva."
         )
-        if archivo:
-            self.contratapa_config["archivo"] = archivo
-            self.contratapa_config.pop("plantilla", None)
-            self.btn_select_contratapa.setText(os.path.basename(archivo))
-            # Por defecto, la última página del PDF
-            pages = self.load_images(archivo)
-            self.contratapa_widget.set_pages(pages, len(pages) - 1)
-    
-    def crear_con_plantilla(self):
-        """Abre el generador y usa el resultado como tapa y/o contratapa"""
-        en_tapa = self.tapa_config.get("plantilla")
-        en_contratapa = self.contratapa_config.get("plantilla")
-        datos = en_tapa or en_contratapa
-        dlg = CoverGeneratorDialog(
-            copy.deepcopy(datos), self.formato,
-            usar_tapa=bool(en_tapa) or not datos,
-            usar_contratapa=bool(en_contratapa) or not datos,
-            parent=self
-        )
-        if not dlg.exec():
-            return
-        
-        for usar, cara, config, widget, check in (
-            (dlg.result["tapa"], "tapa", self.tapa_config, self.tapa_widget, self.check_tapa),
-            (dlg.result["contratapa"], "contratapa", self.contratapa_config,
-             self.contratapa_widget, self.check_contratapa)
+        nota.setWordWrap(True)
+        form.addRow(nota)
+        return self.grupo_lomo
+
+    def crear_grupo_archivo(self):
+        """Controles para usar una imagen o una página de un PDF"""
+        self.grupo_archivo = QGroupBox("Archivo")
+        form = QFormLayout(self.grupo_archivo)
+        self.btn_archivo = QPushButton()
+        self.btn_archivo.clicked.connect(self.seleccionar_archivo)
+        form.addRow(self.btn_archivo)
+        self.spin_pagina = QSpinBox()
+        self.spin_pagina.valueChanged.connect(lambda v: self.guardar("page_number", v))
+        form.addRow("Página:", self.spin_pagina)
+        return self.grupo_archivo
+
+    def crear_grupo_plantilla(self):
+        """Controles de la plantilla. Los textos que se ven dependen de la cara elegida"""
+        self.grupo_plantilla = QGroupBox("Plantilla")
+        self.form_plantilla = form = QFormLayout(self.grupo_plantilla)
+
+        self.combo_plantilla = QComboBox()
+        for clave, plantilla in PLANTILLAS.items():
+            self.combo_plantilla.addItem(plantilla["nombre"], clave)
+        self.combo_plantilla.setCurrentIndex(self.combo_plantilla.findData(self.datos["plantilla"]))
+        self.combo_plantilla.currentIndexChanged.connect(self.on_plantilla_cambiada)
+        form.addRow("Diseño:", self.combo_plantilla)
+
+        self.campos = {}
+        for clave, etiqueta in (("titulo", "Título:"), ("subtitulo", "Subtítulo:"), ("autor", "Autor:")):
+            campo = QLineEdit(self.datos[clave])
+            campo.textChanged.connect(lambda v, c=clave: self.guardar_dato(c, v))
+            self.campos[clave] = campo
+            form.addRow(etiqueta, campo)
+        for clave, etiqueta, alto in (("texto_contratapa", "Texto:", 100), ("creditos", "Créditos:", 50)):
+            campo = QPlainTextEdit(self.datos[clave])
+            campo.setFixedHeight(alto)
+            campo.setTabChangesFocus(True)
+            campo.textChanged.connect(lambda c=clave, w=campo: self.guardar_dato(c, w.toPlainText()))
+            self.campos[clave] = campo
+            form.addRow(etiqueta, campo)
+
+        spin = QSpinBox()
+        spin.setRange(8, 60)
+        spin.setSuffix(" pt")
+        spin.setToolTip("Medido sobre una hoja A4; se reduce con el formato del booklet")
+        spin.setValue(self.datos["tamano_texto"])
+        spin.valueChanged.connect(lambda v: self.guardar_dato("tamano_texto", v))
+        self.campos["tamano_texto"] = spin
+        form.addRow("Tamaño:", spin)
+
+        self.fila_imagen = fila_imagen = QHBoxLayout()
+        self.btn_imagen = QPushButton()
+        self.btn_imagen.clicked.connect(self.seleccionar_imagen)
+        fila_imagen.addWidget(self.btn_imagen, 1)
+        self.btn_quitar_imagen = QPushButton("Quitar")
+        self.btn_quitar_imagen.clicked.connect(lambda: self.set_imagen(None))
+        fila_imagen.addWidget(self.btn_quitar_imagen)
+        form.addRow("Imagen:", fila_imagen)
+
+        for clave, etiqueta in (("fuente_titulo", "Letra título:"), ("fuente_texto", "Letra texto:")):
+            combo = QFontComboBox()
+            combo.setCurrentFont(QFont(self.datos[clave]))
+            combo.currentFontChanged.connect(lambda f, c=clave: self.guardar_dato(c, f.family()))
+            form.addRow(etiqueta, combo)
+
+        fila_colores = QHBoxLayout()
+        self.botones_color = {}
+        for clave, texto in (("color_fondo", "Fondo"), ("color_texto", "Texto"), ("color_acento", "Acento")):
+            boton = QPushButton(texto)
+            boton.clicked.connect(lambda _, c=clave: self.elegir_color(c))
+            self.botones_color[clave] = boton
+            fila_colores.addWidget(boton)
+        form.addRow("Colores:", fila_colores)
+
+        nota = QLabel("El diseño, la imagen, las letras y los colores son los mismos en tapa, contratapa y lomo.")
+        nota.setWordWrap(True)
+        form.addRow(nota)
+        return self.grupo_plantilla
+
+    # Cara elegida
+    def elegir_cara(self, cara):
+        """Cambia la cara que se está editando"""
+        self.cara = cara
+        self.tabs.blockSignals(True)
+        self.tabs.setCurrentIndex(PESTANAS.index(cara))
+        self.tabs.blockSignals(False)
+        self.mostrar_controles()
+        self.actualizar_vista()
+
+    def mostrar_controles(self):
+        """Pasa la configuración de la cara elegida a los controles"""
+        self.mostrando = True
+        config = self.caras[self.cara]
+        es_lomo = self.cara == "lomo"
+        con_plantilla = config["origen"] == "plantilla"
+
+        self.check_agregar.setText(f"Agregar {self.cara}")
+        self.check_agregar.setChecked(config["agregar"])
+        self.contenido.setEnabled(config["agregar"])
+        self.radio_plantilla.setChecked(con_plantilla)
+        self.radio_archivo.setChecked(not con_plantilla)
+        self.radio_plantilla.setEnabled(bool(PLANTILLAS))
+        for control in (
+            self.radio_archivo, self.radio_plantilla, self.grupo_ajuste, self.check_blancos, self.spin_blancos
         ):
-            if usar:
-                config["plantilla"] = copy.deepcopy(dlg.result["datos"])
-                config["archivo"] = None
-                config["adjustment"] = {}
-                widget.set_config(None)
-                check.setChecked(True)
-                self.actualizar_cara(cara)
-            elif config.pop("plantilla", None):
-                self.actualizar_cara(cara)
-    
-    def actualizar_widgets(self):
-        """Restaura en los widgets el contenido, la página y los ajustes guardados"""
-        self.actualizar_cara("tapa")
-        self.actualizar_cara("contratapa")
-    
-    def actualizar_cara(self, cara):
-        """Restaura una cara ("tapa" o "contratapa") desde su configuración"""
-        if cara == "tapa":
-            config, widget, boton = self.tapa_config, self.tapa_widget, self.btn_select_tapa
-            generar = generar_tapa
-        else:
-            config, widget, boton = self.contratapa_config, self.contratapa_widget, self.btn_select_contratapa
-            generar = generar_contratapa
-        
-        archivo = config.get("archivo")
-        if config.get("plantilla"):
-            nombre = PLANTILLAS[completar_datos(config["plantilla"])["plantilla"]]["nombre"]
-            boton.setText(f"Plantilla: {nombre}")
-            widget.set_pages([generar(config["plantilla"])])
-        elif not archivo:
-            boton.setText("Seleccionar PDF/Imagen")
-            widget.set_pages([])
-        elif os.path.exists(archivo):
-            widget.set_pages(self.load_images(archivo), config.get("page_number", 1) - 1)
-        
-        if config.get("adjustment"):
-            widget.set_config(config["adjustment"])
+            control.setVisible(not es_lomo)
+        self.grupo_lomo.setVisible(es_lomo)
+        self.grupo_archivo.setVisible(not con_plantilla)
+        self.grupo_plantilla.setVisible(con_plantilla)
 
-    def load_images(self, archivo):
-        """Carga imágenes desde archivo"""
-        ext = os.path.splitext(archivo)[1].lower()
-        if ext == ".pdf":
-            try:
-                pages = convert_from_path(archivo, dpi=72)
-                return pages
-            except Exception as e:
-                logging.error(f"Error al cargar PDF: {e}")
-                return []
+        if es_lomo:
+            self.spin_lomo.setValue(config["ancho"])
+            self.combo_sentido.setCurrentIndex(self.combo_sentido.findData(config["sentido"]))
         else:
-            try:
-                return [Image.open(archivo)]
-            except Exception as e:
-                logging.error(f"Error al cargar imagen: {e}")
-                return []
-    
+            self._mostrar_archivo_y_blancos(config)
 
-    
+        for clave, campo in self.campos.items():
+            self.form_plantilla.setRowVisible(campo, clave in CAMPOS_DE_CARA[self.cara])
+        self.form_plantilla.setRowVisible(self.fila_imagen, not es_lomo)
+        imagen = self.datos["imagen"]
+        self.btn_imagen.setText(os.path.basename(imagen) if imagen else "Seleccionar...")
+        self.btn_quitar_imagen.setEnabled(bool(imagen))
+        for clave, boton in self.botones_color.items():
+            color = QColor(self.datos[clave])
+            letra = "black" if color.lightness() > 127 else "white"
+            boton.setStyleSheet(
+                f"background-color: {color.name()}; color: {letra}; border: 1px solid gray; padding: 5px;"
+            )
+
+        self.ajuste.set_config(self.ajuste_actual())
+        self.grupo_ajuste.setEnabled(self.marco_imagen() is not None)
+
+        self.mostrando = False
+
+    def _mostrar_archivo_y_blancos(self, config):
+        activar, cantidad, texto_blancos = BLANCOS[self.cara]
+        archivo, paginas = config["archivo"], self.paginas[self.cara]
+        self.btn_archivo.setText(os.path.basename(archivo) if archivo else "Seleccionar imagen o PDF...")
+        self.spin_pagina.setRange(1, max(1, paginas))
+        self.spin_pagina.setSuffix(f" de {max(1, paginas)}")
+        self.spin_pagina.setValue(config["page_number"])
+        self.spin_pagina.setEnabled(paginas > 1)
+
+        self.check_blancos.setText(texto_blancos)
+        self.check_blancos.setChecked(config[activar])
+        self.spin_blancos.setValue(config[cantidad])
+        self.spin_blancos.setEnabled(config[activar])
+
+    def ajuste_actual(self):
+        """Ajustes de la imagen que se está editando: la del archivo o la de la plantilla"""
+        if self.caras[self.cara]["origen"] == "plantilla":
+            return self.datos["ajuste_imagen"]
+        return self.caras[self.cara]["adjustment"]
+
+    def marco_imagen(self):
+        """Espacio en mm donde va la imagen de la cara elegida, o None si no hay imagen"""
+        if self.caras[self.cara]["origen"] == "archivo":
+            return QRectF(0, 0, *MEDIDA_CARA) if self.paginas[self.cara] else None
+        elemento = elemento_imagen(self.datos, self.cara)
+        if elemento and abrir_imagen(self.datos["imagen"]):
+            return QRectF(*elemento["caja"])
+        return None
+
+    # Cambios del usuario
+    def guardar(self, clave, valor):
+        """Guarda un valor de la cara elegida"""
+        if not self.mostrando:
+            self.caras[self.cara][clave] = valor
+            self.mostrar_controles()
+            self.timer.start()
+
+    def guardar_dato(self, clave, valor):
+        """Guarda un dato de la plantilla"""
+        self.datos[clave] = valor
+        self.timer.start()
+
+    def on_origen_cambiado(self, con_plantilla):
+        # El archivo y la plantilla se conservan: solo cambia cuál se usa
+        self.guardar("origen", "plantilla" if con_plantilla else "archivo")
+
+    def on_plantilla_cambiada(self):
+        """Cambia el diseño; trae sus colores si el usuario no los había personalizado"""
+        anterior = PLANTILLAS[self.datos["plantilla"]]["colores"]
+        self.datos["plantilla"] = self.combo_plantilla.currentData()
+        if all(self.datos[clave] == color for clave, color in anterior.items()):
+            self.datos.update(PLANTILLAS[self.datos["plantilla"]]["colores"])
+        self.mostrar_controles()
+        self.actualizar_vista()
+
+    def on_ajuste_cambiado(self):
+        ajuste = dict(self.ajuste.config)
+        if self.caras[self.cara]["origen"] == "plantilla":
+            self.datos["ajuste_imagen"] = ajuste
+        else:
+            self.caras[self.cara]["adjustment"] = ajuste
+        self.timer.start()
+
+    def on_cara_apretada(self, cara):
+        if cara != self.cara:
+            self.elegir_cara(cara)
+        self.inicio_arrastre = (self.ajuste.config["x"], self.ajuste.config["y"])
+
+    def on_imagen_arrastrada(self, _cara, dx, dy):
+        """Mueve la imagen con el mouse; la distancia llega en mm"""
+        marco = self.marco_imagen()
+        if marco and self.caras[self.cara]["agregar"]:
+            x, y = self.inicio_arrastre
+            self.ajuste.mover(x + dx / marco.width() * 100, y + dy / marco.height() * 100)
+
+    def seleccionar_archivo(self):
+        """Selecciona la imagen o PDF de la cara elegida"""
+        archivo, _ = QFileDialog.getOpenFileName(
+            self, f"Seleccionar {self.cara}", "",
+            "PDF/Imágenes (*.pdf *.png *.jpg *.jpeg *.bmp *.webp)"
+        )
+        if archivo:
+            self.caras[self.cara]["archivo"] = archivo
+            paginas = self.paginas[self.cara] = self.abrir_archivo(self.cara)
+            # La contratapa suele ser la última página del PDF
+            numero = max(1, paginas) if self.cara == "contratapa" else 1
+            self.caras[self.cara].update(page_number=numero, adjustment={})
+            self.mostrar_controles()
+            self.actualizar_vista()
+
+    def seleccionar_imagen(self):
+        """Selecciona la imagen de la plantilla"""
+        archivo, _ = QFileDialog.getOpenFileName(
+            self, "Seleccionar imagen", "", "Imágenes (*.png *.jpg *.jpeg *.bmp *.webp)"
+        )
+        if archivo:
+            self.set_imagen(archivo)
+
+    def set_imagen(self, archivo):
+        self.datos["imagen"] = archivo
+        self.datos["ajuste_imagen"] = {}
+        self.mostrar_controles()
+        self.actualizar_vista()
+
+    def elegir_color(self, clave):
+        """Abre el selector de color"""
+        color = QColorDialog.getColor(QColor(self.datos[clave]), self, "Seleccionar color")
+        if color.isValid():
+            self.datos[clave] = color.name()
+            self.mostrar_controles()
+            self.actualizar_vista()
+
+    def abrir_archivo(self, cara):
+        """Prepara el archivo de una cara y retorna cuántas páginas tiene"""
+        self.imagenes[cara] = None
+        archivo = self.caras[cara]["archivo"]
+        if not archivo or not os.path.exists(archivo):
+            return 0
+        try:
+            if archivo.lower().endswith(".pdf"):
+                return contar_paginas_pdf(archivo)
+            imagen = Image.open(archivo)
+            imagen.load()
+            imagen.thumbnail((1600, 1600))  # Alcanza para la vista; el PDF usa la original
+            self.imagenes[cara] = imagen
+            return 1
+        except Exception as e:
+            logging.error(f"Error al cargar {archivo}: {e}")
+            return 0
+
+    # Vista
+    def actualizar_vista(self):
+        """Redibuja las dos caras, tal como van a salir, y los avisos"""
+        self.timer.stop()
+        caras, avisos = {}, [f"⚠ Plantilla con errores: {e}" for e in ERRORES_PLANTILLAS]
+        for cara in CARAS:
+            config = self.caras[cara]
+            pixmap = sobrante = None
+            if config["origen"] == "plantilla":
+                imagen, tamano, entra = componer_cara(self.datos, cara)
+                pixmap = QPixmap.fromImage(imagen)
+                if config["agregar"]:
+                    avisos += self._avisos_texto(cara, tamano, entra)
+            elif self.paginas[cara]:
+                pagina = self._pagina(cara)
+                pixmap = pil_a_pixmap(apply_image_adjustments(pagina, config["adjustment"]))
+                if cara == self.cara:
+                    original = pil_a_pixmap(pagina)
+                    sobrante = (original, transformacion_imagen(
+                        original.width(), original.height(), QRectF(0, 0, *MEDIDA_CARA), self.ajuste.config
+                    ))
+            elif config["archivo"]:
+                avisos.append(f"⚠ No se pudo abrir el archivo de {cara}: {os.path.basename(config['archivo'])}")
+            caras[cara] = {"imagen": pixmap, "sobrante": sobrante, "activa": config["agregar"]}
+
+        lomo = self.caras["lomo"]
+        self.btn_pliego.setEnabled(lomo["agregar"])
+        if lomo["agregar"]:
+            ancho = lomo["ancho"] / ESCALA_FORMATO[self.formato]
+            imagen, tamano, entra = componer_lomo(self.datos, ancho, lomo["sentido"])
+            caras["lomo"] = {"imagen": QPixmap.fromImage(imagen), "sobrante": None, "activa": True, "ancho": ancho}
+            if entra:
+                avisos += self._avisos_texto("lomo", tamano, True)
+            else:
+                avisos.append("⚠ El lomo es demasiado angosto para sus textos: no se dibujan los que no entran.")
+
+        imagen = self.datos["imagen"]
+        if imagen and self.cara != "lomo" and self.caras[self.cara]["origen"] == "plantilla":
+            if not abrir_imagen(imagen):
+                avisos.append("⚠ No se pudo abrir la imagen de la plantilla.")
+            elif not elemento_imagen(self.datos, self.cara):
+                avisos.append(f"Este diseño no usa la imagen en la {self.cara}.")
+
+        self.vista.mostrar(caras, self.cara)
+        self.label_aviso.setText("\n".join(avisos))
+        self.label_aviso.setVisible(bool(avisos))
+
+    def _pagina(self, cara):
+        """Imagen de la página elegida; de un PDF convierte solo esa"""
+        if self.imagenes[cara]:
+            return self.imagenes[cara]
+        numero = max(1, min(self.caras[cara]["page_number"], self.paginas[cara]))
+        return abrir_pagina_pdf(self.caras[cara]["archivo"], numero, dpi=72)
+
+    def _avisos_texto(self, cara, tamano, entra):
+        """Avisa si un texto no entra o si se va a imprimir demasiado chico"""
+        if not entra:
+            return [f"⚠ Hay texto de {cara} que no entra completo. Acortalo."]
+        impreso = (tamano or 0) * ESCALA_FORMATO.get(self.formato, 1)
+        if tamano and impreso < TEXTO_LEGIBLE_PT:
+            return [
+                f"⚠ En {self.formato} el texto de {cara} se imprime a {impreso:.1f} pt: "
+                "cuesta leerlo. Agrandalo o acortalo."
+            ]
+        return []
+
+    # Resultado
     def accept(self):
         """Guarda la configuración y acepta"""
-        self.tapa_config["agregar"] = self.check_tapa.isChecked()
-        self.tapa_config["pagina_blanco_despues"] = self.check_tapa_blanco.isChecked()
-        self.tapa_config["cantidad_blancos_despues"] = self.spin_tapa_blancos.value()
-        # Guardar Página seleccionada en widget (index + 1)
-        if hasattr(self, 'tapa_widget') and self.tapa_widget.pages:
-            self.tapa_config["page_number"] = self.tapa_widget.current_page_index + 1
-            self.tapa_config["adjustment"] = self.tapa_widget.get_config()
-        
-        self.contratapa_config["agregar"] = self.check_contratapa.isChecked()
-        self.contratapa_config["pagina_blanco_antes"] = self.check_contratapa_blanco.isChecked()
-        self.contratapa_config["cantidad_blancos_antes"] = self.spin_contratapa_blancos.value()
-        # Guardar Página
-        if hasattr(self, 'contratapa_widget') and self.contratapa_widget.pages:
-            self.contratapa_config["page_number"] = self.contratapa_widget.current_page_index + 1
-            self.contratapa_config["adjustment"] = self.contratapa_widget.get_config()
-        
-        # Mantener los módulos existentes sin modificar
-        self.config["modules"] = self.modules
-        self.config["tapa"] = self.tapa_config
-        self.config["contratapa"] = self.contratapa_config
-        
-        self.result = self.config
+        self.result = self.armar_resultado()
         super().accept()
-    
+
+    def armar_resultado(self):
+        """Arma la configuración completa con los cambios"""
+        resultado = copy.deepcopy(self.config)
+        for cara, config in self.caras.items():
+            resultado[cara] = copy.deepcopy(config)
+            en_uso = config["origen"] == "plantilla" and (cara != "lomo" or config["agregar"])
+            if en_uso or config.get("plantilla"):
+                resultado[cara]["plantilla"] = copy.deepcopy(self.datos)
+        return resultado
+
+    def guardar_pliego(self):
+        """Guarda en un PDF aparte la contratapa, el lomo y la tapa juntos"""
+        archivo, _ = QFileDialog.getSaveFileName(
+            self, "Guardar pliego de tapa", "pliego_tapa.pdf", "Archivos PDF (*.pdf)"
+        )
+        if not archivo:
+            return
+        try:
+            hoja = crear_pliego_tapa(self.armar_resultado(), self.formato, archivo)
+        except Exception as e:
+            logging.error(f"Error al crear el pliego de tapa: {e}", exc_info=True)
+            QMessageBox.critical(self, "Error", f"No se pudo crear el pliego:\n{e}")
+            return
+        QMessageBox.information(
+            self, "Pliego guardado",
+            f"Imprimilo en una hoja {hoja} horizontal, al 100 % (sin ajustar a la página)."
+        )
+
     def reject(self):
         """Rechaza los cambios"""
         self.result = self.original_config

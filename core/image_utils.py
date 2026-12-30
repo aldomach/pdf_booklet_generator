@@ -4,6 +4,9 @@ Utilidades para manejo de imágenes
 import io
 import os
 import logging
+from functools import lru_cache
+
+from pdf2image import convert_from_path, pdfinfo_from_path
 from PIL import Image
 from reportlab.lib.utils import ImageReader
 
@@ -56,6 +59,22 @@ def draw_image(canvas, img, x, y, width, height, maintain_aspect_ratio=False, ro
         canvas.rect(x, y, width, height, stroke=1)
 
 
+def contar_paginas_pdf(archivo):
+    """Cuenta las páginas de un PDF sin convertirlas (es inmediato)"""
+    return pdfinfo_from_path(archivo)["Pages"]
+
+
+def abrir_pagina_pdf(archivo, numero, dpi):
+    """Convierte una sola página de un PDF (desde 1). Recuerda las últimas que se usaron"""
+    return _convertir_pagina(archivo, os.path.getmtime(archivo), numero, dpi).copy()
+
+
+@lru_cache(maxsize=8)
+def _convertir_pagina(archivo, _modificado, numero, dpi):
+    """La fecha en la clave evita usar una versión vieja del archivo"""
+    return convert_from_path(archivo, dpi=dpi, first_page=numero, last_page=numero)[0]
+
+
 def open_cover_image(archivo, use_last=False, page_number=1):
     """
     Abre una imagen de tapa/contratapa desde un archivo o PDF
@@ -68,20 +87,13 @@ def open_cover_image(archivo, use_last=False, page_number=1):
     Returns:
         Imagen PIL o None si hay error
     """
-    from pdf2image import convert_from_path
-    
     ext = os.path.splitext(archivo)[1].lower()
     try:
         if ext == ".pdf":
-            pages = convert_from_path(archivo, dpi=150)
-            if pages:
-                # Si use_last está activo, ignorar page_number
-                if use_last:
-                    return pages[-1]
-                else:
-                    # Usar page_number (convertir de 1-indexed a 0-indexed)
-                    index = max(0, min(page_number - 1, len(pages) - 1))
-                    return pages[index]
+            total = contar_paginas_pdf(archivo)
+            # Si use_last está activo, ignorar page_number
+            numero = total if use_last else max(1, min(page_number, total))
+            return abrir_pagina_pdf(archivo, numero, dpi=150)
         else:
             return Image.open(archivo)
     except Exception as e:

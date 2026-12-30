@@ -10,8 +10,11 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
-- Generador de tapa y contratapa con tres plantillas, desde "Tapa y Contratapa > Crear con plantilla..."
+- Ventana única de tapa, contratapa y lomo: cada cara usa una imagen, un PDF o una plantilla, con las tres partes a la vista
+- Tres plantillas incluidas; se pueden agregar más como archivos en `plantillas/`
+- Lomo con el diseño de la plantilla, y pliego de tapa en PDF a tamaño real con marcas de corte y doblez
 - Vista de impresión: la simulación marca tapa, contratapa, blancas y relleno; líneas de corte y doblez en colores; el botón "Actualizar Vista" se resalta si hay cambios sin mostrar
+- Mover la imagen dentro de la página, arrastrándola o con números, en tapas y en "Ajustar PDF"
 - Documentación de trabajo AMDS (perfil básico) y guía técnica `CLAUDE.md`
 - Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
@@ -35,6 +38,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - La escala de "Ajustar" y de las tapas ahora cambia el PDF
 - Girar una imagen ya no deja esquinas negras, y combinar giro con espejo da lo mismo que muestra el diálogo
 - Las imágenes con transparencia usan fondo blanco
+- Elegir la tapa o la contratapa de un PDF largo ya no bloquea la app: convierte solo la página elegida
 
 ---
 

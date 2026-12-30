@@ -1,5 +1,8 @@
 from PySide6.QtWidgets import QSlider
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QPixmap
+
+from core.image_transform_utils import aplanar
 
 class ResetSlider(QSlider):
     """
@@ -14,3 +17,12 @@ class ResetSlider(QSlider):
             self.setValue(self.default_value)
         else:
             super().mousePressEvent(event)
+
+
+def pil_a_pixmap(imagen):
+    """Convierte una imagen PIL a QPixmap; lo transparente queda blanco"""
+    imagen = aplanar(imagen)
+    qimage = QImage(
+        imagen.tobytes(), imagen.width, imagen.height, imagen.width * 3, QImage.Format.Format_RGB888
+    )
+    return QPixmap.fromImage(qimage)

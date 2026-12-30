@@ -4,6 +4,11 @@ Configuración de inserción de páginas en blanco
 import copy
 
 
+def usa_plantilla(cara):
+    """Indica si una cara (tapa o contratapa) se crea con plantilla en lugar de un archivo"""
+    return bool(cara.get("plantilla")) and cara.get("origen", "plantilla") == "plantilla"
+
+
 class BlankInsertionConfig:
     """Almacena la configuración de inserción de páginas en blanco"""
     
@@ -23,6 +28,8 @@ class BlankInsertionConfig:
             "cantidad_blancos_antes": 1,
             "page_number": 1
         }
+        # El lomo usa los datos de la plantilla de las tapas; "plantilla" es para cuando no la usan
+        self.lomo = {"agregar": False, "ancho": 5.0, "sentido": "sube"}
     
     def to_dict(self, include_files=True):
         """
@@ -38,6 +45,7 @@ class BlankInsertionConfig:
         if include_files:
             data["tapa"] = copy.deepcopy(self.tapa)
             data["contratapa"] = copy.deepcopy(self.contratapa)
+            data["lomo"] = copy.deepcopy(self.lomo)
         else:
             # Excluir archivos
             tapa_copy = copy.deepcopy(self.tapa)
@@ -47,7 +55,8 @@ class BlankInsertionConfig:
             if "archivo" in contratapa_copy:
                 del contratapa_copy["archivo"]
             # La plantilla se guarda, pero sin la ruta de su imagen
-            for cara in (tapa_copy, contratapa_copy):
+            data["lomo"] = copy.deepcopy(self.lomo)
+            for cara in (tapa_copy, contratapa_copy, data["lomo"]):
                 if cara.get("plantilla"):
                     cara["plantilla"]["imagen"] = None
             data["tapa"] = tapa_copy
@@ -58,6 +67,7 @@ class BlankInsertionConfig:
     def from_dict(self, data):
         """Carga la configuración desde un diccionario"""
         self.modules = data.get("modules", [])
+        self.lomo = {"agregar": False, "ancho": 5.0, "sentido": "sube", **data.get("lomo", {})}
         
         if "tapa" in data:
             self.tapa = data["tapa"]
@@ -90,7 +100,7 @@ class BlankInsertionConfig:
     def tiene_contenido_propio(self):
         """Indica si alguna de las caras activas usa un archivo o una plantilla"""
         return any(
-            cara.get("agregar", False) and bool(cara.get("archivo") or cara.get("plantilla"))
+            cara.get("agregar", False) and bool(cara.get("archivo") or usa_plantilla(cara))
             for cara in (self.tapa, self.contratapa)
         )
     
@@ -99,5 +109,6 @@ class BlankInsertionConfig:
         return {
             "modules": self.modules,
             "tapa": self.tapa,
-            "contratapa": self.contratapa
+            "contratapa": self.contratapa,
+            "lomo": self.lomo
         }

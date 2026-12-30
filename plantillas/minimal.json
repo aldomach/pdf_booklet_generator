@@ -1,0 +1,21 @@
+{
+  "nombre": "Minimal tipográfica",
+  "orden": 3,
+  "colores": {"color_fondo": "#ffffff", "color_texto": "#111111", "color_acento": "#d62828"},
+  "tapa": [
+    {"tipo": "texto", "campo": "titulo", "caja": [20, 30, 170, 120], "tamano": 72, "alinear": "izquierda abajo", "negrita": true},
+    {"tipo": "rectangulo", "caja": [20, 158, 45, 4], "color": "acento"},
+    {"tipo": "texto", "campo": "subtitulo", "caja": [20, 170, 160, 40], "tamano": 24, "alinear": "izquierda arriba"},
+    {"tipo": "texto", "campo": "autor", "caja": [20, 250, 170, 22], "tamano": 22, "alinear": "izquierda abajo"}
+  ],
+  "contratapa": [
+    {"tipo": "rectangulo", "caja": [28, 36, 45, 4], "color": "acento"},
+    {"tipo": "texto", "campo": "texto_contratapa", "caja": [28, 48, 154, 180], "alinear": "izquierda arriba"},
+    {"tipo": "texto", "campo": "creditos", "caja": [28, 240, 154, 30], "tamano": 14, "alinear": "izquierda abajo"}
+  ],
+  "lomo": [
+    {"tipo": "rectangulo", "caja": [20, 0, 10, 100], "color": "acento"},
+    {"tipo": "texto", "campo": "titulo", "caja": [38, 10, 155, 80], "tamano": 48, "alinear": "izquierda medio", "negrita": true},
+    {"tipo": "texto", "campo": "autor", "caja": [198, 18, 80, 64], "tamano": 24, "alinear": "derecha medio"}
+  ]
+}

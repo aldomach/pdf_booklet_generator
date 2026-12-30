@@ -22,6 +22,22 @@ def tamano_girado(ancho, alto, grados):
     return ancho * coseno + alto * seno, ancho * seno + alto * coseno
 
 
+def ubicar_imagen(ancho, alto, marco_ancho, marco_alto, config, cubrir=False):
+    """
+    Calcula cómo ubicar en pantalla una imagen dentro de un marco, con sus ajustes.
+    
+    Args:
+        cubrir: Con escala 1, True llena el marco (recorta) y False entra completa
+        
+    Returns:
+        (escala, corrimiento x, corrimiento y) respecto del centro del marco
+    """
+    ocupa_ancho, ocupa_alto = tamano_girado(ancho, alto, config.get('rotation', 0))
+    elegir = max if cubrir else min
+    escala = elegir(marco_ancho / ocupa_ancho, marco_alto / ocupa_alto) * config.get('scale', 1.0)
+    return escala, marco_ancho * config.get('x', 0) / 100, marco_alto * config.get('y', 0) / 100
+
+
 def aplanar(image):
     """Convierte a RGB; lo transparente queda blanco, como el papel"""
     if image.mode == "RGB":
@@ -39,7 +55,7 @@ def apply_image_adjustments(image, config=None):
     Coloca una imagen en su página, con los ajustes elegidos. Sin ajustes, entra completa
     y centrada. Lo que sobresale se recorta y lo que falta queda blanco.
     
-    PDFAdjustmentWidget.update_view_transform muestra esta misma cuenta en pantalla.
+    ubicar_imagen hace esta misma cuenta para mostrarla en pantalla.
     
     Args:
         image (PIL.Image): Imagen original.
@@ -47,6 +63,7 @@ def apply_image_adjustments(image, config=None):
             - flip_h, flip_v (bool): Espejos. Se aplican antes de girar.
             - rotation (float): Grados en sentido horario.
             - scale (float): 1.0 = la imagen entra justo en la página.
+            - x, y (float): Corrimiento desde el centro, en % de la página (derecha y abajo).
             
     Returns:
         PIL.Image: Página en proporción A4.
@@ -74,9 +91,13 @@ def apply_image_adjustments(image, config=None):
             (max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.Resampling.LANCZOS
         )
     
-    if img.size == (ancho, alto):
+    x, y = config.get('x', 0), config.get('y', 0)
+    if img.size == (ancho, alto) and not x and not y:
         return img
     
     pagina = Image.new("RGB", (ancho, alto), "white")
-    pagina.paste(img, ((ancho - img.width) // 2, (alto - img.height) // 2))
+    pagina.paste(img, (
+        round((ancho - img.width) / 2 + ancho * x / 100),
+        round((alto - img.height) / 2 + alto * y / 100)
+    ))
     return pagina

@@ -434,7 +434,8 @@ class MainWindow(QMainWindow):
         dlg = BlankInsertionDialog(
             self.blank_insertion_config.get_config_dict(), 
             self,
-            formato=self.booklet_section.get_formato()
+            formato=self.booklet_section.get_formato(),
+            paginas=len(self.prepare_pages_for_booklet()[0]) if self.current_pages_images else 0
         )
         if dlg.exec():
             self.blank_insertion_config.from_dict(dlg.result)

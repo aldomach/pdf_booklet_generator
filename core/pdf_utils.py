@@ -148,6 +148,34 @@ def apply_module_insertions(pages, modules):
     return new_pages
 
 
+def crear_cara(config, cara, size=(595, 842)):
+    """
+    Crea la imagen de la tapa o la contratapa, ya ubicada en su página.
+    
+    Args:
+        config: Configuración de la cara; puede usar una plantilla o un archivo
+        cara: "tapa" o "contratapa"
+        size: Tamaño de la página blanca que se usa si no hay contenido
+    """
+    from .image_utils import open_cover_image
+    from .cover_templates import generar_cara
+    from config.blank_insertion import usa_plantilla
+    
+    if usa_plantilla(config):
+        return generar_cara(config["plantilla"], cara)
+    
+    imagen = None
+    if config.get("archivo"):
+        imagen = open_cover_image(
+            config["archivo"],
+            use_last=config.get("use_last", False),
+            page_number=config.get("page_number", 1)
+        )
+    if imagen is None:
+        return Image.new("RGB", size, "white")
+    return apply_image_adjustments(imagen, config.get("adjustment"))
+
+
 def add_cover_pages(pages, tapa_config, contratapa_config):
     """
     PASO 5: Agrega tapa y contratapa con sus páginas en blanco
@@ -161,30 +189,12 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
     Returns:
         Lista de páginas con tapa/contratapa agregadas
     """
-    from .image_utils import open_cover_image
-    from .cover_templates import generar_tapa, generar_contratapa
-    
     new_pages = pages.copy()
     size = new_pages[0].size if new_pages else (595, 842)
     
     # Procesar Tapa
     if tapa_config.get("agregar", False):
-        cover = None
-        if tapa_config.get("plantilla"):
-            cover = generar_tapa(tapa_config["plantilla"])
-        elif tapa_config.get("archivo"):
-            page_num = tapa_config.get("page_number", 1)
-            cover = open_cover_image(
-                tapa_config["archivo"], 
-                use_last=False,
-                page_number=page_num
-            )
-        if cover is None:
-            cover = Image.new("RGB", size, "white")
-        
-        # APLICAR AJUSTES
-        cover = apply_image_adjustments(cover, tapa_config.get("adjustment"))
-        
+        cover = crear_cara(tapa_config, "tapa", size)
         new_pages.insert(0, marcar_pagina(cover, "tapa"))
         
         # Agregar páginas en blanco después de la tapa
@@ -196,21 +206,7 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
     
     # Procesar Contratapa
     if contratapa_config.get("agregar", False):
-        back = None
-        if contratapa_config.get("plantilla"):
-            back = generar_contratapa(contratapa_config["plantilla"])
-        elif contratapa_config.get("archivo"):
-            page_num = contratapa_config.get("page_number", 1)
-            back = open_cover_image(
-                contratapa_config["archivo"],
-                use_last=contratapa_config.get("use_last", False),
-                page_number=page_num
-            )
-        if back is None:
-            back = Image.new("RGB", size, "white")
-        
-        # APLICAR AJUSTES
-        back = apply_image_adjustments(back, contratapa_config.get("adjustment"))
+        back = crear_cara(contratapa_config, "contratapa", size)
         
         # Primero insertar páginas en blanco
         cantidad_blancos = contratapa_config.get("cantidad_blancos_antes", 1)

@@ -6,7 +6,7 @@ import logging
 from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox
 from PySide6.QtCore import Signal
 
-from core import pdf_to_images
+from core.image_utils import contar_paginas_pdf
 
 
 class PDFSection(QGroupBox):
@@ -81,8 +81,7 @@ class PDFSection(QGroupBox):
             
             # Contar páginas del archivo original
             try:
-                paginas = pdf_to_images(file_name, dpi=72)  # Usar DPI bajo solo para contar
-                self.total_paginas_original = len(paginas)
+                self.total_paginas_original = contar_paginas_pdf(file_name)
                 self.label_paginas_original.setText(f"Páginas originales: {self.total_paginas_original}")
                 
                 # Emitir señal
