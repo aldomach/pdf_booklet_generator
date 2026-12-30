@@ -215,26 +215,42 @@ def separar_caras(pdf, anverso, reverso, reverso_al_reves):
 
 @dataclass
 class SalidaLibro:
-    """Qué archivos crear además del libro"""
+    """Dónde guardar el libro y qué archivos crear además"""
+    libro: str
     pliego: bool = False
     lomo_al_final: bool = False
     separar: bool = False
     reverso_al_reves: bool = False
+    
+    def _junto_al_libro(self, final):
+        base = os.path.splitext(self.libro)[0]
+        return (base[:-len("_booklet")] if base.endswith("_booklet") else base) + final
+    
+    @property
+    def ruta_pliego(self):
+        return self._junto_al_libro("_tapa.pdf")
+    
+    @property
+    def rutas_caras(self):
+        return self._junto_al_libro("_anverso.pdf"), self._junto_al_libro("_reverso.pdf")
+    
+    def archivos(self):
+        """Todos los que van a quedar guardados, primero el libro"""
+        return [*(self.rutas_caras if self.separar else [self.libro]), *([self.ruta_pliego] if self.pliego else [])]
 
 
 def guardar_libro(archivo, ajuste, opciones, config_tapas, salida, avance):
     """
-    Genera el libro y los archivos que lo acompañan, al lado del PDF original.
+    Genera el libro y los archivos que lo acompañan.
     
     Args:
         config_tapas: Configuración de tapa, contratapa y lomo, para el pliego y la hoja del lomo
         
     Returns:
-        (mensaje para el usuario, ruta del libro o None si se separó en anverso y reverso)
+        Mensaje para el usuario
     """
-    base = os.path.splitext(archivo)[0]
     nombre = os.path.basename
-    libro = base + "_booklet.pdf"
+    libro = salida.libro
     crear_libro(archivo, ajuste, opciones, libro, avance)
     avance(0, 0)
     
@@ -243,14 +259,14 @@ def guardar_libro(archivo, ajuste, opciones, config_tapas, salida, avance):
         agregar_hoja_lomo(libro, config_tapas, opciones.formato)
         aviso = "\nEl lomo está en la última hoja."
     if salida.pliego:
-        pliego = base + "_tapa.pdf"
+        pliego = salida.ruta_pliego
         hoja = crear_pliego_tapa(config_tapas, opciones.formato, pliego)
         aviso = (
             f"\nPliego de tapa: {nombre(pliego)}\n"
             f"Imprimilo en hoja {hoja}, horizontal, al 100 % (sin ajustar a la página)."
         )
     if salida.separar:
-        anverso, reverso = base + "_anverso.pdf", base + "_reverso.pdf"
+        anverso, reverso = salida.rutas_caras
         separar_caras(libro, anverso, reverso, salida.reverso_al_reves)
-        return f"Booklets creados: {nombre(anverso)} y {nombre(reverso)}{aviso}", None
-    return f"Booklet creado: {nombre(libro)}{aviso}", libro
+        return f"Booklets creados: {nombre(anverso)} y {nombre(reverso)}{aviso}"
+    return f"Booklet creado: {nombre(libro)}{aviso}"

@@ -1,5 +1,5 @@
 """
-Ventana principal de la aplicación - ACTUALIZADO con vista previa de booklet final
+Ventana principal de la aplicación
 """
 import os
 import json
@@ -13,6 +13,7 @@ from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplicati
 from PySide6.QtCore import QUrl, Qt, QSettings, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
+from config.project_config import ArchivoIncompatible, buscar_archivo
 from core.booklet_builder import (
     CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, contar_paginas, guardar_libro, preparar_paginas
 )
@@ -48,6 +49,7 @@ class MainWindow(QMainWindow):
         
         # Configuración de ajustes (Rotación, Scale, Flip)
         self.adjustment_config = dict(SIN_AJUSTES)
+        self.ruta_proyecto = None
         self.total_paginas_final = 0
         self.tapas_recordadas = {}
         self.trabajos = Trabajos(self)
@@ -138,13 +140,29 @@ class MainWindow(QMainWindow):
         
         menu_archivo = menu_bar.addMenu("Archivo")
         
-        accion_guardar = QAction("Guardar Configuración", self)
-        accion_guardar.triggered.connect(self.guardar_configuracion)
-        menu_archivo.addAction(accion_guardar)
-        
-        accion_abrir = QAction("Abrir Configuración", self)
-        accion_abrir.triggered.connect(self.abrir_configuracion)
-        menu_archivo.addAction(accion_abrir)
+        for accion in (
+            ("Abrir PDF...", "Ctrl+O", lambda: self.pdf_section.seleccionar_archivo()),
+            None,
+            ("Generar PDF Booklet", "Ctrl+G", lambda: self.procesar_pdf()),
+            ("Generar PDF (sobrescribir)", "Ctrl+Shift+G", lambda: self.procesar_pdf(sobrescribir=True)),
+            None,
+            ("Abrir Proyecto...", "Ctrl+Shift+O", lambda: self.abrir_proyecto()),
+            ("Guardar Proyecto", "Ctrl+S", lambda: self.guardar_proyecto()),
+            ("Guardar Proyecto Como...", "Ctrl+Shift+S", lambda: self.guardar_proyecto_como()),
+            None,
+            ("Abrir Configuración...", "", lambda: self.abrir_configuracion()),
+            ("Guardar Configuración...", "", lambda: self.guardar_configuracion()),
+            None,
+            ("Salir", "Ctrl+Q", lambda: self.close())
+        ):
+            if accion is None:
+                menu_archivo.addSeparator()
+                continue
+            texto, atajo, funcion = accion
+            entrada = QAction(texto, self)
+            entrada.setShortcut(atajo)
+            entrada.triggered.connect(funcion)
+            menu_archivo.addAction(entrada)
         
         menu_ayuda = menu_bar.addMenu("Ayuda")
         
@@ -401,11 +419,7 @@ class MainWindow(QMainWindow):
     def abrir_config_numeracion(self):
         """Abre el diálogo de configuración de numeración"""
         dlg = PageNumberingDialog(self.page_numbering_config, self)
-        if dlg.exec():
-            self.page_numbering_config.enabled = True
-        else:
-            if not self.pages_section.is_numbering_enabled():
-                self.page_numbering_config.enabled = False
+        dlg.exec()
         self.revisar_vista_hojas()
     
     def abrir_config_modulos(self):
@@ -466,103 +480,206 @@ class MainWindow(QMainWindow):
             bordes=self.output_section.border_checkbox.isChecked()
         )
     
-    def procesar_pdf(self):
-        """Genera el libro en segundo plano. Los cambios posteriores no lo afectan"""
+    def procesar_pdf(self, sobrescribir=False):
+        """
+        Genera el libro en segundo plano. Los cambios posteriores no lo afectan.
+        
+        Args:
+            sobrescribir: False para preguntar dónde guardar si el archivo ya existe
+        """
+        if self.trabajos.activo("generar"):
+            return
         if not self.file_path:
             QMessageBox.information(self, "Información", "Primero selecciona un archivo PDF.")
             return
         
-        salida = self.output_section
-        abrir = salida.should_open_pdf()
-        argumentos = (
-            self.file_path, dict(self.adjustment_config), self.opciones_libro(),
-            copy.deepcopy(self.blank_insertion_config.get_config_dict()),
-            SalidaLibro(
-                pliego=salida.son_tapas_aparte(), lomo_al_final=salida.va_lomo_al_final(),
-                separar=salida.is_split_enabled(), reverso_al_reves=salida.is_reverse_order_enabled()
-            )
+        seccion = self.output_section
+        salida = SalidaLibro(
+            libro=os.path.splitext(self.file_path)[0] + "_booklet.pdf",
+            pliego=seccion.son_tapas_aparte(), lomo_al_final=seccion.va_lomo_al_final(),
+            separar=seccion.is_split_enabled(), reverso_al_reves=seccion.is_reverse_order_enabled()
         )
-        
-        def terminar(resultado):
-            salida.set_generando(False)
-            mensaje, libro = resultado
-            QMessageBox.information(self, "Completado", mensaje)
-            if libro and abrir:
-                QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(libro)))
-        
-        def fallar(error):
-            salida.set_generando(False)
-            QMessageBox.critical(self, "Error", f"Error al procesar el PDF:\n{error}")
-        
-        salida.set_generando(True)
-        self.trabajos.empezar(
-            "generar", "Generando el libro", lambda hilo: guardar_libro(*argumentos, hilo.informar),
-            terminar, fallar, al_cancelar=lambda: salida.set_generando(False)
-        )
-    
-    # Guardar/Cargar configuración
-    def guardar_configuracion(self):
-        """Guarda la configuración actual"""
-        fname, _ = QFileDialog.getSaveFileName(
-            self, "Guardar Configuración", "", "Config JSON (*.json)"
-        )
-        if not fname:
+        if not sobrescribir and not self.elegir_salida(salida):
             return
         
-        data = {
+        abrir = seccion.should_open_pdf()
+        argumentos = (
+            self.file_path, dict(self.adjustment_config), self.opciones_libro(),
+            copy.deepcopy(self.blank_insertion_config.get_config_dict()), salida
+        )
+        
+        def terminar(mensaje):
+            seccion.set_generando(False)
+            self.preview_section.trabajos.avisar("✔ " + mensaje.replace("\n", " · "))
+            if abrir:
+                # Al abrirse ya se ve que terminó: no hace falta otro aviso
+                for ruta in salida.archivos():
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(ruta)))
+            else:
+                QMessageBox.information(self, "Completado", mensaje)
+        
+        def fallar(error):
+            seccion.set_generando(False)
+            QMessageBox.critical(self, "Error", f"Error al procesar el PDF:\n{error}")
+        
+        seccion.set_generando(True)
+        self.trabajos.empezar(
+            "generar", "Generando el libro", lambda hilo: guardar_libro(*argumentos, hilo.informar),
+            terminar, fallar, al_cancelar=lambda: seccion.set_generando(False)
+        )
+    
+    def elegir_salida(self, salida):
+        """
+        Si alguno de los archivos ya existe, pregunta con qué nombre guardar el libro; los demás
+        toman el mismo nombre. Retorna False si el usuario canceló.
+        """
+        if not any(os.path.exists(ruta) for ruta in salida.archivos()):
+            return True
+        
+        # Proponer el primer nombre libre
+        base, numero = os.path.splitext(salida.libro)[0], 2
+        while any(os.path.exists(ruta) for ruta in salida.archivos()):
+            salida.libro = f"{base} ({numero}).pdf"
+            numero += 1
+        elegido, _ = QFileDialog.getSaveFileName(
+            self, "El libro ya existe: guardar como", salida.libro, "Archivos PDF (*.pdf)"
+        )
+        if not elegido:
+            return False
+        salida.libro = elegido if elegido.lower().endswith(".pdf") else elegido + ".pdf"
+        # El original nunca se toca
+        original = os.path.normcase(os.path.abspath(self.file_path))
+        if original in (os.path.normcase(os.path.abspath(ruta)) for ruta in [salida.libro, *salida.archivos()]):
+            QMessageBox.warning(self, "Advertencia", "Ese es el PDF original. Elegí otro nombre.")
+            return False
+        return True
+    
+    # Guardar y abrir configuraciones y proyectos
+    def reunir_opciones(self, con_archivos):
+        """Todo lo elegido en la ventana. Un proyecto lleva además las rutas de los archivos"""
+        datos = {
             "tipo": self.booklet_section.get_type_index(),
             "patron": self.booklet_section.get_pattern_index(),
-            "cut_line": self.output_section.get_cut_preference(),
-            "fold_line": self.output_section.is_fold_enabled(),
             "modules_enabled": self.pages_section.is_modules_enabled(),
             "covers_enabled": self.pages_section.is_covers_enabled(),
-            "salida_tapas": self.output_section.get_opciones_tapas(),
             "exclusion_enabled": self.pages_section.is_exclusion_enabled(),
-            "blank_insertion": self.blank_insertion_config.to_dict(include_files=False),
+            **self.output_section.get_opciones(),
+            "ajuste": dict(self.adjustment_config),
+            "blank_insertion": self.blank_insertion_config.to_dict(include_files=con_archivos),
             "numbering": self.page_numbering_config.to_dict(),
             "pages_exclusion": self.pages_exclusion_config.to_dict()
         }
-        
+        if con_archivos and self.file_path:
+            datos["archivo"] = os.path.abspath(self.file_path)
+        return datos
+    
+    def aplicar_opciones(self, datos):
+        """Restaura en la ventana lo que guardó reunir_opciones"""
+        self.booklet_section.set_type_index(datos.get("tipo", 0))
+        self.booklet_section.set_pattern_index(datos.get("patron", 0))
+        self.blank_insertion_config.from_dict(datos.get("blank_insertion", {}))
+        self.page_numbering_config.from_dict(datos.get("numbering", {}))
+        self.pages_exclusion_config.from_dict(datos.get("pages_exclusion", {}))
+        self.pages_section.set_modules_enabled(datos.get("modules_enabled", False))
+        self.pages_section.set_covers_enabled(datos.get("covers_enabled", False))
+        self.pages_section.set_exclusion_enabled(datos.get("exclusion_enabled", False))
+        self.pages_section.set_numbering_enabled(self.page_numbering_config.enabled)
+        self.output_section.set_opciones(datos)
+        self.adjustment_config = {**SIN_AJUSTES, **datos.get("ajuste", {})}
+        if self.fuente:
+            self.apply_current_adjustments()
+        self.update_preview()
+    
+    def guardar_en(self, ruta, con_archivos):
+        """Guarda y avisa. Retorna True si se pudo"""
         try:
-            ProjectConfig.save_config(fname, data)
-            QMessageBox.information(self, "Guardar Config", "Configuración guardada con éxito.")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", str(e))
+            ProjectConfig.save_config(ruta, self.reunir_opciones(con_archivos))
+        except OSError as e:
+            QMessageBox.critical(self, "Error", f"No se pudo guardar:\n{e}")
+            return False
+        self.preview_section.trabajos.avisar(f"✔ Guardado: {os.path.basename(ruta)}")
+        return True
+    
+    def leer_opciones(self, ruta):
+        """
+        Lee un archivo guardado. Si no sirve, avisa; si sirve en parte, pregunta si continuar.
+        Retorna los datos o None.
+        """
+        try:
+            datos, problemas = ProjectConfig.load_config(ruta)
+        except ArchivoIncompatible as e:
+            QMessageBox.warning(self, "Archivo incompatible", str(e))
+            return None
+        if problemas:
+            respuesta = QMessageBox.question(
+                self, "Archivo parcialmente incompatible",
+                "No se puede cargar: " + ", ".join(problemas) + ".\n¿Cargar el resto?",
+                QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel
+            )
+            if respuesta != QMessageBox.StandardButton.Ok:
+                return None
+        return datos
+    
+    def guardar_configuracion(self):
+        """Guarda las opciones, sin los archivos"""
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Configuración", "", "Config JSON (*.json)")
+        if ruta:
+            self.guardar_en(ruta, con_archivos=False)
     
     def abrir_configuracion(self):
-        """Abre una configuración guardada"""
-        fname, _ = QFileDialog.getOpenFileName(
-            self, "Abrir Configuración", "", "Config JSON (*.json)"
-        )
-        if not fname:
+        """Carga las opciones guardadas. Los archivos abiertos se mantienen"""
+        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir Configuración", "", "Config JSON (*.json)")
+        datos = self.leer_opciones(ruta) if ruta else None
+        if datos is not None:
+            anteriores = copy.deepcopy(self.blank_insertion_config)
+            self.aplicar_opciones(datos)
+            self.blank_insertion_config.conservar_archivos(anteriores)
+            self.update_preview()
+            self.preview_section.trabajos.avisar(f"✔ Configuración cargada: {os.path.basename(ruta)}")
+    
+    def guardar_proyecto(self):
+        """Guarda el proyecto abierto; si es nuevo, pregunta dónde"""
+        if self.ruta_proyecto:
+            self.guardar_en(self.ruta_proyecto, con_archivos=True)
+        else:
+            self.guardar_proyecto_como()
+    
+    def guardar_proyecto_como(self):
+        """Guarda las opciones y las rutas de los archivos"""
+        sugerida = os.path.splitext(self.file_path)[0] + "_proyecto.json" if self.file_path else ""
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Proyecto", sugerida, "Proyecto JSON (*.json)")
+        if ruta and self.guardar_en(ruta, con_archivos=True):
+            self.set_ruta_proyecto(ruta)
+    
+    def set_ruta_proyecto(self, ruta):
+        self.ruta_proyecto = ruta
+        self.setWindowTitle(f"{os.path.basename(ruta)} - Generador de Booklet PDF")
+    
+    def abrir_proyecto(self):
+        """Carga las opciones y abre los archivos de un proyecto"""
+        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir Proyecto", "", "Proyecto JSON (*.json)")
+        datos = self.leer_opciones(ruta) if ruta else None
+        if datos is None:
             return
         
-        try:
-            data = ProjectConfig.load_config(fname)
-            
-            self.booklet_section.set_type_index(data.get("tipo", 0))
-            self.booklet_section.set_pattern_index(data.get("patron", 0))
-            self.output_section.set_cut_enabled(data.get("cut_line", True))
-            self.output_section.set_fold_enabled(data.get("fold_line", True))
-            self.pages_section.set_modules_enabled(data.get("modules_enabled", False))
-            self.pages_section.set_covers_enabled(data.get("covers_enabled", False))
-            self.output_section.set_opciones_tapas(data.get("salida_tapas", {}))
-            self.pages_section.set_exclusion_enabled(data.get("exclusion_enabled", False))
-            
-            if "blank_insertion" in data:
-                self.blank_insertion_config.from_dict(data["blank_insertion"])
-            
-            if "numbering" in data:
-                self.page_numbering_config.from_dict(data["numbering"])
-            
-            if "pages_exclusion" in data:
-                self.pages_exclusion_config.from_dict(data["pages_exclusion"])
-            
-            self.actualizar_contador_paginas()
-            self.update_preview()
-            QMessageBox.information(self, "Abrir Config", "Configuración cargada con éxito.")
-        except Exception as e:
-            QMessageBox.critical(self, "Error", str(e))
+        carpeta, faltan = os.path.dirname(os.path.abspath(ruta)), []
+        if datos.get("archivo"):
+            pdf = buscar_archivo(datos["archivo"], carpeta)
+            if not pdf or not self.pdf_section.abrir(pdf):
+                faltan.append(datos["archivo"])
+        self.aplicar_opciones(datos)
+        for lugar, clave in self.blank_insertion_config.archivos():
+            encontrado = buscar_archivo(lugar[clave], carpeta)
+            if not encontrado:
+                faltan.append(lugar[clave])
+            lugar[clave] = encontrado
+        self.update_preview()
+        self.set_ruta_proyecto(ruta)
+        if faltan:
+            QMessageBox.warning(
+                self, "Faltan archivos", "No se encontraron estos archivos del proyecto:\n" + "\n".join(sorted(set(faltan)))
+            )
+        self.preview_section.trabajos.avisar(f"✔ Proyecto abierto: {os.path.basename(ruta)}")
     
     def show_booklet_help(self):
         """Muestra el diálogo de ayuda de formatos de booklet"""

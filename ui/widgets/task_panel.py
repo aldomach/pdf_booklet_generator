@@ -18,9 +18,25 @@ class TaskPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(20)
         self.setFixedHeight(28)
+        
+        # Resultado del último trabajo; se borra solo
+        self.aviso = QLabel()
+        layout.addWidget(self.aviso)
+        self.borrar_aviso = QTimer(self)
+        self.borrar_aviso.setSingleShot(True)
+        self.borrar_aviso.setInterval(20000)
+        self.borrar_aviso.timeout.connect(self.aviso.clear)
+    
+    def avisar(self, texto):
+        """Muestra un resultado por unos segundos"""
+        self.aviso.setText(texto)
+        self.aviso.setToolTip(texto)
+        self.borrar_aviso.start()
     
     def empezar(self, clave, texto):
         self.terminar(clave)
+        if clave == "generar":
+            self.aviso.clear()
         fila = QWidget()
         layout = QHBoxLayout(fila)
         layout.setContentsMargins(0, 0, 0, 0)

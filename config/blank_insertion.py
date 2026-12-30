@@ -71,37 +71,33 @@ class BlankInsertionConfig:
         return data
     
     def from_dict(self, data):
-        """Carga la configuración desde un diccionario"""
-        self.modules = data.get("modules", [])
+        """Carga la configuración desde un diccionario; lo que falta queda en su valor inicial"""
+        inicial = BlankInsertionConfig()
+        self.modules = [m for m in data.get("modules", []) if isinstance(m, dict)]
+        self.tapa = {**inicial.tapa, **data.get("tapa", {})}
+        self.contratapa = {**inicial.contratapa, **data.get("contratapa", {})}
         self.lomo = {**LOMO_INICIAL, **data.get("lomo", {})}
-        
-        if "tapa" in data:
-            self.tapa = data["tapa"]
-            # Asegurar compatibilidad con versiones antiguas
-            if "cantidad_blancos_despues" not in self.tapa:
-                self.tapa["cantidad_blancos_despues"] = 1
-        else:
-            self.tapa = {
-                "agregar": True,
-                "archivo": None,
-                "pagina_blanco_despues": True,
-                "cantidad_blancos_despues": 1,
-                "page_number": 1
-            }
-        
-        if "contratapa" in data:
-            self.contratapa = data["contratapa"]
-            # Asegurar compatibilidad con versiones antiguas
-            if "cantidad_blancos_antes" not in self.contratapa:
-                self.contratapa["cantidad_blancos_antes"] = 1
-        else:
-            self.contratapa = {
-                "agregar": True,
-                "archivo": None,
-                "pagina_blanco_antes": True,
-                "cantidad_blancos_antes": 1,
-                "page_number": 1
-            }
+    
+    def conservar_archivos(self, otra):
+        """Toma de otra configuración los archivos de tapa que en esta faltan"""
+        for cara, anterior in ((self.tapa, otra.tapa), (self.contratapa, otra.contratapa)):
+            if not cara.get("archivo") and anterior.get("archivo"):
+                cara["archivo"], cara["page_number"] = anterior["archivo"], anterior["page_number"]
+        imagen = next(
+            (c["plantilla"]["imagen"] for c in (otra.tapa, otra.contratapa) if (c.get("plantilla") or {}).get("imagen")),
+            None
+        )
+        for cara in (self.tapa, self.contratapa, self.lomo):
+            if cara.get("plantilla") and not cara["plantilla"].get("imagen"):
+                cara["plantilla"]["imagen"] = imagen
+    
+    def archivos(self):
+        """Rutas de todos los archivos que usa: lista de (diccionario, clave) para leerlas o cambiarlas"""
+        lugares = [(self.tapa, "archivo"), (self.contratapa, "archivo")]
+        lugares += [
+            (cara["plantilla"], "imagen") for cara in (self.tapa, self.contratapa, self.lomo) if cara.get("plantilla")
+        ]
+        return [(datos, clave) for datos, clave in lugares if datos.get(clave)]
     
     def tiene_contenido_propio(self):
         """Indica si alguna de las caras activas usa un archivo o una plantilla"""

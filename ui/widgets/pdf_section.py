@@ -70,27 +70,28 @@ class PDFSection(QGroupBox):
             self, "Selecciona el PDF", "", "Archivos PDF (*.pdf)"
         )
         if file_name:
-            self.file_path = file_name
-            nombre_corto = os.path.basename(file_name)
-            if len(nombre_corto) > 30:
-                nombre_corto = nombre_corto[:27] + "..."
-            self.label.setText(f"Archivo: {nombre_corto}")
-            
-            # Habilitar botón de ajuste
-            self.btn_adjust.setEnabled(True)
-            
-            # Contar páginas del archivo original
-            try:
-                self.total_paginas_original = contar_paginas_pdf(file_name)
-                self.label_paginas_original.setText(f"Páginas originales: {self.total_paginas_original}")
-                
-                # Emitir señal
-                self.file_selected.emit(self.file_path, self.total_paginas_original)
-            except Exception as e:
-                logging.error(f"Error al contar páginas: {e}")
-                QMessageBox.warning(self, "Advertencia", f"No se pudo contar las páginas: {e}")
-                self.total_paginas_original = 0
-                self.btn_adjust.setEnabled(False)
+            self.abrir(file_name)
+    
+    def abrir(self, file_name):
+        """Abre un PDF. Retorna False si no se pudo"""
+        try:
+            total = contar_paginas_pdf(file_name)
+        except Exception as e:
+            logging.error(f"Error al abrir {file_name}: {e}")
+            QMessageBox.warning(self, "Advertencia", f"No se pudo abrir el PDF:\n{e}")
+            return False
+        
+        self.file_path = file_name
+        self.total_paginas_original = total
+        nombre_corto = os.path.basename(file_name)
+        if len(nombre_corto) > 30:
+            nombre_corto = nombre_corto[:27] + "..."
+        self.label.setText(f"Archivo: {nombre_corto}")
+        self.label.setToolTip(file_name)
+        self.btn_adjust.setEnabled(True)
+        self.label_paginas_original.setText(f"Páginas originales: {total}")
+        self.file_selected.emit(file_name, total)
+        return True
     
     def get_file_path(self):
         """Retorna la ruta del archivo seleccionado"""

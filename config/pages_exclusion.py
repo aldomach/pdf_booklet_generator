@@ -23,4 +23,4 @@ class PagesExclusionConfig:
         """Carga la configuración desde un diccionario"""
         self.enabled = data.get("enabled", False)
         self.exclusion_text = data.get("exclusion_text", "")
-        self.excluded_pages = data.get("excluded_pages", [])
+        self.excluded_pages = [n for n in data.get("excluded_pages", []) if isinstance(n, int)]

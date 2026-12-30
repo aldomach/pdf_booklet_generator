@@ -52,7 +52,7 @@ class OutputSection(QGroupBox):
         
         # Fila 3: Checkbox Reverso Inverso
         self.reverso_inverso_checkbox = QCheckBox("Reverso en orden inversa")
-        self.reverso_inverso_checkbox.setChecked(False)
+        self.reverso_inverso_checkbox.setChecked(True)  # Solo cuenta si se separan las caras
         self.reverso_inverso_checkbox.setEnabled(False)
         layout.addWidget(self.reverso_inverso_checkbox)
         
@@ -132,6 +132,29 @@ class OutputSection(QGroupBox):
     def on_generate_clicked(self):
         """Manejador cuando se hace clic en generar"""
         self.generate_requested.emit()
+    
+    # Configuración
+    def get_opciones(self):
+        """Opciones de esta sección, para guardar en la configuración"""
+        return {
+            "cut_line": self.get_cut_preference(),
+            "fold_line": self.is_fold_enabled(),
+            "bordes": self.border_checkbox.isChecked(),
+            "separar_caras": self.is_split_enabled(),
+            "reverso_al_reves": self.reverso_inverso_checkbox.isChecked(),
+            "abrir_pdf": self.should_open_pdf(),
+            "salida_tapas": self.get_opciones_tapas()
+        }
+    
+    def set_opciones(self, opciones):
+        """Restaura las opciones; las que faltan vuelven a su valor inicial"""
+        self.set_cut_enabled(opciones.get("cut_line", True))
+        self.set_fold_enabled(opciones.get("fold_line", True))
+        self.border_checkbox.setChecked(opciones.get("bordes", False))
+        self.set_split_enabled(opciones.get("separar_caras", False))
+        self.reverso_inverso_checkbox.setChecked(opciones.get("reverso_al_reves", True))
+        self.set_open_pdf(opciones.get("abrir_pdf", True))
+        self.set_opciones_tapas(opciones.get("salida_tapas", {}))
     
     # Métodos de tapas
     def on_tapas_changed(self):
@@ -215,7 +238,7 @@ class OutputSection(QGroupBox):
     
     def is_reverse_order_enabled(self):
         """Retorna si está habilitado el orden inverso del reverso"""
-        return self.reverso_inverso_checkbox.isChecked()
+        return self.is_split_enabled() and self.reverso_inverso_checkbox.isChecked()
     
     def should_open_pdf(self):
         """Retorna si se debe abrir el PDF al finalizar"""

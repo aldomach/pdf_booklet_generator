@@ -52,7 +52,9 @@ class PageNumberingConfig:
         self.omit_last = data.get("omit_last", 0)
         self.start_number = data.get("start_number", 1)
         
-        rgba = data.get("color_rgba", (0, 0, 0, 255))
+        rgba = data.get("color_rgba", ())
+        if len(rgba) != 4 or not all(isinstance(n, int) and 0 <= n <= 255 for n in rgba):
+            rgba = (0, 0, 0, 255)
         self.color = QColor(rgba[0], rgba[1], rgba[2], rgba[3])
         
         self.pos_mode = data.get("pos_mode", 7)

@@ -18,6 +18,7 @@ class PageNumberingDialog(QDialog):
         self.setWindowTitle("Configurar Numeración de Página")
         self.config = config
         
+        self.color = self.config.color
         main_layout = QVBoxLayout()
         
         # Nota informativa
@@ -148,14 +149,14 @@ class PageNumberingDialog(QDialog):
     
     def select_color(self):
         """Abre el diálogo de selección de color"""
-        color = QColorDialog.getColor(self.config.color, self, "Seleccionar color de numeración")
+        color = QColorDialog.getColor(self.color, self, "Seleccionar color de numeración")
         if color.isValid():
-            self.config.color = color
+            self.color = color
             self.update_color_label()
     
     def update_color_label(self):
         """Actualiza la etiqueta de vista previa del color"""
-        c = self.config.color
+        c = self.color
         self.color_label.setStyleSheet(
             f"background-color: rgba({c.red()},{c.green()},{c.blue()},{c.alpha()});"
         )
@@ -170,6 +171,7 @@ class PageNumberingDialog(QDialog):
         self.config.omit_last = self.omit_last_spin.value()
         self.config.start_number = self.start_number_spin.value()
         self.config.margin = self.margin_spin.value()
+        self.config.color = self.color
         
         for idx, rb in enumerate(self.pos_buttons):
             if rb.isChecked():
