@@ -5,12 +5,14 @@ import shutil
 import unittest
 from unittest import mock
 
+from core import pdf_to_images
 from core.formatos import HOJAS_LIBRO
+from core.image_transform_utils import SIN_AJUSTES, ajuste_de, limpiar_ajuste
 from tests.ayudas import app, carpeta_temporal, crear_pdf, esperar, usar_preferencias_en
 from PIL import Image
 from pypdf import PdfReader
 from PySide6.QtCore import QStandardPaths
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 import ui.main_window as modulo
 
 
@@ -1127,3 +1129,102 @@ class TestCarpetaInicial(PruebaVentana):
         self.assertEqual(self.carpeta_al_elegir(otra), documentos)
         otra.pdf_section.check_recordar.setChecked(False)
         self.assertEqual(self.carpeta_al_elegir(self.nueva_ventana()), documentos)
+
+
+class TestAjustesPorPagina(PruebaVentana):
+    def widget(self, config=None):
+        from ui.widgets.pdf_adjustment_widget import PDFAdjustmentWidget
+        self.ventana.pdf_section.abrir(self.pdf)
+        return PDFAdjustmentWidget(self.ventana.fuente, config or self.ventana.adjustment_config)
+    
+    def opcion(self, w, clave):
+        """Elige en la lista como lo haría el usuario"""
+        w.combo_grupo.setCurrentIndex(w.combo_grupo.findData(clave))
+        w.on_grupo_elegido()
+    
+    def escalas(self, config):
+        return [ajuste_de(config, n)["scale"] for n in range(1, 7)]
+    
+    def test_pares_impares_y_especiales(self):
+        w = self.widget()
+        w.panel._cambiar("scale", 0.9)
+        self.opcion(w, "pares")
+        self.assertEqual(w.current_page_index, 1)
+        self.assertNotIn("pares", w.get_config())  # Mirar no cambia nada
+        w.panel._cambiar("scale", 0.5)
+        self.assertEqual(self.escalas(w.get_config()), [0.9, 0.5] * 3)
+        w.next_page()
+        self.assertEqual(w.current_page_index, 3)
+        
+        w.poner_paginas([1, 4])
+        self.assertEqual(w.grupo, 0)
+        w.panel._cambiar("scale", 2)
+        self.assertEqual(self.escalas(w.get_config()), [2, 0.5, 0.9, 2, 0.9, 0.5])
+        # Una página que se elige de nuevo sale del ajuste anterior
+        w.poner_paginas([4, 5])
+        w.panel._cambiar("scale", 3)
+        self.assertEqual(self.escalas(w.get_config()), [2, 0.5, 0.9, 3, 3, 0.5])
+        w.poner_paginas([1, 4, 5], 1)
+        self.assertEqual(len(w.get_config()["especiales"]), 1)
+        self.assertEqual(self.escalas(w.get_config()), [3, 0.5, 0.9, 3, 3, 0.5])
+        w.quitar_grupo()
+        self.assertEqual(self.escalas(w.get_config()), [0.9, 0.5] * 3)
+        self.opcion(w, "pares")
+        w.quitar_grupo()
+        self.assertEqual(w.get_config(), {**SIN_AJUSTES, "scale": 0.9})
+    
+    def test_general_sin_paginas(self):
+        w = self.widget({"impares": {"scale": 2}, "pares": {"scale": 3}})
+        self.assertEqual(w.grupo, "impares")
+        self.opcion(w, "todas")
+        self.assertFalse(w.panel.isEnabled())
+        self.assertIn("todas tienen uno propio", w.label_grupo.text())
+        self.assertFalse(w.btn_next.isEnabled())
+    
+    def test_elegir_escribiendo(self):
+        w, respuestas = self.widget(), [("nada", True), ("9", True), ("2, -1", True), ("", False)]
+        with mock.patch.object(QInputDialog, "getText", lambda *a, **k: respuestas.pop(0)):
+            self.opcion(w, "elegir")
+            self.assertEqual([a[0] for a in self.avisos], ["warning", "warning"])
+            self.assertEqual(w.get_config()["especiales"][0]["paginas"], [2, 6])
+            self.opcion(w, "elegir")  # Cancelar deja todo como estaba
+        self.assertEqual((w.grupo, w.combo_grupo.currentData()), (0, 0))
+    
+    def test_llega_al_libro_y_al_proyecto(self):
+        """La vista, el libro impreso y el proyecto usan el mismo ajuste en cada página"""
+        rojo = crear_pdf(self.carpeta, 4, "rojo.pdf", rojo=True)
+        self.ventana.pdf_section.abrir(rojo)
+        config = {**SIN_AJUSTES, "pares": {**SIN_AJUSTES, "scale": 0.4}, "especiales": [
+            {**SIN_AJUSTES, "scale": 0.4, "paginas": [1]}
+        ]}
+        self.ventana.adjustment_config = config
+        self.ventana.apply_current_adjustments()
+        
+        def llena(imagen):
+            return imagen.convert("RGB").getpixel((imagen.width // 8, imagen.height // 8))[1] < 100
+        
+        fuente = self.ventana.fuente
+        for n in range(1, 5):
+            fuente.imagen(n)
+            fuente.miniaturas.obtener(n)
+        esperar(self.ventana, lambda: all(n in fuente.miniaturas.hechos and fuente.imagen(n) for n in range(1, 5)))
+        self.assertEqual([llena(fuente.imagen(n)) for n in range(1, 5)], [False, False, True, False])
+        self.assertEqual([llena(fuente.miniaturas.hechos[n]) for n in range(1, 5)], [False, False, True, False])
+        self.generar()
+        hoja = pdf_to_images(self.ruta("rojo_booklet.pdf"), dpi=60)
+        # Una hoja A4: 4 y 1 adelante, 2 y 3 atrás
+        mitades = [cara.crop((x, 0, x + cara.width // 2, cara.height)) for cara in hoja for x in (0, cara.width // 2)]
+        self.assertEqual([llena(m) for m in mitades], [False, False, False, True])
+        
+        with self.elegir_para_guardar(self.ruta("p.json")):
+            self.ventana.guardar_proyecto_como()
+        otra = self.nueva_ventana()
+        with self.elegir_para_abrir(self.ruta("p.json")):
+            otra.abrir_proyecto()
+        self.assertEqual(otra.adjustment_config, config)
+    
+    def test_guardado_danado(self):
+        limpio = limpiar_ajuste({
+            "scale": "x", "pares": {"scale": 2, "otro": 1}, "impares": 3, "especiales": [1, {"paginas": 2}, {"paginas": ["a"]}]
+        })
+        self.assertEqual(limpio, {**SIN_AJUSTES, "pares": {**SIN_AJUSTES, "scale": 2}})

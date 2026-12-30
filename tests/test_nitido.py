@@ -84,7 +84,8 @@ class TestNitido(unittest.TestCase):
     def test_ajustes(self):
         for ajuste in (
             {"rotation": 90}, {"rotation": 17, "scale": 0.8}, {"scale": 1.7, "x": 12, "y": -20},
-            {"flip_h": True, "rotation": -30}, {"flip_v": True, "x": -15}
+            {"flip_h": True, "rotation": -30}, {"flip_v": True, "x": -15},
+            {"scale": 0.8, "pares": {"rotation": 180}, "especiales": [{"paginas": [1, 4], "scale": 1.5, "x": 10}]}
         ):
             self.comparar("A5", ajuste)
     

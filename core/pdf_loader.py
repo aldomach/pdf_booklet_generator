@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageOps
 from pdf2image import convert_from_path
 
-from .image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments
+from .image_transform_utils import PROPORCION_PAGINA, ajuste_de, apply_image_adjustments
 
 # Con más hilos no mejora: el resto del tiempo se va en leer las imágenes
 HILOS = min(4, os.cpu_count() or 1)
@@ -70,7 +70,7 @@ def es_del_libro(numero):
 
 def ubicar(imagen, numero, ajuste, proporcion=PROPORCION_PAGINA):
     """Coloca una página; los ajustes de "Ajustar PDF" valen solo para el PDF original"""
-    return apply_image_adjustments(imagen, ajuste if es_del_libro(numero) else None, proporcion)
+    return apply_image_adjustments(imagen, ajuste_de(ajuste, numero) if es_del_libro(numero) else None, proporcion)
 
 
 def abrir_como_pagina(ruta, dpi):
@@ -133,4 +133,4 @@ class ConversorPorBloques:
             )
             if len(self.bloques) > self.BLOQUES_EN_MEMORIA:
                 self.bloques.popitem(last=False)
-        return apply_image_adjustments(self.bloques[bloque][numero], self.ajuste, self.proporcion)
+        return ubicar(self.bloques[bloque][numero], numero, self.ajuste, self.proporcion)

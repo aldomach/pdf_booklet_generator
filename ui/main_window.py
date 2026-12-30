@@ -22,6 +22,7 @@ from core.booklet_builder import (
 )
 from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
 from core.image_utils import pisa_alguno, se_puede_abrir
+from core.image_transform_utils import SIN_AJUSTES, limpiar_ajuste
 from core.formatos import HOJAS_LIBRO, medida_cara, proporcion
 from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
@@ -33,7 +34,6 @@ from ui.dialogs.parts_dialog import PartsDialog
 from ui.dialogs.pattern_dialog import PatternDialog
 from ui.dialogs.modules_dialog import ModulesDialog, elegir_archivo_a_insertar, paginas_de_modulo
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
-from ui.widgets.image_adjust_panel import SIN_AJUSTES
 from ui.widgets import (
     PDFSection, BookletSection, OutputSection,
     PagesSection, PreviewSection
@@ -398,7 +398,7 @@ class MainWindow(QMainWindow):
         
         dlg = PDFAdjustmentDialog(self.fuente, self.adjustment_config, self)
         if dlg.exec():
-            self.adjustment_config = {**SIN_AJUSTES, **dlg.get_config()}
+            self.adjustment_config = limpiar_ajuste(dlg.get_config())
             self.apply_current_adjustments()
     
     def apply_current_adjustments(self):
@@ -757,7 +757,7 @@ class MainWindow(QMainWindow):
         self.pages_section.set_exclusion_enabled(datos.get("exclusion_enabled", False))
         self.pages_section.set_numbering_enabled(self.page_numbering_config.enabled)
         self.output_section.set_opciones(datos)
-        self.adjustment_config = {**SIN_AJUSTES, **datos.get("ajuste", {})}
+        self.adjustment_config = limpiar_ajuste(datos.get("ajuste", {}))
         if self.fuente:
             self.apply_current_adjustments()
         self.update_preview()

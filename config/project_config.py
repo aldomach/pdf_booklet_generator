@@ -18,7 +18,8 @@ ESQUEMA = {
     "salida_tapas": {"tapas": str, "lomo_al_final": bool},
     "grafica": {"crear": bool, "sangrado": int, "margen": int},
     "ajuste": {
-        "rotation": NUMERO, "flip_h": bool, "flip_v": bool, "scale": NUMERO, "x": NUMERO, "y": NUMERO
+        "rotation": NUMERO, "flip_h": bool, "flip_v": bool, "scale": NUMERO, "x": NUMERO, "y": NUMERO,
+        "pares": dict, "impares": dict, "especiales": list
     },
     "blank_insertion": {"modules": list, "modulos_sobre": str, "tapa": dict, "contratapa": dict, "lomo": dict, "libro": dict},
     "numbering": {

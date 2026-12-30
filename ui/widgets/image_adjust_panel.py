@@ -6,10 +6,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal
 
-from core.image_transform_utils import escala_para
+from core.image_transform_utils import SIN_AJUSTES, escala_para
 from .custom_widgets import ResetSlider
-
-SIN_AJUSTES = {'rotation': 0, 'flip_h': False, 'flip_v': False, 'scale': 1.0, 'x': 0, 'y': 0}
 
 
 class ImageAdjustPanel(QWidget):

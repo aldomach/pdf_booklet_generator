@@ -19,6 +19,7 @@ from .booklet_a7 import BookletA7
 from .booklet_a8 import BookletA8
 from .cover_sheet import agregar_hoja_lomo, crear_pliego_tapa
 from .formatos import ARMADOS, HOJAS_LIBRO, clave_armado, medida_cara, proporcion
+from .image_transform_utils import ajuste_de
 from .print_shop import crear_pdf_grafica
 from .image_utils import contar_paginas_pdf
 from .pdf_loader import (
@@ -291,10 +292,10 @@ def _crear_libro(documento, ajuste, opciones, salida, avance, vectorial=None):
             return pagina
         numero = pagina.numero
         if vectorial and vectorial.sirve(numero):
-            propio = ajuste if es_del_libro(numero) else None
+            propio = ajuste_de(ajuste, numero) if es_del_libro(numero) else None
             # Para los bordes alcanza con poca calidad
             return vectorial.pagina(
-                numero, propio, registro, lambda: ubicar(documento.convertir([numero], 50)[numero], numero, propio, forma),
+                numero, propio, registro, lambda: ubicar(documento.convertir([numero], 50)[numero], numero, ajuste, forma),
                 forma
             )
         return convertir(numero)

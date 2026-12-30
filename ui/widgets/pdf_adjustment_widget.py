@@ -1,16 +1,24 @@
 """
 Vista de una página con sus ajustes, para "Ajustar PDF"
 """
+import copy
+
 from PySide6.QtWidgets import (
+    QComboBox, QInputDialog, QMessageBox,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QGraphicsView, QGraphicsScene,
     QGraphicsPixmapItem, QFrame, QSpinBox, QGraphicsRectItem, QGraphicsDropShadowEffect
 )
 from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import QColor, QPen, QPainterPath, QTransform
-from core.image_transform_utils import tamano_pagina, ubicar_imagen
+from core.image_transform_utils import SIN_AJUSTES, limpiar_ajuste, tamano_pagina, ubicar_imagen
+from core.page_ranges import escribir_rangos, leer_rangos
 from core.simulation_utils import pagina_cargando
 from .custom_widgets import ResetSlider, pil_a_pixmap
 from .image_adjust_panel import ImageAdjustPanel
+
+
+TODAS, IMPARES, PARES = "todas", "impares", "pares"
+ELEGIR = "elegir"  # Opción de la lista para sumar un ajuste de algunas páginas
 
 
 class ImagenMovible(QGraphicsPixmapItem):
@@ -42,10 +50,13 @@ class PDFAdjustmentWidget(QWidget):
         self.current_page_index = 0
         self.ubicando = False  # True mientras el programa (no el mouse) mueve la imagen
         
-        self.init_ui(current_config)
-        self.load_current_page()
+        self.ajuste = copy.deepcopy(limpiar_ajuste(current_config or {}))
+        # Para quién son los ajustes que se ven: TODAS, IMPARES, PARES o la posición en "especiales"
+        self.grupo = TODAS
+        self.init_ui()
+        self.elegir_grupo(self.grupo_de(1))
     
-    def init_ui(self, current_config):
+    def init_ui(self):
         main_layout = QHBoxLayout(self)
         
         # --- VISTA PREVIA (IZQUIERDA/CENTRO) ---
@@ -74,8 +85,28 @@ class PDFAdjustmentWidget(QWidget):
         lbl_title.setStyleSheet("font-size: 14px; font-weight: bold;")
         layout_controls.addWidget(lbl_title)
         
-        self.panel = ImageAdjustPanel(current_config)
-        self.panel.cambiado.connect(self.update_view_transform)
+        layout_controls.addWidget(QLabel("Estos ajustes son para:"))
+        self.combo_grupo = QComboBox()
+        self.combo_grupo.setToolTip("Los números son los de las páginas del PDF")
+        self.combo_grupo.activated.connect(self.on_grupo_elegido)
+        layout_controls.addWidget(self.combo_grupo)
+        fila = QHBoxLayout()
+        self.btn_paginas = QPushButton("Cambiar páginas...")
+        self.btn_paginas.clicked.connect(lambda: self.pedir_paginas(self.grupo))
+        self.btn_quitar = QPushButton("Quitar este ajuste")
+        self.btn_quitar.setToolTip("Estas páginas vuelven a usar el ajuste general")
+        self.btn_quitar.clicked.connect(self.quitar_grupo)
+        for boton in (self.btn_paginas, self.btn_quitar):
+            boton.setAutoDefault(False)
+            fila.addWidget(boton)
+        layout_controls.addLayout(fila)
+        self.label_grupo = QLabel()
+        self.label_grupo.setWordWrap(True)
+        layout_controls.addWidget(self.label_grupo)
+        layout_controls.addSpacing(10)
+        
+        self.panel = ImageAdjustPanel()
+        self.panel.cambiado.connect(self.on_ajuste_cambiado)
         self.panel.medidas = lambda: (
             self.image_item.pixmap().width(), self.image_item.pixmap().height(), *self.tamano_marco, False
         )
@@ -115,6 +146,128 @@ class PDFAdjustmentWidget(QWidget):
         
         layout_controls.addStretch()
         main_layout.addWidget(panel_controls)
+    
+    # Ajustes para algunas páginas
+    def grupo_de(self, numero):
+        """Qué ajuste usa una página (el mismo orden que ajuste_de)"""
+        for i, especial in enumerate(self.ajuste.get("especiales", ())):
+            if numero in especial["paginas"]:
+                return i
+        mitad = IMPARES if numero % 2 else PARES
+        return mitad if mitad in self.ajuste else TODAS
+    
+    def paginas_de(self, grupo):
+        """Páginas donde se ve el ajuste de un grupo, o donde se vería si todavía no tiene uno propio"""
+        todas = range(1, self.fuente.total + 1)
+        if grupo in (IMPARES, PARES):
+            return [n for n in todas if n % 2 == (grupo == IMPARES) and self.grupo_de(n) in (TODAS, grupo)]
+        return [n for n in todas if self.grupo_de(n) == grupo]
+    
+    def config_de(self, grupo):
+        """Ajuste de un grupo; si no tiene uno propio, el general"""
+        if isinstance(grupo, int):
+            return self.ajuste["especiales"][grupo]
+        return self.ajuste.get(grupo, self.ajuste)
+    
+    def elegir_grupo(self, grupo):
+        """Pasa a editar el ajuste de otras páginas, y muestra una de ellas"""
+        self.grupo = grupo
+        paginas, actual = self.paginas_de(grupo), self.current_page_index + 1
+        if paginas and actual not in paginas:
+            self.current_page_index = next((n for n in paginas if n > actual), paginas[0]) - 1
+        self.panel.set_config({clave: self.config_de(grupo)[clave] for clave in SIN_AJUSTES})
+        self.mostrar_grupos()
+        self.load_current_page()
+    
+    def mostrar_grupos(self):
+        """Actualiza la lista de grupos y lo que se puede hacer con el elegido"""
+        especiales = self.ajuste.get("especiales", [])
+        propios = [g for g in (IMPARES, PARES) if g in self.ajuste]
+        opciones = [
+            (TODAS, "Las demás páginas" if especiales or propios else "Todas las páginas"),
+            (IMPARES, "Solo las impares (1, 3, 5...)"), (PARES, "Solo las pares (2, 4, 6...)"),
+            *((i, f"Solo: {escribir_rangos(e['paginas'])}") for i, e in enumerate(especiales)),
+            (ELEGIR, "Elegir páginas...")
+        ]
+        self.combo_grupo.clear()
+        for clave, texto in opciones:
+            self.combo_grupo.addItem(texto + (" ✔" if clave in propios else ""), clave)
+        self.combo_grupo.setCurrentIndex([clave for clave, _ in opciones].index(self.grupo))
+        
+        es_especial, hay_paginas = isinstance(self.grupo, int), bool(self.paginas_de(self.grupo))
+        self.btn_paginas.setVisible(es_especial)
+        self.btn_quitar.setVisible(es_especial or self.grupo in propios)
+        self.panel.setEnabled(hay_paginas)
+        if not hay_paginas:
+            aviso = "Ninguna página usa este ajuste."
+            if self.grupo == TODAS:
+                aviso = "Ninguna página usa este ajuste: todas tienen uno propio."
+        elif self.grupo in (IMPARES, PARES) and self.grupo not in propios:
+            aviso = f"Por ahora las {self.grupo} usan el ajuste general. Si cambiás algo, van a tener el suyo."
+        else:
+            aviso = ""
+        self.label_grupo.setText(aviso)
+        self.label_grupo.setVisible(bool(aviso))
+    
+    def on_grupo_elegido(self):
+        grupo = self.combo_grupo.currentData()
+        if grupo == ELEGIR:
+            self.pedir_paginas()
+        else:
+            self.elegir_grupo(grupo)
+    
+    def pedir_paginas(self, grupo=None):
+        """Pregunta qué páginas llevan un ajuste propio: uno nuevo, o el de la posición 'grupo'"""
+        texto = str(self.current_page_index + 1)
+        if grupo is not None:
+            texto = escribir_rangos(self.ajuste["especiales"][grupo]["paginas"])
+        while True:
+            texto, seguir = QInputDialog.getText(
+                self, "Elegir páginas", "Páginas del PDF, por ejemplo: 1, 4-8, -1 (la última)", text=texto
+            )
+            if not seguir:
+                self.mostrar_grupos()  # La lista vuelve a mostrar el que se estaba editando
+                return
+            paginas, errores = leer_rangos(texto, self.fuente.total)
+            if paginas and not errores:
+                self.poner_paginas(paginas, grupo)
+                return
+            QMessageBox.warning(self, "Páginas", "\n".join(errores) or "Escribí al menos una página.")
+    
+    def poner_paginas(self, paginas, grupo=None):
+        """Les da un ajuste propio a esas páginas. Si es nuevo, empieza igual al que tenía la primera"""
+        especiales = self.ajuste.setdefault("especiales", [])
+        if grupo is None:
+            base = self.config_de(self.grupo_de(paginas[0]))
+            elegido = {clave: base[clave] for clave in SIN_AJUSTES}
+            especiales.append(elegido)
+        else:
+            elegido = especiales[grupo]
+        # Una página tiene un solo ajuste: sale de los otros
+        for especial in especiales:
+            especial["paginas"] = [n for n in especial.get("paginas", ()) if n not in paginas]
+        elegido["paginas"] = paginas
+        especiales[:] = [e for e in especiales if e["paginas"]]
+        self.elegir_grupo(next(i for i, e in enumerate(especiales) if e is elegido))
+    
+    def quitar_grupo(self):
+        """Estas páginas vuelven a usar el ajuste que les tocaría sin este"""
+        if isinstance(self.grupo, int):
+            self.ajuste["especiales"].pop(self.grupo)
+            if not self.ajuste["especiales"]:
+                del self.ajuste["especiales"]
+        else:
+            self.ajuste.pop(self.grupo, None)
+        self.elegir_grupo(self.grupo_de(self.current_page_index + 1))
+    
+    def on_ajuste_cambiado(self):
+        """Guarda lo que se cambió en el panel o con el mouse"""
+        if self.grupo in (IMPARES, PARES) and self.grupo not in self.ajuste:
+            self.ajuste[self.grupo] = {}
+            self.config_de(self.grupo).update(self.panel.config)
+            self.mostrar_grupos()
+        self.config_de(self.grupo).update(self.panel.config)
+        self.update_view_transform()
     
     def showEvent(self, event):
         super().showEvent(event)
@@ -177,8 +330,9 @@ class PDFAdjustmentWidget(QWidget):
         self.update_view_transform()
         
         self.lbl_page.setText(f"Página {self.current_page_index + 1} de {self.fuente.total}")
-        self.btn_prev.setEnabled(self.current_page_index > 0)
-        self.btn_next.setEnabled(self.current_page_index < self.fuente.total - 1)
+        self.image_item.setFlag(QGraphicsPixmapItem.GraphicsItemFlag.ItemIsMovable, self.panel.isEnabled())
+        self.btn_prev.setEnabled(self.vecina(-1) is not None)
+        self.btn_next.setEnabled(self.vecina(1) is not None)
     
     def update_view_transform(self):
         """Ubica la imagen en la página con la misma cuenta que apply_image_adjustments"""
@@ -209,15 +363,23 @@ class PDFAdjustmentWidget(QWidget):
             self.load_current_page()
             self.fit_view()
     
-    def prev_page(self):
-        if self.current_page_index > 0:
-            self.current_page_index -= 1
+    def vecina(self, sentido):
+        """La página siguiente (1) o anterior (-1) que usa el ajuste elegido, o None"""
+        actual = self.current_page_index + 1
+        otras = [n for n in self.paginas_de(self.grupo) if (n - actual) * sentido > 0]
+        return min(otras, key=lambda n: abs(n - actual)) if otras else None
+    
+    def ir_a_vecina(self, sentido):
+        numero = self.vecina(sentido)
+        if numero:
+            self.current_page_index = numero - 1
             self.load_current_page()
+    
+    def prev_page(self):
+        self.ir_a_vecina(-1)
     
     def next_page(self):
-        if self.current_page_index < self.fuente.total - 1:
-            self.current_page_index += 1
-            self.load_current_page()
+        self.ir_a_vecina(1)
     
     def get_config(self):
-        return self.panel.config
+        return self.ajuste

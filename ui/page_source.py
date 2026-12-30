@@ -5,7 +5,7 @@ from collections import OrderedDict
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from core.image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments
+from core.image_transform_utils import PROPORCION_PAGINA
 from core.pdf_loader import BLOQUE, ubicar
 
 
@@ -137,7 +137,7 @@ class FuentePaginas(QObject):
         
         def producir(numeros):
             paginas = self.documento.convertir(numeros, dpi=20)
-            return {n: apply_image_adjustments(imagen, ajuste, proporcion) for n, imagen in paginas.items()}
+            return {n: ubicar(imagen, n, ajuste, proporcion) for n, imagen in paginas.items()}
         
         self.miniaturas = ColaVisible(
             self.trabajos, "miniaturas", "Preparando miniaturas", producir, por_tanda=BLOQUE, parent=self

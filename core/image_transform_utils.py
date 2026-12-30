@@ -6,6 +6,49 @@ from PIL import Image, ImageOps
 PROPORCION_PAGINA = 297 / 210
 
 
+# Sin tocar nada: la página entra justo
+SIN_AJUSTES = {'rotation': 0, 'flip_h': False, 'flip_v': False, 'scale': 1.0, 'x': 0, 'y': 0}
+
+
+def ajuste_de(ajuste, numero):
+    """
+    Ajuste que le toca a una página del PDF. Los que son para algunas páginas reemplazan al general.
+    
+    Args:
+        ajuste: El general, y opcionalmente "especiales" (lista de ajustes, cada uno con sus
+                "paginas"), "pares" e "impares". Ese es el orden en que mandan
+        numero: Número de la página en el PDF original
+    """
+    ajuste = ajuste or {}
+    for especial in ajuste.get("especiales") or ():
+        if numero in especial["paginas"]:
+            return especial
+    return ajuste.get("impares" if numero % 2 else "pares") or ajuste
+
+
+def limpiar_ajuste(ajuste):
+    """Completa un ajuste guardado y descarta lo que no se puede usar"""
+    def basico(datos):
+        return {
+            clave: datos[clave] if isinstance(datos.get(clave), (int, float)) else valor
+            for clave, valor in SIN_AJUSTES.items()
+        }
+    
+    limpio = basico(ajuste)
+    for grupo in ("pares", "impares"):
+        if isinstance(ajuste.get(grupo), dict):
+            limpio[grupo] = basico(ajuste[grupo])
+    especiales = ajuste.get("especiales")
+    especiales = [
+        {**basico(e), "paginas": [n for n in e["paginas"] if isinstance(n, int)]}
+        for e in (especiales if isinstance(especiales, list) else ())
+        if isinstance(e, dict) and isinstance(e.get("paginas"), list)
+    ]
+    if any(e["paginas"] for e in especiales):
+        limpio["especiales"] = [e for e in especiales if e["paginas"]]
+    return limpio
+
+
 def tamano_pagina(ancho, alto, proporcion=PROPORCION_PAGINA):
     """Retorna la página más chica, con esa proporción (alto / ancho), donde entra completa una imagen"""
     ideal = ancho * proporcion
