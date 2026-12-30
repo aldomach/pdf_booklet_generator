@@ -4,7 +4,7 @@ Muestra el booklet final con tapa y contratapa siempre
 """
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, 
-    QSlider, QScrollArea, QMenu
+    QScrollArea, QMenu
 )
 from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve, Property
 from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QTransform
@@ -540,12 +540,6 @@ class AdvancedViewer(QWidget):
     def update_excluded_pages(self, excluded_pages):
         """Actualiza las páginas excluidas desde fuente externa"""
         self.excluded_pages = set(excluded_pages)
-    
-    def go_to_spread(self, spread_index):
-        """Navega a un spread específico"""
-        if 0 <= spread_index < self.total_spreads:
-            self.current_spread = spread_index
-            self.update_display()
     
     def resizeEvent(self, event):
         """Maneja el redimensionamiento de la ventana"""

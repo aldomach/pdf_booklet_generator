@@ -2,11 +2,10 @@
 Visor básico de páginas en formato grid para diálogo de exclusión
 """
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, 
-    QLabel, QPushButton, QGridLayout, QFrame
+    QWidget, QVBoxLayout, QScrollArea, 
+    QLabel, QGridLayout, QFrame
 )
-from PySide6.QtCore import Qt, Signal, QSize
-from PySide6.QtGui import QPainter, QColor, QPen
+from PySide6.QtCore import Qt, Signal
 
 from ui.widgets.custom_widgets import pil_a_pixmap
 
@@ -192,7 +191,3 @@ class BasicViewer(QWidget):
         for thumb in self.thumbnails:
             excluded = thumb.page_number in self.excluded_pages
             thumb.set_excluded(excluded)
-    
-    def get_excluded_pages(self):
-        """Retorna el set de páginas excluidas"""
-        return self.excluded_pages.copy()

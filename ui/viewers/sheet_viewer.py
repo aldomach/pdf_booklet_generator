@@ -1,9 +1,9 @@
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QScrollArea, QGridLayout, QLabel, 
-    QCheckBox, QHBoxLayout, QFrame, QRadioButton, QButtonGroup,
-    QSpinBox, QGroupBox, QPushButton, QSlider
+    QHBoxLayout, QRadioButton, QButtonGroup,
+    QSpinBox, QGroupBox, QPushButton
 )
-from PySide6.QtCore import Qt, Signal, QSize
+from PySide6.QtCore import Qt, Signal
 from core.pdf_utils import COLORES_LINEAS
 from ui.widgets.custom_widgets import ResetSlider, pil_a_pixmap
 

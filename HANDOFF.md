@@ -15,5 +15,6 @@ Fecha: 2026-12-30 | Rama: `amds-piloto` | Punto de retorno: tag `retorno-2026-12
 - **Pruebas:** `python -m unittest discover -s tests -t .` (70, alrededor de 1 min). Simulan cortar y doblar las hojas. Falta la prueba en papel de los números en A7 y A8, del patrón de 2 hojas de A7, del pliego con borde, y leer el QR y el ISBN con un teléfono.
 - **Git:** T-001 a T-010 y todo lo de INBOX en commits locales, uno por tema. `main` sigue en `d8297a6`, igual que GitHub. Nada subido. `notas/` está sin versionar.
 - **Revisión 2026-12-30:** 7 errores corregidos (IDE-040 a IDE-046), probados y sin validar. Todo lo que se guarda tiene que pasar por `pisa_alguno` contra `archivos_protegidos()`; el libro que se va a separar se arma en `SalidaLibro.armado`.
+- **Limpieza (IDE-037, 2026-12-30):** borrado el código sin uso y `pymupdf`; ventanas y libros iguales a los de antes. `pdf_to_images` queda porque lo usan las pruebas.
 - **Próxima acción:** el usuario prueba lo nuevo, sobre todo «Texto nítido» en papel, y contesta las preguntas de MASTER.
 - **Volver atrás:** guardar o descartar lo pendiente con OK del usuario y crear una rama desde el tag: `git switch -c recuperar retorno-2026-12-29`.

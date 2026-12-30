@@ -6,8 +6,6 @@ from PySide6.QtWidgets import (
     QLineEdit, QSpinBox, QRadioButton, QPushButton, QLabel,
     QDialogButtonBox, QGridLayout, QColorDialog, QTextEdit
 )
-from PySide6.QtGui import QColor
-from PySide6.QtCore import Qt
 
 
 class PageNumberingDialog(QDialog):

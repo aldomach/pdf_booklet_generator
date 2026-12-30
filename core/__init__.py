@@ -8,11 +8,9 @@ from .booklet_a8 import BookletA8
 from .pdf_utils import (
     pdf_to_images, 
     draw_page_number, 
-    apply_blank_insertion_config,
     apply_module_insertions,
     add_cover_pages,
-    calculate_numbering_range,
-    apply_pages_exclusion
+    calculate_numbering_range
 )
 from .image_utils import draw_image, open_cover_image
 
@@ -22,11 +20,9 @@ __all__ = [
     'BookletA7',
     'pdf_to_images',
     'draw_page_number',
-    'apply_blank_insertion_config',
     'apply_module_insertions',
     'add_cover_pages',
     'calculate_numbering_range',
-    'apply_pages_exclusion',
     'draw_image',
     'open_cover_image'
 ]

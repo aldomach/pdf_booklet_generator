@@ -3,7 +3,6 @@ Generación de booklets para formato Mini (A8)
 Re-implementación usando lógica basada en pstops proporcionada por el usuario.
 """
 import io
-import math
 from PIL import Image
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4

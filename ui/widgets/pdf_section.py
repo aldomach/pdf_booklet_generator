@@ -101,11 +101,3 @@ class PDFSection(QGroupBox):
         self.label.setToolTip("")
         self.btn_adjust.setEnabled(False)
         self.label_paginas_original.setText("Páginas originales: 0")
-    
-    def get_file_path(self):
-        """Retorna la ruta del archivo seleccionado"""
-        return self.file_path
-    
-    def get_total_pages(self):
-        """Retorna el total de páginas originales"""
-        return self.total_paginas_original

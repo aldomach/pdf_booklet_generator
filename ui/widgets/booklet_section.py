@@ -141,10 +141,6 @@ class BookletSection(QGroupBox):
         """Retorna el formato corto seleccionado: A5, A6, A7 o A8"""
         return self.type_combo.currentText().split('(')[1].split(')')[0]
     
-    def get_pattern_text(self):
-        """Retorna el texto del patrón seleccionado"""
-        return self.pattern_combo.currentText()
-    
     def get_patrones(self):
         """Patrones del formato elegido: lista de (texto, páginas por cuadernillo)"""
         textos = [self.pattern_combo.itemText(i) for i in range(self.pattern_combo.count())]
@@ -188,23 +184,3 @@ class BookletSection(QGroupBox):
     def get_pattern_index(self):
         """Retorna el índice del patrón"""
         return self.pattern_combo.currentIndex()
-
-    def get_doc_capacity(self):
-        """
-        Retorna la capacidad nominal del patrón seleccionado (ej: 32).
-        Útil para generar páginas ficticias si no hay un PDF cargado.
-        """
-        txt = self.pattern_combo.currentText()
-        try:
-            start = txt.find('(')
-            if start != -1:
-                sub = txt[start+1:] # "32 páginas)"
-                parts = sub.split() # ["32", "páginas)"]
-                # Sometimes it might be "4 páginas" or "X páginas"
-                # Check parts[0] is digit
-                val = parts[0]
-                if val.isdigit():
-                    return int(val)
-        except:
-            pass
-        return 16 # Default fallback

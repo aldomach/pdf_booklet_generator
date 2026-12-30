@@ -3,8 +3,8 @@ Widget para la sección de vista previa avanzada en UI principal
 ACTUALIZADO: Con scroll y muestra booklet final
 """
 from PySide6.QtWidgets import (
-    QGroupBox, QVBoxLayout, QHBoxLayout, QPushButton, 
-    QCheckBox, QScrollArea, QWidget, QFrame, QSizePolicy,
+    QGroupBox, QVBoxLayout, QHBoxLayout, 
+    QScrollArea, QWidget, QSizePolicy,
     QTabWidget, QLabel, QComboBox
 )
 from PySide6.QtCore import Signal
@@ -24,7 +24,6 @@ class PreviewSection(QGroupBox):
     
     # Señales
     page_exclusion_requested = Signal(int)  # page_number
-    refresh_requested = Signal()  # Señal para solicitar actualización
     sheet_preview_requested = Signal(bool) # True=Simulated, False=Real
     page_count_changed = Signal(int)
     calidad_changed = Signal(str)
@@ -146,7 +145,3 @@ class PreviewSection(QGroupBox):
     def update_excluded_pages(self, excluded_pages):
         """Actualiza las páginas excluidas"""
         self.viewer.update_excluded_pages(excluded_pages)
-    
-    def is_enabled(self):
-        """Retorna si la vista previa está habilitada"""
-        return self.tabs.isVisible()

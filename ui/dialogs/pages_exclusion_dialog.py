@@ -5,10 +5,9 @@ import copy
 import sys
 import os
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel, 
+    QDialog, QVBoxLayout, QGroupBox, QLabel, 
     QTextEdit, QDialogButtonBox, QTextBrowser, QTabWidget, QWidget
 )
-from PySide6.QtCore import Qt
 
 # Agregar el path del módulo viewers
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))

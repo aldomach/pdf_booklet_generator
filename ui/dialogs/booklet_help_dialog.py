@@ -2,7 +2,6 @@
 Diálogo de ayuda para formatos de booklet
 """
 from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QDialogButtonBox
-from PySide6.QtCore import Qt
 
 
 class BookletHelpDialog(QDialog):

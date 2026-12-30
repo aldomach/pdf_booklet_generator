@@ -76,10 +76,6 @@ Settings and projects share one JSON format; `ESQUEMA` in `config/project_config
 
 Background work goes through `Trabajos` (`ui/background.py`); jobs must not touch widgets.
 
-### Unused code
-
-`PagesSection` replaced `CounterSection`, `CoversSection`, `ModulesSection`, `NumberingSection` and `PagesExclusionSection`, and `OutputSection` absorbed `LinesSection`. The old widgets are still exported but never instantiated, as are `ImagePositionDialog` and `apply_blank_insertion_config`. Edit the replacements, not these.
-
 ## Repository notes
 
 - `.gitignore` excludes `*.pdf` and `*.json` (except `package.json` and `.amds.json`); use `git add -f` for any that should be tracked.
