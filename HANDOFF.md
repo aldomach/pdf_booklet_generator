@@ -1,7 +1,8 @@
 # HANDOFF
 Fecha: 2026-12-29 | Rama: `amds-piloto` | Punto de retorno: tag `retorno-2026-12-29`
 
-- **Foco:** T-009, opciones para guardar tapas y lomo (IDE-033; RF-010). En curso.
+- **Foco:** T-009, opciones para guardar tapas y lomo (RF-010). Estado: **probada, falta validación del usuario**. Sin commit.
+- **Dónde salen las tapas:** se elige en «Crear PDF» (`output_section.py`). Usar `MainWindow.tapas_en_libro()`, no la casilla: con pliego aparte, el libro va sin tapas ni sus blancas.
 - **Tapas:** la ventana es `insertion_dialog.py`; la vista, `cover_faces_view.py`; los controles de ajuste, `image_adjust_panel.py` (compartidos con «Ajustar PDF»). Cada cara guarda `origen` (`archivo` o `plantilla`) y conserva los datos de ambos.
 - **Plantillas:** un `.json` por diseño en `plantillas/`; formato en `plantillas/LEEME.md`. El lomo solo sale en el pliego (`core/cover_sheet.py`), no en el cuadernillo.
 - **PDF largos:** para una página suelta usar `abrir_pagina_pdf` y `contar_paginas_pdf` (`image_utils.py`), nunca convertir el PDF entero.
@@ -12,5 +13,5 @@ Fecha: 2026-12-29 | Rama: `amds-piloto` | Punto de retorno: tag `retorno-2026-12
 - **Datos útiles:** Estilos: usar `palette(...)`; si se fija el fondo, fijar también el texto.
 - **Pruebas:** scripts temporales con PDF de prueba en los 4 formatos. El repo no tiene tests. Con `QT_QPA_PLATFORM=offscreen` no hay letras: para revisar texto, usar la plataforma normal.
 - **Git:** T-001 a T-008 en commits locales. `main` sigue en `d8297a6`, igual que GitHub. Nada subido. `notas/` está sin versionar.
-- **Próxima acción:** el usuario prueba T-008; si valida, commit. Después, sugerido: IDE-032 (la app se bloquea con libros largos).
+- **Próxima acción:** el usuario prueba T-009; si valida, commit. Después, sugerido: IDE-032 (bloqueo con libros largos y simulación lenta).
 - **Volver atrás:** guardar o descartar lo pendiente con OK del usuario y crear una rama desde el tag: `git switch -c recuperar retorno-2026-12-29`.

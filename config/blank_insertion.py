@@ -4,8 +4,10 @@ Configuración de inserción de páginas en blanco
 import copy
 
 
-# ancho y carton en mm; papel en gramos
-LOMO_INICIAL = {"agregar": False, "ancho": 5.0, "sentido": "sube", "papel": 80, "carton": 2.0}
+# ancho y carton en mm; papel en gramos; hoja del pliego: "auto" o una clave de cover_sheet.HOJAS
+LOMO_INICIAL = {
+    "agregar": False, "ancho": 5.0, "sentido": "sube", "papel": 80, "carton": 2.0, "hoja": "auto"
+}
 
 
 def usa_plantilla(cara):

@@ -1,7 +1,7 @@
 """
 Widget para la sección de creación de PDF
 """
-from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QCheckBox, QPushButton, QLabel
+from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QCheckBox, QPushButton, QLabel, QComboBox, QWidget
 from PySide6.QtCore import Signal
 
 
@@ -11,6 +11,8 @@ class OutputSection(QGroupBox):
     # Señales
     generate_requested = Signal()
     lines_changed = Signal()
+    tapas_changed = Signal()
+    hoja_changed = Signal(str)
     
     def __init__(self, parent=None):
         super().__init__("Crear PDF", parent)
@@ -54,6 +56,36 @@ class OutputSection(QGroupBox):
         self.reverso_inverso_checkbox.setEnabled(False)
         layout.addWidget(self.reverso_inverso_checkbox)
         
+        # Tapas: dónde se guardan. Las filas se muestran solo cuando hacen falta
+        self.fila_tapas = QWidget()
+        row_tapas = QHBoxLayout(self.fila_tapas)
+        row_tapas.setContentsMargins(0, 0, 0, 0)
+        row_tapas.addWidget(QLabel("Tapas:"))
+        self.combo_tapas = QComboBox()
+        self.combo_tapas.addItem("Dentro del libro", "libro")
+        self.combo_tapas.addItem("En un PDF aparte, abiertas en un pliego", "aparte")
+        self.combo_tapas.setToolTip("El pliego lleva contratapa, lomo (si lo agregaste) y tapa en una sola hoja")
+        self.combo_tapas.currentIndexChanged.connect(self.on_tapas_changed)
+        row_tapas.addWidget(self.combo_tapas, 1)
+        layout.addWidget(self.fila_tapas)
+        
+        self.check_lomo = QCheckBox("Lomo solo, en una hoja al final del mismo PDF")
+        layout.addWidget(self.check_lomo)
+        
+        self.fila_hoja = QWidget()
+        row_hoja = QHBoxLayout(self.fila_hoja)
+        row_hoja.setContentsMargins(0, 0, 0, 0)
+        row_hoja.addWidget(QLabel("Hoja del pliego:"))
+        self.combo_hoja = QComboBox()
+        self.combo_hoja.setToolTip("Una hoja más grande deja borde para doblar y pegar")
+        self.combo_hoja.currentIndexChanged.connect(
+            lambda: self.hoja_changed.emit(self.combo_hoja.currentData())
+        )
+        row_hoja.addWidget(self.combo_hoja, 1)
+        layout.addWidget(self.fila_hoja)
+        self.hay_tapas = self.hay_lomo = False
+        self._mostrar_filas_tapas()
+        
         # Fila 4: Abrir PDF + Botón Generar
         row_bottom = QHBoxLayout()
         
@@ -92,6 +124,43 @@ class OutputSection(QGroupBox):
     def on_generate_clicked(self):
         """Manejador cuando se hace clic en generar"""
         self.generate_requested.emit()
+    
+    # Métodos de tapas
+    def on_tapas_changed(self):
+        self._mostrar_filas_tapas()
+        self.tapas_changed.emit()
+    
+    def actualizar_tapas(self, hay_tapas, hay_lomo, hojas, hoja_elegida):
+        """
+        Muestra las opciones que corresponden a las tapas configuradas.
+        
+        Args:
+            hojas: Lista de (clave, nombre) para el combo de hojas del pliego
+        """
+        self.hay_tapas, self.hay_lomo = hay_tapas, hay_lomo
+        llenar_combo_hojas(self.combo_hoja, hojas, hoja_elegida)
+        self._mostrar_filas_tapas()
+    
+    def _mostrar_filas_tapas(self):
+        self.fila_tapas.setVisible(self.hay_tapas)
+        self.check_lomo.setVisible(self.hay_tapas and self.hay_lomo and not self.son_tapas_aparte())
+        self.fila_hoja.setVisible(self.son_tapas_aparte())
+    
+    def son_tapas_aparte(self):
+        """Retorna si las tapas van en un pliego aparte y no dentro del libro"""
+        return self.hay_tapas and self.combo_tapas.currentData() == "aparte"
+    
+    def va_lomo_al_final(self):
+        """Retorna si el lomo va solo en una hoja al final del libro"""
+        return self.hay_tapas and self.hay_lomo and not self.son_tapas_aparte() and self.check_lomo.isChecked()
+    
+    def get_opciones_tapas(self):
+        """Opciones para guardar en la configuración"""
+        return {"tapas": self.combo_tapas.currentData(), "lomo_al_final": self.check_lomo.isChecked()}
+    
+    def set_opciones_tapas(self, opciones):
+        self.combo_tapas.setCurrentIndex(max(0, self.combo_tapas.findData(opciones.get("tapas", "libro"))))
+        self.check_lomo.setChecked(opciones.get("lomo_al_final", False))
     
     # Métodos de líneas
     def update_for_booklet_type(self, booklet_type):
@@ -151,3 +220,13 @@ class OutputSection(QGroupBox):
     def set_open_pdf(self, enabled):
         """Establece si se debe abrir el PDF"""
         self.open_checkbox.setChecked(enabled)
+
+
+def llenar_combo_hojas(combo, hojas, elegida):
+    """Carga las hojas posibles en un combo, sin emitir señales. Si la elegida no está, usa la primera"""
+    combo.blockSignals(True)
+    combo.clear()
+    for clave, nombre in hojas:
+        combo.addItem(nombre, clave)
+    combo.setCurrentIndex(max(0, combo.findData(elegida)))
+    combo.blockSignals(False)

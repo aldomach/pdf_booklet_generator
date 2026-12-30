@@ -3,7 +3,7 @@ Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, orden
 
 ## Anotaciones rápidas del usuario
 Escribir acá sin formato, una por línea. El agente las pasa a las tablas con su ID y las quita de esta lista.
-vista simulada tarda mucho por mas que sea simulacion sin real.
+
 - 
 
 ## 1. Da un resultado incorrecto
@@ -21,7 +21,7 @@ vista simulada tarda mucho por mas que sea simulacion sin real.
 | IDE-031 | Ventana única de tapa y contratapa: usar un archivo o crear con plantilla, con las dos caras a la vista y los mismos ajustes (pedido 2026-12-29; propuesta de diseño en el chat, falta aprobar) |
 | IDE-012 | Ajuste: botones Encajar, Cubrir, Ancho y Alto. La posición X/Y ya está hecha (T-006) |
 | IDE-026 | Tapas con plantilla, segunda etapa: QR/ISBN, bio con foto, colección, paleta automática, punto focal, pliego con lomo |
-| IDE-033 | Pliego de tapa: elegir una hoja más grande y agregar vueltas (solapas para pegar) al forrar cartón; ofrecerlo también al generar el libro si hay lomo |
+| IDE-033 | Pliego para tapa dura: que el color o la imagen sigan en el borde que se dobla (hoy queda blanco) |
 
 ## 3. Archivos y proyectos
 | ID | Idea |
@@ -29,7 +29,7 @@ vista simulada tarda mucho por mas que sea simulacion sin real.
 | IDE-009 | «Guardar como» si el PDF de salida ya existe |
 | IDE-008 | Menú Archivo: Generar, Generar (sobrescribir), Abrir/Guardar proyecto con archivos, Salir |
 | IDE-010 | Avisar «Archivo incompatible» o «parcialmente incompatible» al abrir configuración |
-| IDE-032 | La ventana queda bloqueada al abrir o generar un libro largo y al actualizar la vista de impresión (cerca de 1 min cada 300 páginas): mostrar avance, poder cancelar y convertir en paralelo |
+| IDE-032 | La ventana queda bloqueada al abrir o generar un libro largo y al actualizar la vista de impresión (cerca de 1 min cada 300 páginas), incluso en modo simulación, que no debería necesitar las páginas reales: mostrar avance, poder cancelar y convertir en paralelo |
 
 ## 4. Detalles de la interfaz
 | ID | Idea |
@@ -39,6 +39,7 @@ vista simulada tarda mucho por mas que sea simulacion sin real.
 | IDE-016 | Botones «Config» de tapa y módulos deshabilitados si la casilla está sin tildar |
 | IDE-017 | Diálogo de módulos con uno cargado por defecto |
 | IDE-020 | Ventana principal más chica (hoy mínimo 900×900) |
+| IDE-034 | «Páginas del Libro» llama «Tapa» y «Contratapa» a la primera y la última página aunque no lo sean |
 
 ## 5. Funciones grandes, para más adelante
 | ID | Idea |

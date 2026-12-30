@@ -20,6 +20,9 @@ from core.pdf_utils import (
     apply_module_insertions, add_cover_pages, calculate_numbering_range,
     apply_pages_exclusion, pagina_blanca, COLORES_LINEAS
 )
+from core.cover_sheet import (
+    agregar_hoja_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
+)
 from core.simulation_utils import generate_simulated_pages
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
 from ui.widgets import (
@@ -98,6 +101,8 @@ class MainWindow(QMainWindow):
         self.output_section.generate_requested.connect(self.procesar_pdf)
         self.output_section.update_for_booklet_type(self.booklet_section.get_type())
         self.output_section.lines_changed.connect(self.on_lines_changed)
+        self.output_section.tapas_changed.connect(self.update_preview)
+        self.output_section.hoja_changed.connect(self.on_hoja_changed)
         grid_layout.addWidget(self.output_section, 1, 1)
         
         # Distribución equitativa de columnas
@@ -325,13 +330,14 @@ class MainWindow(QMainWindow):
     
     def update_preview(self):
         """Actualiza la vista previa avanzada y los contadores"""
+        self.actualizar_opciones_tapas()
         self.actualizar_contador_paginas()
         self.revisar_vista_hojas()
         
         # Si no hay PDF cargado, solo mostrar preview si hay tapas/contratapas con archivos
         if not self.current_pages_images:
             # Verificar si hay tapas o contratapas con archivos
-            if self.pages_section.is_covers_enabled():
+            if self.tapas_en_libro():
                 has_cover_files = self.blank_insertion_config.tiene_contenido_propio()
                 
                 if has_cover_files:
@@ -366,6 +372,23 @@ class MainWindow(QMainWindow):
         #      is_sim = self.preview_section.sheet_viewer.is_simulation_active()
         #      self.on_sheet_preview_requested(is_sim)
 
+    
+    def tapas_en_libro(self):
+        """Indica si la tapa y la contratapa van dentro del libro (y no en un pliego aparte)"""
+        return self.pages_section.is_covers_enabled() and not self.output_section.son_tapas_aparte()
+    
+    def actualizar_opciones_tapas(self):
+        """Muestra en "Crear PDF" las opciones que corresponden a las tapas configuradas"""
+        config = self.blank_insertion_config.get_config_dict()
+        self.output_section.actualizar_tapas(
+            self.pages_section.is_covers_enabled(), config["lomo"]["agregar"],
+            opciones_de_hoja(self.booklet_section.get_formato(), ancho_lomo_activo(config)),
+            config["lomo"]["hoja"]
+        )
+    
+    def on_hoja_changed(self, hoja):
+        """Manejador cuando se elige la hoja del pliego de tapa"""
+        self.blank_insertion_config.lomo["hoja"] = hoja
     
     def on_modules_changed(self, enabled):
         """Manejador cuando cambian los módulos"""
@@ -461,7 +484,7 @@ class MainWindow(QMainWindow):
             for module in config_dict.get("modules", []):
                 paginas_usuario += module.get("cantidad", 0)
         
-        if self.pages_section.is_covers_enabled():
+        if self.tapas_en_libro():
             config_dict = self.blank_insertion_config.get_config_dict()
             
             if config_dict.get("tapa", {}).get("agregar", False):
@@ -527,7 +550,7 @@ class MainWindow(QMainWindow):
                     logging.info(f"Páginas después de inserciones: {len(paginas)}")
             
             logging.info("PASO 4: Calculando rango de numeración...")
-            if self.pages_section.is_covers_enabled():
+            if self.tapas_en_libro():
                 config_dict = self.blank_insertion_config.get_config_dict()
                 omit_first_auto, omit_last_auto = calculate_numbering_range(
                     config_dict.get("tapa", {}),
@@ -551,7 +574,7 @@ class MainWindow(QMainWindow):
             total_real_pages = len(paginas)
             logging.info(f"Total de páginas reales antes de ajuste: {total_real_pages}")
             
-            if self.pages_section.is_covers_enabled():
+            if self.tapas_en_libro():
                 config_dict = self.blank_insertion_config.get_config_dict()
                 logging.info("PASO 5: Agregando tapa y contratapa...")
                 paginas = add_cover_pages(
@@ -596,7 +619,7 @@ class MainWindow(QMainWindow):
                 size = paginas[0].size if paginas else (595, 842)
                 
                 # Si hay contratapa habilitada, insertar ANTES de la última página (la contratapa)
-                if self.pages_section.is_covers_enabled():
+                if self.tapas_en_libro():
                     config_dict = self.blank_insertion_config.get_config_dict()
                     has_back_cover = config_dict.get("contratapa", {}).get("agregar", False)
                     
@@ -646,12 +669,14 @@ class MainWindow(QMainWindow):
                     numbering_config_temp, paginas, total_real_pages
                 )
             
+            aviso_tapas = self.guardar_tapas(output_pdf)
+            
             if self.output_section.is_split_enabled():
-                self.split_anverso_reverso(output_pdf)
+                self.split_anverso_reverso(output_pdf, aviso_tapas)
             else:
                 QMessageBox.information(
                     self, "Completado",
-                    f"Booklet creado: {os.path.basename(output_pdf)}"
+                    f"Booklet creado: {os.path.basename(output_pdf)}{aviso_tapas}"
                 )
                 if self.output_section.should_open_pdf():
                     QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(output_pdf)))
@@ -660,7 +685,28 @@ class MainWindow(QMainWindow):
             logging.error(f"Error al procesar PDF: {e}", exc_info=True)
             QMessageBox.critical(self, "Error", f"Error al procesar el PDF:\n{e}")
     
-    def split_anverso_reverso(self, full_pdf):
+    def guardar_tapas(self, output_pdf):
+        """
+        Guarda el pliego de tapa aparte o suma la hoja del lomo al libro, según lo elegido.
+        
+        Returns:
+            Texto para agregar al aviso final, o "" si no hubo nada que guardar
+        """
+        config = self.blank_insertion_config.get_config_dict()
+        formato = self.booklet_section.get_formato()
+        if self.output_section.va_lomo_al_final():
+            agregar_hoja_lomo(output_pdf, config, formato)
+            return "\nEl lomo está en la última hoja."
+        if self.output_section.son_tapas_aparte():
+            pliego = os.path.splitext(self.file_path)[0] + "_tapa.pdf"
+            hoja = crear_pliego_tapa(config, formato, pliego)
+            return (
+                f"\nPliego de tapa: {os.path.basename(pliego)}\n"
+                f"Imprimilo en hoja {hoja}, horizontal, al 100 % (sin ajustar a la página)."
+            )
+        return ""
+    
+    def split_anverso_reverso(self, full_pdf, aviso_extra=""):
         """Divide el PDF en anverso y reverso"""
         try:
             import PyPDF2
@@ -702,7 +748,7 @@ class MainWindow(QMainWindow):
         
         QMessageBox.information(
             self, "Completado",
-            f"Booklets creados: {os.path.basename(anverso_pdf)} y {os.path.basename(reverso_pdf)}"
+            f"Booklets creados: {os.path.basename(anverso_pdf)} y {os.path.basename(reverso_pdf)}{aviso_extra}"
         )
     
     # Guardar/Cargar configuración
@@ -721,6 +767,7 @@ class MainWindow(QMainWindow):
             "fold_line": self.output_section.is_fold_enabled(),
             "modules_enabled": self.pages_section.is_modules_enabled(),
             "covers_enabled": self.pages_section.is_covers_enabled(),
+            "salida_tapas": self.output_section.get_opciones_tapas(),
             "exclusion_enabled": self.pages_section.is_exclusion_enabled(),
             "blank_insertion": self.blank_insertion_config.to_dict(include_files=False),
             "numbering": self.page_numbering_config.to_dict(),
@@ -750,6 +797,7 @@ class MainWindow(QMainWindow):
             self.output_section.set_fold_enabled(data.get("fold_line", True))
             self.pages_section.set_modules_enabled(data.get("modules_enabled", False))
             self.pages_section.set_covers_enabled(data.get("covers_enabled", False))
+            self.output_section.set_opciones_tapas(data.get("salida_tapas", {}))
             self.pages_section.set_exclusion_enabled(data.get("exclusion_enabled", False))
             
             if "blank_insertion" in data:
@@ -792,7 +840,7 @@ class MainWindow(QMainWindow):
         if not self.current_pages_images:
             # Si hay tapas/contratapas con archivos, no generar páginas ficticias
             # Solo mostrar las tapas y sus páginas en blanco
-            if self.pages_section.is_covers_enabled():
+            if self.tapas_en_libro():
                 has_cover_files = self.blank_insertion_config.tiene_contenido_propio()
                 
                 if has_cover_files:
@@ -829,7 +877,7 @@ class MainWindow(QMainWindow):
                 pages_for_preview = apply_module_insertions(pages_for_preview, modules)
         
         # PASO 3: Agregar tapa y contratapa
-        if self.pages_section.is_covers_enabled():
+        if self.tapas_en_libro():
             config_dict = self.blank_insertion_config.get_config_dict()
             pages_for_preview = add_cover_pages(
                 pages_for_preview,
@@ -872,7 +920,7 @@ class MainWindow(QMainWindow):
             
             # Si hay contratapa habilitada, insertar ANTES de la última página (la contratapa)
             # para asegurar que la contratapa siempre sea la última
-            if self.pages_section.is_covers_enabled():
+            if self.tapas_en_libro():
                 config_dict = self.blank_insertion_config.get_config_dict()
                 has_back_cover = config_dict.get("contratapa", {}).get("agregar", False)
                 
@@ -919,7 +967,7 @@ class MainWindow(QMainWindow):
         modo = self.booklet_section.get_type()
         
         # Num config
-        if self.pages_section.is_covers_enabled():
+        if self.tapas_en_libro():
             config_dict = self.blank_insertion_config.get_config_dict()
             omit_first_auto, omit_last_auto = calculate_numbering_range(
                 config_dict.get("tapa", {}),
@@ -1004,7 +1052,7 @@ class MainWindow(QMainWindow):
             self.output_section.border_checkbox.isChecked(),
             self.pages_section.is_exclusion_enabled() and self.pages_exclusion_config.excluded_pages,
             self.pages_section.is_modules_enabled() and self.blank_insertion_config.modules,
-            self.pages_section.is_covers_enabled()
+            self.tapas_en_libro()
             and [self.blank_insertion_config.tapa, self.blank_insertion_config.contratapa],
             self.page_numbering_config.enabled and self.page_numbering_config.to_dict()
         ])

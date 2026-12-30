@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QFont, QPixmap
 from PIL import Image
 
 from config.blank_insertion import LOMO_INICIAL, usa_plantilla
-from core.cover_sheet import ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, crear_pliego_tapa, elegir_hoja
+from core.cover_sheet import ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
 from core.cover_templates import (
     MEDIDA_CARA, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, completar_datos,
     componer_cara, componer_lomo, elemento_imagen, transformacion_imagen
@@ -24,6 +24,7 @@ from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf
 from ui.widgets.cover_faces_view import CoverFacesView
 from ui.widgets.custom_widgets import pil_a_pixmap
 from ui.widgets.image_adjust_panel import ImageAdjustPanel
+from ui.widgets.output_section import llenar_combo_hojas
 
 CARAS = ("tapa", "contratapa")
 PESTANAS = (*CARAS, "lomo")
@@ -168,16 +169,24 @@ class BlankInsertionDialog(QDialog):
         main_layout.addLayout(columnas, 1)
 
         self.button_box = QDialogButtonBox()
-        self.btn_pliego = self.button_box.addButton(
-            "Guardar pliego de tapa (PDF)...", QDialogButtonBox.ButtonRole.ActionRole
-        )
+        # La hoja va junto al botón: es la misma que se elige en "Crear PDF"
+        fila_pliego = QHBoxLayout()
+        fila_pliego.addWidget(QLabel("Hoja del pliego:"))
+        self.combo_hoja = QComboBox()
+        self.combo_hoja.setToolTip("Una hoja más grande deja borde para doblar y pegar")
+        self.combo_hoja.currentIndexChanged.connect(self.on_hoja_elegida)
+        fila_pliego.addWidget(self.combo_hoja)
+        self.btn_pliego = QPushButton("Guardar pliego de tapa (PDF)...")
         self.btn_pliego.setToolTip("Contratapa, lomo y tapa en una sola hoja, a tamaño real y con marcas de corte")
         self.btn_pliego.clicked.connect(self.guardar_pliego)
+        fila_pliego.addWidget(self.btn_pliego)
+        fila_pliego.addStretch()
+        fila_pliego.addWidget(self.button_box)
         self.button_box.addButton("Aceptar", QDialogButtonBox.ButtonRole.AcceptRole)
         self.button_box.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
-        main_layout.addWidget(self.button_box)
+        main_layout.addLayout(fila_pliego)
 
     def crear_grupo_lomo(self):
         """Medidas del lomo"""
@@ -227,7 +236,7 @@ class BlankInsertionDialog(QDialog):
         form.addRow("Se lee:", self.combo_sentido)
 
         nota = QLabel(
-            "El lomo sale solo en el pliego de tapa, para envolver un libro pegado o cosido. "
+            "El lomo sale en el pliego de tapa o en una hoja aparte, para un libro pegado o cosido. "
             "Un cuadernillo abrochado no lleva."
         )
         nota.setWordWrap(True)
@@ -346,7 +355,7 @@ class BlankInsertionDialog(QDialog):
             self.combo_sentido.setCurrentIndex(self.combo_sentido.findData(config["sentido"]))
             self.combo_papel.setCurrentIndex(self.combo_papel.findData(config["papel"]))
             self.spin_carton.setValue(config["carton"])
-            self._mostrar_sugerencia(config)
+            self._mostrar_sugerencia()
         else:
             self._mostrar_archivo_y_blancos(config)
 
@@ -373,17 +382,16 @@ class BlankInsertionDialog(QDialog):
         lomo = self.caras["lomo"]
         return anchos_lomo(self.cantidad_paginas, lomo["papel"], lomo["carton"])
 
-    def _mostrar_sugerencia(self, config):
-        """Muestra el rango del lomo y la hoja que hace falta para el pliego"""
+    def _mostrar_sugerencia(self):
+        """Muestra el rango sugerido para el lomo"""
         minimo, maximo = self.rango_lomo()
         texto_min, texto_max = (f"{valor:.1f} mm".replace(".", ",") for valor in (minimo, maximo))
-        hoja = f"Hoja para el pliego: {elegir_hoja(self.formato, config['ancho'])[0]}."
         hay_libro = self.cantidad_paginas > 0
         if hay_libro:
             sugerencia = f"Sugerido para {self.cantidad_paginas} páginas: entre {texto_min} y {texto_max}."
         else:
             sugerencia = "Cargá el libro para ver el ancho sugerido."
-        self.label_sugerencia.setText(f"{sugerencia}\n{hoja}")
+        self.label_sugerencia.setText(sugerencia)
         self.btn_minimo.setText(f"Usar {texto_min}: tapa blanda")
         self.btn_maximo.setText(f"Usar {texto_max}: tapa dura, forrar cartón")
         self.btn_minimo.setVisible(hay_libro)
@@ -452,6 +460,9 @@ class BlankInsertionDialog(QDialog):
         else:
             self.caras[self.cara]["adjustment"] = ajuste
         self.timer.start()
+
+    def on_hoja_elegida(self):
+        self.caras["lomo"]["hoja"] = self.combo_hoja.currentData()
 
     def on_cara_apretada(self, cara):
         if cara != self.cara:
@@ -546,7 +557,9 @@ class BlankInsertionDialog(QDialog):
             caras[cara] = {"imagen": pixmap, "sobrante": sobrante, "activa": config["agregar"]}
 
         lomo = self.caras["lomo"]
-        self.btn_pliego.setEnabled(lomo["agregar"])
+        llenar_combo_hojas(
+            self.combo_hoja, opciones_de_hoja(self.formato, ancho_lomo_activo(self.caras)), lomo["hoja"]
+        )
         if lomo["agregar"]:
             ancho = lomo["ancho"] / ESCALA_FORMATO[self.formato]
             imagen, tamano, entra = componer_lomo(self.datos, ancho, lomo["sentido"])

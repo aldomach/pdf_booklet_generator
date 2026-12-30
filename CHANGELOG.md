@@ -14,6 +14,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Tres plantillas incluidas; se pueden agregar más como archivos en `plantillas/`
 - Lomo con el diseño de la plantilla, y pliego de tapa en PDF a tamaño real con marcas de corte y doblez
 - El lomo sugiere un ancho mínimo (tapa blanda) y máximo (tapa dura) según páginas, papel y cartón; el pliego de A5 sale en hoja oficio
+- Al crear el PDF se elige si las tapas van dentro del libro (con el lomo en una hoja al final, si se quiere) o en un pliego aparte, y en qué hoja
 - Vista de impresión: la simulación marca tapa, contratapa, blancas y relleno; líneas de corte y doblez en colores; el botón "Actualizar Vista" se resalta si hay cambios sin mostrar
 - Mover la imagen dentro de la página, arrastrándola o con números, en tapas y en "Ajustar PDF"
 - Documentación de trabajo AMDS (perfil básico) y guía técnica `CLAUDE.md`
