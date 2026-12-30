@@ -14,5 +14,6 @@ Fecha: 2026-12-30 | Rama: `amds-piloto` | Punto de retorno: tag `retorno-2026-12
 - **Datos útiles:** Estilos: usar `palette(...)`; si se fija el fondo, fijar también el texto.
 - **Pruebas:** `python -m unittest discover -s tests -t .` (61, alrededor de 1 min). Simulan cortar y doblar las hojas. Falta la prueba en papel de los números en A7 y A8, del patrón de 2 hojas de A7, del pliego con borde, y leer el QR y el ISBN con un teléfono.
 - **Git:** T-001 a T-010 y todo lo de INBOX en commits locales, uno por tema. `main` sigue en `d8297a6`, igual que GitHub. Nada subido. `notas/` está sin versionar.
-- **Próxima acción:** el usuario prueba lo nuevo, sobre todo «Texto nítido» en papel, y contesta las preguntas de MASTER.
+- **Revisión 2026-12-30:** 7 errores comprobados, IDE-040 a IDE-046, sin corregir. Los tres primeros pueden hacer perder archivos.
+- **Próxima acción:** con OK del usuario, corregir IDE-040 a IDE-046. Además, el usuario prueba lo nuevo, sobre todo «Texto nítido» en papel, y contesta las preguntas de MASTER.
 - **Volver atrás:** guardar o descartar lo pendiente con OK del usuario y crear una rama desde el tag: `git switch -c recuperar retorno-2026-12-29`.
