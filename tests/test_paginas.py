@@ -100,6 +100,7 @@ class TestPaginas(unittest.TestCase):
         from core.booklet_builder import preparar_numeracion
         from core.print_shop import crear_pdf_grafica
         numeracion = PageNumberingConfig()
+        numeracion.pattern = "{NUM}/{COUNT}"
         numeracion.enabled = True
         modulos = [
             {"cantidad": 2, "pagina": 2, "lado": "despues", "con_numero": False},
@@ -128,6 +129,7 @@ class TestPaginas(unittest.TestCase):
         """Las blancas del usuario cuentan; las tapas, sus blancas y el relleno no"""
         from pypdf import PdfReader
         numeracion = PageNumberingConfig()
+        numeracion.pattern = "{NUM}/{COUNT}"
         numeracion.enabled, numeracion.start_number = True, 5
         opciones = OpcionesLibro(
             "A5", 32, modulos=[{"cantidad": 1, "pagina": 1, "lado": "antes"}], tapas=TAPAS, numeracion=numeracion
@@ -142,6 +144,7 @@ class TestPaginas(unittest.TestCase):
         """El número tiene que quedar abajo al centro de su página, aunque esté girada en la hoja"""
         from tests.ayudas import leer_celda, pagina_marcada, piezas
         numeracion = PageNumberingConfig()
+        numeracion.pattern = "{NUM}/{COUNT}"
         numeracion.enabled, numeracion.pattern, numeracion.font_size = True, "8888", 14
         salida = os.path.join(carpeta_temporal(self), "n.pdf")
         for formato in ("A5", "A6", "A7", "A8"):

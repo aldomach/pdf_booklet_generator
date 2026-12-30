@@ -49,6 +49,7 @@ class TestNitido(unittest.TestCase):
     def comparar(self, formato, ajuste=None, archivo=None, grafica=None, **opciones):
         """Con hoja="a3" los libros son un tamaño más grandes"""
         numeracion = PageNumberingConfig()
+        numeracion.pattern = "{NUM}/{COUNT}"
         numeracion.enabled = True
         opciones = OpcionesLibro(
             formato, {"A4": 8, "A5": 8, "A6": 8, "A7": 16, "A8": 32}[formato], numeracion=numeracion, linea_doblez=True, **opciones
