@@ -13,17 +13,21 @@ from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import QColor, QFont, QPixmap
 from PIL import Image, ImageOps
 
-from config.blank_insertion import IMAGENES_PLANTILLA, LOMO_INICIAL, usa_plantilla
+from config.blank_insertion import IMAGENES_PLANTILLA, LOMO_INICIAL, libro_de, usa_plantilla
+from config.partes import hay_datos, recortar
+from config.project_config import ArchivoIncompatible, ProjectConfig, buscar_archivo
 from core.barcodes import normalizar_isbn
 from core.cover_sheet import (
     ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
 )
 from core.cover_templates import (
-    MEDIDA_CARA, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
+    CAMPOS, MEDIDA_CARA, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
     completar_datos,    componer_cara, componer_lomo, elemento_imagen, lugares_posibles, transformacion_imagen
 )
 from core.image_transform_utils import apply_image_adjustments
 from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf, pisa_alguno
+from ui.background import Trabajos
+from ui.dialogs.book_search_dialog import BookSearchDialog
 from ui.widgets.cover_faces_view import CoverFacesView
 from ui.widgets.custom_widgets import pil_a_pixmap
 from ui.widgets.image_adjust_panel import ImageAdjustPanel
@@ -69,10 +73,11 @@ TEXTO_LEGIBLE_PT = 6
 class BlankInsertionDialog(QDialog):
     """Configura la tapa y la contratapa. Al aceptar, deja la configuración en self.result"""
 
-    def __init__(self, current_config=None, parent=None, formato="A5", paginas=0, protegidos=()):
+    def __init__(self, current_config=None, parent=None, formato="A5", paginas=0, protegidos=(), trabajos=None):
         """
         Args:
             protegidos: Archivos que no se pueden pisar al guardar el pliego, como el PDF original
+            trabajos: Donde correr la búsqueda en internet
         """
         super().__init__(parent)
         self.setWindowTitle("Tapa y contratapa")
@@ -82,6 +87,7 @@ class BlankInsertionDialog(QDialog):
         cargar_plantillas()  # Para tomar las que se agregaron con la app abierta
         self.formato = formato
         self.protegidos = list(protegidos)
+        self.trabajos = trabajos or Trabajos(self)
         self.cantidad_paginas = paginas
         self.original_config = current_config or {}
         self.config = copy.deepcopy(self.original_config)
@@ -100,9 +106,7 @@ class BlankInsertionDialog(QDialog):
 
         # Tapa, contratapa y lomo comparten los datos de la plantilla, para que combinen.
         # Si había datos distintos, valen primero los que están en uso.
-        guardados = [c for c in self.caras.values() if c.get("plantilla")]
-        guardados.sort(key=lambda c: not usa_plantilla(c))
-        self.datos = completar_datos(copy.deepcopy(guardados[0]["plantilla"]) if guardados else None)
+        self.datos = completar_datos(copy.deepcopy(libro_de({**self.config, **self.caras})))
 
         # Cantidad de páginas de cada archivo (0 si no hay o no se puede abrir)
         self.imagenes = {}
@@ -301,6 +305,19 @@ class BlankInsertionDialog(QDialog):
         self.grupo_plantilla = QWidget()
         layout = QVBoxLayout(self.grupo_plantilla)
         layout.setContentsMargins(0, 0, 0, 0)
+        
+        fila = QHBoxLayout()
+        for texto, ayuda, funcion in (
+            ("Buscar en internet...", "Traer los datos de un catálogo abierto, por ISBN o por título", self.buscar_datos),
+            ("Abrir datos...", "Usar los datos guardados en un archivo, un proyecto o una configuración", self.abrir_datos),
+            ("Guardar datos...", "Guardar solo los datos del libro, para usarlos otra vez", self.guardar_datos)
+        ):
+            boton = QPushButton(texto)
+            boton.setToolTip(ayuda)
+            boton.setAutoDefault(False)
+            boton.clicked.connect(lambda _, f=funcion: f())
+            fila.addWidget(boton)
+        layout.addLayout(fila)
         
         self.combo_plantilla = QComboBox()
         for clave, plantilla in PLANTILLAS.items():
@@ -536,6 +553,79 @@ class BlankInsertionDialog(QDialog):
             cubrir = elemento_imagen(self.datos, self.cara).get("modo") == "cubrir"
         return ancho, alto, marco.width(), marco.height(), cubrir
 
+    # Datos del libro: traerlos y guardarlos
+    def poner_datos(self, nuevos):
+        """Pasa datos del libro a los controles; los que no vienen quedan como están"""
+        for clave in CAMPOS:
+            if isinstance(nuevos.get(clave), str):
+                campo = self.campos[clave]
+                (campo.setPlainText if isinstance(campo, QPlainTextEdit) else campo.setText)(nuevos[clave])
+                self.datos[clave] = nuevos[clave]  # Un renglón no admite saltos de línea, pero el dato sí
+        for clave in IMAGENES_PLANTILLA:
+            if clave in nuevos:
+                self.datos[clave] = nuevos[clave] or None
+        for clave in ("ajuste_imagen", "lugares"):
+            if isinstance(nuevos.get(clave), dict):
+                self.datos[clave] = {**(self.datos[clave] if clave == "lugares" else {}), **nuevos[clave]}
+        self.mostrar_controles()
+        self.actualizar_vista()
+
+    def buscar_datos(self):
+        """Busca el libro en internet"""
+        etiquetas = {clave: etiqueta for _, datos in GRUPOS_LIBRO for clave, etiqueta, *_ in datos}
+        dialogo = BookSearchDialog(self.trabajos, etiquetas, {clave: self.datos[clave] for clave in CAMPOS}, self)
+        if dialogo.exec():
+            self.poner_datos(dialogo.result)
+
+    def abrir_datos(self):
+        """Toma solo los datos del libro de cualquier archivo guardado con la app"""
+        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir datos del libro", "", "Datos, proyecto o configuración (*.json)")
+        if not ruta:
+            return
+        try:
+            datos, _ = ProjectConfig.load_config(ruta)
+        except ArchivoIncompatible as e:
+            QMessageBox.warning(self, "Archivo incompatible", str(e))
+            return
+        if not hay_datos(datos):
+            QMessageBox.warning(self, "Sin datos", "Ese archivo no tiene datos del libro.")
+            return
+        nuevos = recortar(datos, ("datos", "archivos"))["blank_insertion"]["libro"]
+        faltan = []
+        for clave in IMAGENES_PLANTILLA:
+            if nuevos.get(clave):
+                encontrada = buscar_archivo(nuevos[clave], os.path.dirname(os.path.abspath(ruta)))
+                if not encontrada:
+                    faltan.append(nuevos[clave])
+                nuevos[clave] = encontrada or nuevos[clave]
+        # Son de otro libro: lo que no traen queda vacío, para no mezclarlos con los de este
+        self.poner_datos({**{clave: "" for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}, **nuevos})
+        if faltan:
+            QMessageBox.warning(self, "Faltan archivos", "No se encontraron estas imágenes:\n" + "\n".join(faltan))
+
+    def guardar_datos(self):
+        """Guarda los datos del libro, con sus casillas y dónde están sus imágenes"""
+        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar datos del libro", "datos_libro.json", "Datos JSON (*.json)")
+        if not ruta or self.lo_usa_el_libro(ruta):
+            return
+        try:
+            ProjectConfig.save_config(ruta, recortar({"blank_insertion": {"libro": self.datos}}, ("datos", "archivos")))
+        except OSError as e:
+            QMessageBox.critical(self, "Error", f"No se pudo guardar:\n{e}")
+            return
+        QMessageBox.information(self, "Datos guardados", f"Se guardaron en {os.path.basename(ruta)}.")
+
+    def lo_usa_el_libro(self, ruta):
+        """Avisa y retorna True si guardar en esa ruta pisaría un archivo del libro"""
+        en_uso = [
+            *self.protegidos, *(self.datos[clave] for clave in IMAGENES_PLANTILLA),
+            *(self.caras[cara]["archivo"] for cara in CARAS)
+        ]
+        if not pisa_alguno([ruta], en_uso):
+            return False
+        QMessageBox.warning(self, "Advertencia", "Ese archivo lo usa el libro. Elegí otro nombre.")
+        return True
+
     # Cambios del usuario
     def guardar(self, clave, valor):
         """Guarda un valor de la cara elegida"""
@@ -762,6 +852,7 @@ class BlankInsertionDialog(QDialog):
             en_uso = config["origen"] == "plantilla" and (cara != "lomo" or config["agregar"])
             if en_uso or config.get("plantilla"):
                 resultado[cara]["plantilla"] = copy.deepcopy(self.datos)
+        resultado["libro"] = copy.deepcopy(self.datos)  # Aunque ninguna cara los use todavía
         return resultado
 
     def guardar_pliego(self):
@@ -769,11 +860,7 @@ class BlankInsertionDialog(QDialog):
         archivo, _ = QFileDialog.getSaveFileName(
             self, "Guardar pliego de tapa", "pliego_tapa.pdf", "Archivos PDF (*.pdf)"
         )
-        if not archivo:
-            return
-        en_uso = [*self.protegidos, *(self.datos[clave] for clave in IMAGENES_PLANTILLA), *(self.caras[cara]["archivo"] for cara in CARAS)]
-        if pisa_alguno([archivo], en_uso):
-            QMessageBox.warning(self, "Advertencia", "Ese archivo lo usa el libro. Elegí otro nombre.")
+        if not archivo or self.lo_usa_el_libro(archivo):
             return
         try:
             hoja = crear_pliego_tapa(self.armar_resultado(), self.formato, archivo)

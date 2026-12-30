@@ -14,7 +14,8 @@ from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplicati
 from PySide6.QtCore import QUrl, Qt, QSettings, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
-from config.blank_insertion import IMAGENES_PLANTILLA
+from config.blank_insertion import IMAGENES_PLANTILLA, libro_de
+from config.partes import PARTES, combinar, hay_datos, partes_de, recortar
 from config.project_config import ArchivoIncompatible, buscar_archivo
 from core.booklet_builder import (
     CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, comparar_patrones, contar_paginas, guardar_libro, preparar_paginas
@@ -27,6 +28,7 @@ from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
 from ui.background import Trabajos
 from ui.page_source import ColaVisible, FuentePaginas
+from ui.dialogs.parts_dialog import PartsDialog
 from ui.dialogs.pattern_dialog import PatternDialog
 from ui.dialogs.modules_dialog import ModulesDialog, elegir_archivo_a_insertar, paginas_de_modulo
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
@@ -58,6 +60,7 @@ class MainWindow(QMainWindow):
         # Configuración de ajustes (Rotación, Scale, Flip)
         self.adjustment_config = dict(SIN_AJUSTES)
         self.ruta_proyecto = None
+        self.partes_proyecto = list(PARTES)  # Lo que se guarda con Ctrl+S
         self.pdf_faltante = None  # El del proyecto abierto, si no se encontró
         self.archivos_extra = []  # De donde se insertan páginas (ver pdf_loader.Documento)
         self.total_paginas_final = 0
@@ -561,7 +564,8 @@ class MainWindow(QMainWindow):
             self,
             formato=self.booklet_section.get_formato(),
             paginas=self.total_paginas_final,
-            protegidos=self.archivos_protegidos()
+            protegidos=self.archivos_protegidos(),
+            trabajos=self.trabajos
         )
         if dlg.exec():
             self.blank_insertion_config.from_dict(dlg.result)
@@ -754,14 +758,33 @@ class MainWindow(QMainWindow):
         self.update_preview()
         self.olvidar_cambios()
     
-    def guardar_en(self, ruta, con_archivos):
+    def elegir_partes(self, titulo, datos, partes, sin_marcar=()):
+        """Pregunta qué partes guardar o abrir. Retorna la lista, o None si se cancela"""
+        detalles = {"datos": "" if hay_datos(datos) else "vacíos"}
+        libro = libro_de(datos.get("blank_insertion", {})) or {}
+        if libro.get("titulo"):
+            detalles["datos"] = f"«{libro['titulo']}»"
+        if datos.get("archivo"):
+            detalles["pdf"] = os.path.basename(datos["archivo"])
+        dialogo = PartsDialog(titulo, [
+            (parte, PARTES[parte][0], detalles.get(parte, ""), parte not in sin_marcar) for parte in partes
+        ], self)
+        return dialogo.elegidas() if dialogo.exec() else None
+    
+    def guardar_en(self, ruta, partes):
         """Guarda y avisa. Retorna True si se pudo"""
+        if pisa_alguno([ruta], self.archivos_protegidos()):
+            QMessageBox.warning(self, "Advertencia", "Ese archivo lo usa el libro. Elegí otro nombre.")
+            return False
         try:
-            ProjectConfig.save_config(ruta, self.reunir_opciones(con_archivos))
+            ProjectConfig.save_config(ruta, recortar(self.reunir_opciones(True), partes))
         except OSError as e:
             QMessageBox.critical(self, "Error", f"No se pudo guardar:\n{e}")
             return False
-        self.preview_section.trabajos.avisar(f"✔ Guardado: {os.path.basename(ruta)}")
+        faltan = len(PARTES) - len(partes)
+        self.preview_section.trabajos.avisar(
+            f"✔ Guardado: {os.path.basename(ruta)}" + (f" ({len(partes)} de {len(PARTES)} partes)" if faltan else "")
+        )
         return True
     
     def leer_opciones(self, ruta):
@@ -785,39 +808,46 @@ class MainWindow(QMainWindow):
         return datos
     
     def guardar_configuracion(self):
-        """Guarda las opciones, sin los archivos"""
-        ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Configuración", "", "Config JSON (*.json)")
-        if ruta:
-            self.guardar_en(ruta, con_archivos=False)
+        """Guarda las partes que se elijan; al principio, todo menos los archivos"""
+        partes = self.elegir_partes(
+            "Guardar configuración", self.reunir_opciones(True), PARTES, sin_marcar=("archivos", "pdf")
+        )
+        if partes:
+            ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Configuración", "", "Config JSON (*.json)")
+            if ruta:
+                self.guardar_en(ruta, partes)
     
     def abrir_configuracion(self):
-        """Carga las opciones guardadas. Los archivos abiertos se mantienen"""
+        """Carga las partes que se elijan; lo demás queda como está"""
         ruta, _ = QFileDialog.getOpenFileName(self, "Abrir Configuración", "", "Config JSON (*.json)")
         datos = self.leer_opciones(ruta) if ruta else None
         if datos is not None:
-            anteriores = copy.deepcopy(self.blank_insertion_config)
-            self.aplicar_opciones(datos)
-            self.blank_insertion_config.conservar_archivos(anteriores)
-            self.update_preview()
-            self.olvidar_cambios()
-            self.preview_section.trabajos.avisar(f"✔ Configuración cargada: {os.path.basename(ruta)}")
+            sin_marcar = ("pdf",) if hay_datos(datos) else ("pdf", "datos")
+            partes = self.elegir_partes("Abrir configuración", datos, partes_de(datos), sin_marcar)
+            if partes:
+                self.abrir_partes(ruta, datos, partes)
+                self.preview_section.trabajos.avisar(f"✔ Configuración cargada: {os.path.basename(ruta)}")
     
     def guardar_proyecto(self):
-        """Guarda el proyecto abierto; si es nuevo, pregunta dónde"""
+        """Guarda el proyecto abierto, con las mismas partes; si es nuevo, pregunta dónde"""
         if self.ruta_proyecto:
-            self.guardar_en(self.ruta_proyecto, con_archivos=True)
+            self.guardar_en(self.ruta_proyecto, self.partes_proyecto)
         else:
             self.guardar_proyecto_como()
     
     def guardar_proyecto_como(self):
-        """Guarda las opciones y las rutas de los archivos"""
+        """Guarda las partes que se elijan; al principio, todo"""
+        sin_marcar = set(PARTES) - set(self.partes_proyecto)
+        partes = self.elegir_partes("Guardar proyecto", self.reunir_opciones(True), PARTES, sin_marcar)
+        if not partes:
+            return
         sugerida = os.path.splitext(self.file_path)[0] + "_proyecto.json" if self.file_path else ""
         ruta, _ = QFileDialog.getSaveFileName(self, "Guardar Proyecto", sugerida, "Proyecto JSON (*.json)")
-        if ruta and self.guardar_en(ruta, con_archivos=True):
-            self.set_ruta_proyecto(ruta)
+        if ruta and self.guardar_en(ruta, partes):
+            self.set_ruta_proyecto(ruta, partes)
     
-    def set_ruta_proyecto(self, ruta):
-        self.ruta_proyecto = ruta
+    def set_ruta_proyecto(self, ruta, partes):
+        self.ruta_proyecto, self.partes_proyecto = ruta, list(partes)
         self.setWindowTitle(f"{os.path.basename(ruta)} - Generador de Booklet PDF")
     
     def abrir_proyecto(self):
@@ -826,30 +856,47 @@ class MainWindow(QMainWindow):
         datos = self.leer_opciones(ruta) if ruta else None
         if datos is None:
             return
-        
-        carpeta, faltan = os.path.dirname(os.path.abspath(ruta)), []
-        self.pdf_faltante = None
-        if datos.get("archivo"):
-            pdf = buscar_archivo(datos["archivo"], carpeta)
-            if not pdf or not self.pdf_section.abrir(pdf):
-                faltan.append(datos["archivo"])
-                self.cerrar_pdf()  # Que no parezca que el proyecto es del PDF que estaba abierto
-                self.pdf_faltante = datos["archivo"]
-        self.aplicar_opciones(datos)
-        for lugar, clave in self.blank_insertion_config.archivos():
-            encontrado = buscar_archivo(lugar[clave], carpeta)
-            if encontrado:
-                lugar[clave] = encontrado
-            else:
-                faltan.append(lugar[clave])  # La ruta queda: así no se pierde al guardar el proyecto
-        self.update_preview()
-        self.olvidar_cambios()
-        self.set_ruta_proyecto(ruta)
+        disponibles = partes_de(datos)
+        partes = self.elegir_partes("Abrir proyecto", datos, disponibles)
+        if not partes:
+            return
+        entero = partes == disponibles
+        if entero:
+            self.pdf_faltante = None
+        faltan = self.abrir_partes(ruta, datos, partes)
+        if entero:
+            # Si se abrió solo una parte, guardar encima borraría el resto del proyecto
+            self.set_ruta_proyecto(ruta, [p for p in PARTES if p in datos.get("partes", PARTES)])
         if faltan:
             QMessageBox.warning(
                 self, "Faltan archivos", "No se encontraron estos archivos del proyecto:\n" + "\n".join(sorted(set(faltan)))
             )
         self.preview_section.trabajos.avisar(f"✔ Proyecto abierto: {os.path.basename(ruta)}")
+    
+    def abrir_partes(self, ruta, datos, partes):
+        """Aplica las partes elegidas de un archivo guardado. Retorna los archivos que no se encontraron"""
+        carpeta, faltan = os.path.dirname(os.path.abspath(ruta)), []
+        anteriores = copy.deepcopy(self.blank_insertion_config)
+        if "pdf" in partes:
+            self.pdf_faltante = None
+            pdf = buscar_archivo(datos["archivo"], carpeta)
+            if not pdf or not self.pdf_section.abrir(pdf):
+                faltan.append(datos["archivo"])
+                self.cerrar_pdf()  # Que no parezca que el proyecto es del PDF que estaba abierto
+                self.pdf_faltante = datos["archivo"]
+        self.aplicar_opciones(combinar(self.reunir_opciones(True), datos, partes))
+        if "archivos" in partes:
+            for lugar, clave in self.blank_insertion_config.archivos():
+                encontrado = buscar_archivo(lugar[clave], carpeta)
+                if encontrado:
+                    lugar[clave] = encontrado
+                else:
+                    faltan.append(lugar[clave])  # La ruta queda: así no se pierde al guardar el proyecto
+        else:
+            self.blank_insertion_config.conservar_archivos(anteriores, con_modulos="paginas" in partes)
+        self.update_preview()
+        self.olvidar_cambios()
+        return faltan
     
     def comparar_patrones(self):
         """Muestra cómo queda el libro con cada patrón, y aplica el elegido"""

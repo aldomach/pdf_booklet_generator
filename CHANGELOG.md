@@ -10,6 +10,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Elegir qué se guarda y qué se abre, en configuraciones y proyectos; lo que no se marca queda como está
+- Datos del libro: se guardan y se abren solos, y se pueden buscar en internet (Open Library) por ISBN, título o autor
 - Imprimir en hoja A3: salen libros A4, A5, A6 y A7. El pliego de tapa de un libro A4 va en hoja A3+
 - Dibujo de cómo se imprime, corta y dobla el libro elegido; la ayuda muestra todos, por hoja, y se abre con un ícono
 - Datos del libro: tomo, colaboradores, frase, biografía con foto del autor, editorial, edición, lugar y año, web y precio
@@ -40,6 +42,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
 ### Corregido
+- Los datos del libro se perdían al aceptar si ninguna cara usaba una plantilla
 - Generar anverso y reverso por separado ya no borra el libro entero que existía
 - Nunca se pisa un archivo que usa el libro, y se pregunta antes de reemplazar los que lo acompañan
 - Un proyecto con archivos que faltan conserva sus rutas al guardarlo, y no toma el PDF que estaba abierto

@@ -20,16 +20,25 @@ class PruebaVentana(unittest.TestCase):
         self.carpeta = carpeta_temporal(self)
         preferencias = os.path.join(self.carpeta, "preferencias.ini")
         self.avisos, self.abiertos = [], []
+        self.partes = None  # Qué marcar al guardar o abrir; None deja lo que viene marcado
         for reemplazo in (
             mock.patch.object(modulo, "QSettings", lambda *a: QSettings(preferencias, QSettings.Format.IniFormat)),
             mock.patch.object(modulo.QDesktopServices, "openUrl", lambda url: self.abiertos.append(url.toLocalFile())),
             *(mock.patch.object(QMessageBox, tipo, lambda *a, t=tipo: self.avisos.append((t, a[1], a[2])))
-              for tipo in ("information", "warning", "critical"))
+              for tipo in ("information", "warning", "critical")),
+            mock.patch.object(modulo.PartsDialog, "exec", lambda dialogo: self.contestar_partes(dialogo))
         ):
             reemplazo.start()
             self.addCleanup(reemplazo.stop)
         self.pdf = crear_pdf(self.carpeta, 6)
         self.ventana = self.nueva_ventana()
+    
+    def contestar_partes(self, dialogo):
+        self.dialogo_partes = dialogo
+        if self.partes is not None:
+            for clave, casilla in dialogo.casillas.items():
+                casilla.setChecked(clave in self.partes)
+        return bool(dialogo.elegidas())
     
     def nueva_ventana(self):
         ventana = modulo.MainWindow()
@@ -618,6 +627,178 @@ class TestGuardar(PruebaVentana):
         self.assertEqual(self.avisos, [])
         self.assertEqual(self.ventana.total_paginas_final, 8)
         self.assertEqual(self.ventana.prepare_pages_for_booklet()[0][0].info["tipo_pagina"], "blanca")
+
+
+class TestPartes(PruebaVentana):
+    """Guardar y abrir solo una parte"""
+    configurar = TestGuardar.configurar
+    
+    def guardar(self, nombre, *partes):
+        self.partes = partes or None
+        with self.elegir_para_guardar(self.ruta(nombre)):
+            self.ventana.guardar_configuracion()
+        return json.load(open(self.ruta(nombre), encoding="utf-8"))
+    
+    def abrir(self, ventana, nombre, *partes, proyecto=False):
+        self.partes = partes or None
+        with self.elegir_para_abrir(self.ruta(nombre)):
+            ventana.abrir_proyecto() if proyecto else ventana.abrir_configuracion()
+    
+    def test_solo_los_datos_del_libro(self):
+        tapa = self.configurar()
+        guardado = self.guardar("d.json", "datos", "archivos")
+        self.assertEqual(set(guardado), {"partes", "blank_insertion"})
+        self.assertEqual(guardado["blank_insertion"], {"libro": {"titulo": "Hola", "imagen": tapa, "foto_autor": tapa}})
+        
+        otra = self.nueva_ventana()
+        otra.booklet_section.set_type_index(2)
+        otra.blank_insertion_config.tapa["plantilla"] = {"plantilla": "minimal", "titulo": "Viejo", "color_fondo": "#123456"}
+        antes = otra.reunir_opciones(True)
+        self.abrir(otra, "d.json")
+        self.assertEqual(list(self.dialogo_partes.casillas), ["datos", "archivos"])
+        self.assertIn("Hola", self.dialogo_partes.casillas["datos"].text())
+        plantilla = otra.blank_insertion_config.tapa["plantilla"]
+        self.assertEqual((plantilla["titulo"], plantilla["imagen"]), ("Hola", tapa))
+        self.assertEqual((plantilla["plantilla"], plantilla["color_fondo"]), ("minimal", "#123456"))
+        despues = otra.reunir_opciones(True)
+        for datos in (antes, despues):
+            datos.pop("blank_insertion")
+        self.assertEqual(antes, despues)
+    
+    def test_solo_el_diseno(self):
+        self.ventana.blank_insertion_config.tapa["plantilla"] = {"plantilla": "minimal", "titulo": "A", "color_fondo": "#123456"}
+        self.assertNotIn("titulo", json.dumps(self.guardar("t.json", "tapas")))
+        otra = self.nueva_ventana()
+        otra.blank_insertion_config.libro = {"plantilla": "clasica", "titulo": "B", "color_fondo": "#ffffff"}
+        self.abrir(otra, "t.json")
+        for datos in (otra.blank_insertion_config.tapa["plantilla"], otra.blank_insertion_config.libro):
+            self.assertEqual(datos, {"plantilla": "minimal", "titulo": "B", "color_fondo": "#123456"})
+    
+    def test_cada_parte_no_toca_las_demas(self):
+        """Guardando todo y abriendo de a una parte, al final queda todo igual"""
+        self.configurar()
+        self.partes = list(modulo.PARTES)
+        self.guardar("todo.json", *modulo.PARTES)
+        otra, inicial = self.nueva_ventana(), self.nueva_ventana().reunir_opciones(True)
+        for parte in ("libro", "ajuste", "paginas", "exclusion", "numeracion", "salida"):
+            with self.subTest(parte=parte):
+                sola = self.nueva_ventana()
+                self.abrir(sola, "todo.json", parte)
+                claves = modulo.PARTES[parte][1]
+                quedo = sola.reunir_opciones(True)
+                for clave, valor in inicial.items():
+                    if clave not in claves and clave != "blank_insertion":
+                        self.assertEqual(quedo[clave], valor, clave)
+            self.abrir(otra, "todo.json", parte)
+        self.abrir(otra, "todo.json", "tapas", "datos", "archivos")
+        self.abrir(otra, "todo.json", "pdf")
+        # Abrir un PDF, como siempre, limpia los ajustes de página
+        self.abrir(otra, "todo.json", "ajuste")
+        self.assertEqual(otra.reunir_opciones(True), self.ventana.reunir_opciones(True))
+        self.assertEqual(self.avisos, [])
+    
+    def test_no_duplica_las_insertadas(self):
+        otro = crear_pdf(self.carpeta, 2, "otro.pdf")
+        self.ventana.blank_insertion_config.modules = [{"archivo": otro, "paginas": "", "pagina": 1, "lado": "despues"}]
+        self.guardar("n.json", "numeracion", "paginas")
+        for partes in (("numeracion",), ("numeracion", "paginas")):
+            self.abrir(self.ventana, "n.json", *partes)
+            self.assertEqual(len(self.ventana.blank_insertion_config.modules), 1)
+    
+    def test_configuracion_sin_datos_no_borra_los_cargados(self):
+        self.guardar("v.json")
+        self.ventana.blank_insertion_config.libro = {"titulo": "Cargado"}
+        self.abrir(self.ventana, "v.json")
+        self.assertFalse(self.dialogo_partes.casillas["datos"].isChecked())
+        self.assertEqual(self.ventana.blank_insertion_config.libro["titulo"], "Cargado")
+    
+    def test_proyecto_en_partes(self):
+        self.configurar()
+        ruta = self.ruta("p.json")
+        self.partes = ("datos", "libro", "pdf", "archivos")
+        with self.elegir_para_guardar(ruta):
+            self.ventana.guardar_proyecto()
+        self.partes = ()
+        self.ventana.guardar_proyecto()  # Sin preguntar, guarda las mismas
+        self.assertEqual(json.load(open(ruta, encoding="utf-8"))["partes"], ["datos", "libro", "archivos", "pdf"])
+        # Si se abre una parte sola, Ctrl+S no puede pisar el proyecto
+        otra = self.nueva_ventana()
+        self.abrir(otra, "p.json", "datos", proyecto=True)
+        self.assertIsNone(otra.ruta_proyecto)
+        self.assertEqual(otra.file_path, "")
+        self.abrir(otra, "p.json", proyecto=True)
+        self.assertEqual((otra.ruta_proyecto, otra.file_path), (ruta, self.pdf))
+        self.assertEqual(otra.partes_proyecto, ["datos", "libro", "archivos", "pdf"])
+    
+    def test_cancelar_no_cambia_nada(self):
+        self.configurar()
+        self.guardar("c.json", *modulo.PARTES)
+        otra = self.nueva_ventana()
+        antes = otra.reunir_opciones(True)
+        with mock.patch.object(modulo.PartsDialog, "exec", lambda d: False), self.elegir_para_abrir(self.ruta("c.json")):
+            otra.abrir_proyecto()
+            otra.abrir_configuracion()
+        self.assertEqual(otra.reunir_opciones(True), antes)
+    
+    def test_no_pisa_el_pdf(self):
+        self.ventana.pdf_section.abrir(self.pdf)
+        with self.elegir_para_guardar(self.pdf):
+            self.ventana.guardar_configuracion()
+        self.assertEqual(self.avisos[-1][1], "Advertencia")
+        self.assertEqual(len(PdfReader(self.pdf).pages), 6)
+
+
+class TestDatosDelLibro(PruebaVentana):
+    def dialogo(self, config=None):
+        from ui.dialogs import BlankInsertionDialog
+        return BlankInsertionDialog(config or {}, self.ventana, trabajos=self.ventana.trabajos)
+    
+    def test_no_se_pierden_sin_plantilla(self):
+        """Cargar los datos sin elegir "Crear con plantilla" y aceptar los borraba"""
+        dialogo = self.dialogo()
+        dialogo.campos["titulo"].setText("Mío")
+        dialogo.accept()
+        self.ventana.blank_insertion_config.from_dict(dialogo.result)
+        ruta = self.ruta("p.json")
+        with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
+            self.ventana.guardar_proyecto()
+            otra = self.nueva_ventana()
+            otra.abrir_proyecto()
+        nuevo = self.dialogo(otra.blank_insertion_config.get_config_dict())
+        self.assertEqual(nuevo.campos["titulo"].text(), "Mío")
+        self.assertFalse(nuevo.radio_plantilla.isChecked())
+    
+    def test_guardar_y_abrir_desde_la_ventana(self):
+        foto = self.ruta("foto.png")
+        Image.new("RGB", (50, 50), "blue").save(foto)
+        uno = self.dialogo()
+        uno.campos["titulo"].setText("Uno")
+        uno.campos["texto_contratapa"].setPlainText("Dos\nrenglones")
+        uno.set_imagen(foto)
+        uno.casillas["titulo", "contratapa"].setChecked(True)
+        ruta = self.ruta("datos.json")
+        with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
+            uno.guardar_datos()
+            dos = self.dialogo()
+            dos.campos["autor"].setText("De otro libro")
+            color = dos.datos["color_fondo"] = "#123456"
+            dos.abrir_datos()
+        self.assertEqual(self.avisos.pop()[1], "Datos guardados")
+        self.assertEqual(self.avisos, [])
+        self.assertEqual(dos.datos, {**uno.datos, "color_fondo": color})
+        self.assertEqual(dos.campos["texto_contratapa"].toPlainText(), "Dos\nrenglones")
+        self.assertEqual(dos.campos["autor"].text(), "")
+        self.assertTrue(dos.casillas["titulo", "contratapa"].isChecked())
+    
+    def test_abrir_algo_sin_datos(self):
+        ruta = self.ruta("c.json")
+        json.dump({"tipo": 1}, open(ruta, "w"))
+        dialogo = self.dialogo()
+        dialogo.campos["titulo"].setText("Queda")
+        with self.elegir_para_abrir(ruta):
+            dialogo.abrir_datos()
+        self.assertEqual(self.avisos[-1][1], "Sin datos")
+        self.assertEqual(dialogo.datos["titulo"], "Queda")
 
 
 if __name__ == "__main__":

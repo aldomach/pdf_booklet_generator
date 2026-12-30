@@ -12,7 +12,8 @@ Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 - **Salidas:** el libro, anverso y reverso por separado, un pliego de tapa para envolver el libro, y un PDF para gráfica con sangrado y marcas de corte.
 - **Texto nítido:** opción que conserva el texto original, sin convertirlo en imagen. El archivo pesa mucho menos y se crea en segundos.
 - **Vista previa** del libro abierto y de las hojas como se imprimen.
-- **Proyectos:** guardan todas las opciones y los archivos usados.
+- **Proyectos y configuraciones:** se elige qué partes guardar y qué partes abrir; los datos del libro también se guardan solos.
+- **Buscar el libro en internet:** trae título, autor, sinopsis, editorial, ISBN y más desde Open Library.
 
 El PDF original nunca se modifica.
 

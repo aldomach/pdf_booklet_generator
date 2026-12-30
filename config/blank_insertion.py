@@ -18,6 +18,16 @@ def usa_plantilla(cara):
     return bool(cara.get("plantilla")) and cara.get("origen", "plantilla") == "plantilla"
 
 
+def libro_de(insercion):
+    """
+    Datos de la plantilla (libro y diseño), o None. Las caras los comparten; si en un archivo
+    anterior son distintos, valen los de una cara que use plantilla.
+    """
+    caras = [insercion.get(cara) or {} for cara in ("tapa", "contratapa", "lomo")]
+    con_datos = sorted((c for c in caras if c.get("plantilla")), key=lambda c: not usa_plantilla(c))
+    return con_datos[0]["plantilla"] if con_datos else insercion.get("libro")
+
+
 class BlankInsertionConfig:
     """Almacena la configuración de inserción de páginas en blanco"""
     
@@ -40,6 +50,8 @@ class BlankInsertionConfig:
         }
         # El lomo usa los datos de la plantilla de las tapas; "plantilla" es para cuando no la usan
         self.lomo = dict(LOMO_INICIAL)
+        # Los datos de la plantilla, para no perderlos aunque ninguna cara la use
+        self.libro = None
     
     def to_dict(self, include_files=True):
         """
@@ -74,6 +86,11 @@ class BlankInsertionConfig:
             data["tapa"] = tapa_copy
             data["contratapa"] = contratapa_copy
         
+        if self.libro:
+            data["libro"] = copy.deepcopy(self.libro)
+            if not include_files:
+                data["libro"].update({clave: None for clave in IMAGENES_PLANTILLA})
+        
         return data
     
     def from_dict(self, data):
@@ -84,29 +101,30 @@ class BlankInsertionConfig:
         self.tapa = {**inicial.tapa, **data.get("tapa", {})}
         self.contratapa = {**inicial.contratapa, **data.get("contratapa", {})}
         self.lomo = {**LOMO_INICIAL, **data.get("lomo", {})}
+        self.libro = data.get("libro") or None
     
-    def conservar_archivos(self, otra):
+    def _plantillas(self):
+        """Cada copia de los datos de la plantilla"""
+        copias = [cara.get("plantilla") for cara in (self.tapa, self.contratapa, self.lomo)]
+        return [datos for datos in (*copias, self.libro) if datos]
+    
+    def conservar_archivos(self, otra, con_modulos=True):
         """Toma de otra configuración los archivos que en esta faltan"""
-        self.modules += [m for m in otra.modules if m.get("archivo")]
+        if con_modulos:
+            self.modules += [m for m in otra.modules if m.get("archivo")]
         for cara, anterior in ((self.tapa, otra.tapa), (self.contratapa, otra.contratapa)):
             if not cara.get("archivo") and anterior.get("archivo"):
                 cara["archivo"], cara["page_number"] = anterior["archivo"], anterior["page_number"]
         for clave in IMAGENES_PLANTILLA:
-            imagen = next(
-                (c["plantilla"][clave] for c in (otra.tapa, otra.contratapa) if (c.get("plantilla") or {}).get(clave)),
-                None
-            )
-            for cara in (self.tapa, self.contratapa, self.lomo):
-                if cara.get("plantilla") and not cara["plantilla"].get(clave):
-                    cara["plantilla"][clave] = imagen
+            imagen = next((datos[clave] for datos in otra._plantillas() if datos.get(clave)), None)
+            for datos in self._plantillas():
+                if imagen and not datos.get(clave):
+                    datos[clave] = imagen
     
     def archivos(self):
         """Rutas de todos los archivos que usa: lista de (diccionario, clave) para leerlas o cambiarlas"""
         lugares = [(self.tapa, "archivo"), (self.contratapa, "archivo")]
-        lugares += [
-            (cara["plantilla"], clave) for cara in (self.tapa, self.contratapa, self.lomo) if cara.get("plantilla")
-            for clave in IMAGENES_PLANTILLA
-        ]
+        lugares += [(datos, clave) for datos in self._plantillas() for clave in IMAGENES_PLANTILLA]
         lugares += [(modulo, "archivo") for modulo in self.modules]
         return [(datos, clave) for datos, clave in lugares if datos.get(clave)]
     
@@ -138,5 +156,6 @@ class BlankInsertionConfig:
             "modulos_sobre": self.modulos_sobre,
             "tapa": self.tapa,
             "contratapa": self.contratapa,
-            "lomo": self.lomo
+            "lomo": self.lomo,
+            "libro": self.libro
         }

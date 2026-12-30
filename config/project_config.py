@@ -2,7 +2,7 @@
 Manejo de proyectos y configuraciones
 
 Una configuración guarda las opciones; un proyecto guarda además las rutas de los archivos.
-Las dos usan el mismo formato JSON.
+Las dos usan el mismo formato JSON, y el usuario elige qué partes van (config/partes.py).
 """
 import json
 import os
@@ -11,6 +11,7 @@ NUMERO = (int, float)
 
 # Qué se espera en cada clave. Lo que no coincide se descarta y se le avisa al usuario.
 ESQUEMA = {
+    "partes": list,
     "hoja": str, "tipo": int, "patron": int, "cut_line": bool, "fold_line": bool, "bordes": bool,
     "modules_enabled": bool, "covers_enabled": bool, "exclusion_enabled": bool,
     "separar_caras": bool, "reverso_al_reves": bool, "abrir_pdf": bool, "nitido": bool,
@@ -19,7 +20,7 @@ ESQUEMA = {
     "ajuste": {
         "rotation": NUMERO, "flip_h": bool, "flip_v": bool, "scale": NUMERO, "x": NUMERO, "y": NUMERO
     },
-    "blank_insertion": {"modules": list, "modulos_sobre": str, "tapa": dict, "contratapa": dict, "lomo": dict},
+    "blank_insertion": {"modules": list, "modulos_sobre": str, "tapa": dict, "contratapa": dict, "lomo": dict, "libro": dict},
     "numbering": {
         "enabled": bool, "pattern": str, "font_name": str, "font_size": NUMERO, "angle": NUMERO,
         "omit_first": int, "omit_last": int, "start_number": int, "color_rgba": list,
@@ -30,6 +31,7 @@ ESQUEMA = {
 }
 
 NOMBRES = {
+    "partes": "lista de partes guardadas",
     "hoja": "hoja para imprimir", "tipo": "tipo de libro", "patron": "patrón", "salida_tapas": "dónde se guardan las tapas",
     "grafica": "PDF para gráfica", "ajuste": "ajustes de página", "blank_insertion": "páginas blancas y tapas", "numbering": "numeración",
     "pages_exclusion": "páginas excluidas", "archivo": "archivo PDF"

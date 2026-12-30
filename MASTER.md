@@ -14,7 +14,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 | RF-005 | Numeración configurable | Tapas, sus blancas y el relleno no se numeran ni cuentan; las páginas insertadas sí. `{COUNT}` es el último número impreso. El número sale derecho en todos los formatos |
 | RF-006 | Anverso y reverso por separado | Dos PDF, sin archivo sobrante |
 | RF-007 | Vista previa de libro y de hojas | Coincide con el PDF generado |
-| RF-008 | Configuraciones y proyectos | Recuperan todas las opciones; el proyecto, también los archivos. Uno incompatible se avisa y no cambia nada |
+| RF-008 | Configuraciones y proyectos | Recuperan todas las opciones; el proyecto, también los archivos. Al guardar y al abrir se eligen las partes; las no marcadas no cambian (2026-12-30). Uno incompatible se avisa y no cambia nada |
 | RF-009 | Crear tapa y contratapa con plantillas (aprobado 2026-12-29) | Llenan la página en los 4 formatos, la vista previa coincide con el PDF y los datos se conservan |
 | RF-010 | Lomo con plantilla y pliego de tapa (aprobado 2026-12-29) | Usa los mismos colores, letras y textos; el pliego sale a tamaño real, con marcas de corte y doblez, en la hoja que elija el usuario. Las tapas van dentro del libro o aparte, a elección |
 | RF-011 | Agregar plantillas sin tocar la app (aprobado 2026-12-29) | Un archivo nuevo en `plantillas/` aparece en la ventana; uno con errores se saltea y se avisa |
@@ -24,6 +24,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 | RF-015 | Texto nítido, opcional | Se ve igual que con imágenes, pero con el texto original; si una página no lo permite (notas, formularios, protección), va como imagen |
 | RF-016 | Dibujo de cómo se imprime y se arma el libro elegido (aprobado 2026-12-30) | Cambia con la hoja y el libro; coincide con el armado real |
 | RF-017 | Más datos del libro: tomo, colaboradores, frase, biografía con foto, editorial, edición, lugar y año, web y precio (aprobado 2026-12-30) | Se eligen por cara con casillas; los vacíos no dejan hueco y las tapas ya hechas no cambian |
+| RF-018 | Buscar los datos del libro en un catálogo abierto (2026-12-30) | Solo consulta cuando el usuario lo pide; se elige qué dato usar y no se reemplaza lo cargado sin marcarlo |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance
