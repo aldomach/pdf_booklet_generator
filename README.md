@@ -1,12 +1,12 @@
 # Generador de Booklet PDF
 
-Aplicación de escritorio que convierte un PDF en un librito listo para imprimir en hojas A4 o A3, cortar y doblar.
+Aplicación de escritorio que convierte un PDF en un librito listo para imprimir en hojas A4, A3, carta u oficio, cortar y doblar.
 
 Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 
 ## Qué hace
 
-- **Cuatro tamaños:** A5 (hoja doblada), A6, A7 y A8 (hoja cortada y doblada), con cuadernillos del tamaño que elijas. En hoja A3 salen libros A4, A5, A6 y A7.
+- **Cuatro tamaños:** A5 (hoja doblada), A6, A7 y A8 (hoja cortada y doblada), con cuadernillos del tamaño que elijas. En hoja A3 salen libros A4, A5, A6 y A7; en carta y oficio, medios, cuartos, octavos y dieciseisavos. También libros apaisados (más anchos que altos).
 - **Tapa, contratapa y lomo:** con una imagen, un PDF o una plantilla. Las plantillas llevan título, autor, sinopsis, biografía con foto, editorial, código QR, ISBN y más; con casillas se elige qué va en cada parte.
 - **Páginas:** excluir, insertar en blanco o de otros archivos, y numerar.
 - **Salidas:** el libro, anverso y reverso por separado, un pliego de tapa para envolver el libro, y un PDF para gráfica con sangrado y marcas de corte.
@@ -32,6 +32,10 @@ pip install -r requirements.txt
 python main.py
 ```
 
+### Programa para Windows, sin instalar nada
+
+`python empaquetar.py` (con `pip install pyinstaller` y poppler instalado) crea la carpeta `dist/PDFBooklet` y comprueba que funcione. Se usa abriendo `PDFBooklet.exe`; para llevarla a otra computadora hay que copiar la carpeta entera. Incluye poppler, que es software libre con licencia GPL: tenerlo en cuenta si se distribuye.
+
 ## Uso rápido
 
 1. **Seleccionar PDF.**
@@ -53,7 +57,7 @@ El dibujo de "Opciones de Booklet" muestra los pasos del libro elegido, y el bot
 | A7 | borde largo | en 4, por los centros | cada pieza al medio |
 | A8 | borde largo | en 8 | cada pieza al medio |
 
-En A3 los pasos son los mismos y sale el libro del tamaño siguiente: la fila de A5 da un A4, la de A6 un A5, y así.
+En A3 los pasos son los mismos y sale el libro del tamaño siguiente: la fila de A5 da un A4, la de A6 un A5, y así. En carta y oficio también: 1/2, 1/4, 1/8 y 1/16 se arman como A5, A6, A7 y A8. Los apaisados se cortan igual que A6 y A8, con la hoja acostada, y se voltean por el borde corto.
 
 Las piezas que salgan vacías se descartan. Las demás se ponen una dentro de otra, en orden.
 

@@ -10,6 +10,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Imprimir en hoja carta y oficio, y libros apaisados en todas las hojas. Las tapas, las vistas y la salida para gráfica toman la forma de cada libro
+- Programa para Windows que se usa sin instalar Python ni poppler (`empaquetar.py`)
+- Al buscar en internet, la foto del autor llega antes que las tapas y no se descarga dos veces
 - La búsqueda en internet muestra su avance en la misma ventana, y al volver a abrirla sigue con el mismo libro y edición, señalando lo que ya está cargado
 - Paletas de colores para las tapas: 15 incluidas, se pueden guardar propias y volver a los colores del diseño
 - En la ventana de tapas, una barra permite agrandar los controles o la vista; se recuerda el tamaño
@@ -85,6 +88,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - El PDF final pesa cerca de un 20 % menos, con el mismo dibujo
 
 ### Cambiado
+- Ventana de tapas: tapa, contratapa y lomo en una sola pestaña, junto con el diseño, las letras y los colores. Los controles tienen más lugar y no se pueden achicar hasta cortarse
 - Ventana principal: el archivo PDF ocupa un renglón a todo el ancho, y "Crear PDF" pasa abajo, también a lo ancho
 - `pypdf` reemplaza a `PyPDF2`, que ya no tiene mantenimiento; los libros salen iguales
 

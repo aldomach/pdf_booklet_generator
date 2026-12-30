@@ -11,6 +11,7 @@ PySide6 desktop app that turns a PDF into print-ready booklets imposed on A4 or 
 
 ```bash
 pip install -r requirements.txt   # Python 3.8+
+python empaquetar.py              # Windows app in dist/, self-checked with main.py --comprobar
 python main.py                    # run the app (from the repo root; imports are root-relative)
 ```
 
@@ -44,7 +45,7 @@ The classes are named after an older scheme. The first two are swapped relative 
 | `A7` | `BookletA7` | 16 | A7 | A6 |
 | `A8` | `BookletA8` | 32 | A8 | A7 |
 
-`core/formatos.py` is the only source for sheets, book sizes, pattern labels and folding steps. `OpcionesLibro.formato` is the finished book size (use it for `ESCALA_FORMATO`, covers and print shop) and `OpcionesLibro.armado` is how the sheet is cut and folded (use it for `CLASES` and `PAGINAS_POR_HOJA`). They only match on A4. Saved `tipo` is an index into the formats of the saved `hoja`.
+`core/formatos.py` is the only source for sheets, book sizes, pattern labels and folding steps. `OpcionesLibro.formato` is the finished book size (use it for `ESCALA_FORMATO`, covers and print shop) and `OpcionesLibro.armado` is how the sheet is cut and folded (use it for `CLASES` and `PAGINAS_POR_HOJA`). They only match on A4. Page shape also depends on `formato`: `medida_cara` is the page in mm at A4 scale (210 x 297 for A sizes, other shapes for carta, oficio and "apaisado"), and `proporcion` must reach `apply_image_adjustments`, `ubicar` and `tamano_pagina`. Cover templates are designed on A4 and `_en_pagina` fits them. Armados ending in "H" reuse the A6 and A8 classes on a landscape sheet. Saved `tipo` is an index into the formats of the saved `hoja`.
 
 Each class has static `calcular_paginacion(total, base)` and `crear_pdf(...)` with the same positional signature. A7 and A8 use hard-coded position maps derived from `pstops` specs; A4 and A5 generate an imposition order. `solo_hoja` draws a single sheet (used by the preview). `crear_pdf` ignores `input_pdf`, and it may mutate both `pages` and `numbering_config.omit_last` when it has to pad, so pass copies.
 
@@ -58,7 +59,7 @@ Each class has static `calcular_paginacion(total, base)` and `crear_pdf(...)` wi
 6. Pad with blanks to the format's multiple, inserted *before* the back cover so it stays last
 7. Impose and draw, numbering at draw time
 
-Steps 2-6 live in `booklet_builder.preparar_paginas`, shared by the final PDF (`guardar_libro`, 150 dpi) and the previews. User choices reach it as an `OpcionesLibro` snapshot, so it can run in a background thread. `actualizar_contador_paginas` still recomputes the page count separately. A new format needs entries in `CLASES`, `PAGINAS_POR_HOJA` and `core/formatos.py`; the combos, the drawing (`ui/widgets/format_diagram.py`) and the help dialog read from there. All cells must keep the A4 proportion.
+Steps 2-6 live in `booklet_builder.preparar_paginas`, shared by the final PDF (`guardar_libro`, 150 dpi) and the previews. User choices reach it as an `OpcionesLibro` snapshot, so it can run in a background thread. `actualizar_contador_paginas` still recomputes the page count separately. A new format needs entries in `CLASES`, `PAGINAS_POR_HOJA` and `core/formatos.py`; the combos, the drawing (`ui/widgets/format_diagram.py`) and the help dialog read from there. All cells of a book must keep its `proporcion`. Append new books at the end of `formatos`: saved files store the index.
 
 `total_real_pages` is the page count before padding. It is passed to `crear_pdf` so padding is left out of numbering.
 
