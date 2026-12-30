@@ -1,7 +1,9 @@
 """
 Widget para la sección de creación de PDF
 """
-from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QCheckBox, QPushButton, QLabel, QComboBox, QSpinBox, QWidget
+from PySide6.QtWidgets import (
+    QBoxLayout, QGroupBox, QVBoxLayout, QHBoxLayout, QCheckBox, QPushButton, QLabel, QComboBox, QSizePolicy, QSpinBox, QWidget
+)
 from PySide6.QtCore import Signal
 
 
@@ -21,6 +23,10 @@ class OutputSection(QGroupBox):
     def init_ui(self):
         """Inicializa la interfaz"""
         layout = QVBoxLayout()
+        # Cada fila son dos mitades: al lado, o una debajo de la otra (ver set_angosta)
+        self.filas = [QBoxLayout(QBoxLayout.Direction.LeftToRight) for _ in range(3)]
+        for fila in self.filas:
+            layout.addLayout(fila)
         
         # Fila 1: Líneas de corte y doblado
         row_lines = QHBoxLayout()
@@ -41,7 +47,10 @@ class OutputSection(QGroupBox):
         self.border_checkbox.toggled.connect(lambda _: self.lines_changed.emit())
         row_lines.addWidget(self.border_checkbox)
 
-        row_lines.addSpacing(20)
+        row_lines.addStretch()
+        self.filas[0].addLayout(row_lines)
+        self.filas[0].addSpacing(20)
+        row_lines = QHBoxLayout()
         
         # Caras por separado
         self.anverso_reverso_checkbox = QCheckBox("Anverso y reverso por separado")
@@ -53,10 +62,9 @@ class OutputSection(QGroupBox):
         self.reverso_inverso_checkbox.setEnabled(False)
         row_lines.addWidget(self.reverso_inverso_checkbox)
         row_lines.addStretch()
-        layout.addLayout(row_lines)
+        self.filas[0].addLayout(row_lines, 1)
         
         # Fila 2, tapas: dónde se guardan. Cada opción se muestra solo cuando hace falta
-        linea_tapas = QHBoxLayout()
         self.fila_tapas = QWidget()
         row_tapas = QHBoxLayout(self.fila_tapas)
         row_tapas.setContentsMargins(0, 0, 0, 0)
@@ -72,7 +80,8 @@ class OutputSection(QGroupBox):
         achicable(self.combo_tapas)
         self.combo_tapas.currentIndexChanged.connect(self.on_tapas_changed)
         row_tapas.addWidget(self.combo_tapas, 1)
-        linea_tapas.addWidget(self.fila_tapas, 1)
+        self.filas[1].addWidget(self.fila_tapas, 1)
+        linea_tapas = QHBoxLayout()
         
         self.check_lomo = QCheckBox("Imprimir el lomo:")
         self.check_lomo.setToolTip("Solo, a tamaño real y con marcas de corte, en una hoja como las del libro")
@@ -101,8 +110,10 @@ class OutputSection(QGroupBox):
         self.btn_tapas.setToolTip(
             "Imprimir o guardar tapa, contratapa y lomo sin crear el libro: se elige la impresora y la hoja"
         )
+        self.btn_tapas.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         linea_tapas.addWidget(self.btn_tapas)
-        layout.addLayout(linea_tapas)
+        linea_tapas.addStretch()
+        self.filas[1].addLayout(linea_tapas)
         
         # Fila 3: PDF para gráfica, otras opciones y botón Generar
         row_bottom = QHBoxLayout()
@@ -128,6 +139,8 @@ class OutputSection(QGroupBox):
         self.medidas_grafica.hide()
         self.check_grafica.toggled.connect(self.medidas_grafica.setVisible)
         row_bottom.addWidget(self.medidas_grafica)
+        self.filas[2].addLayout(row_bottom)
+        row_bottom = QHBoxLayout()
         self.hay_tapas = self.hay_lomo = False
         self._mostrar_filas_tapas()
         
@@ -165,9 +178,17 @@ class OutputSection(QGroupBox):
             }
         """)
         row_bottom.addWidget(self.process_button)
-        layout.addLayout(row_bottom)
+        self.filas[2].addLayout(row_bottom, 1)
          
         self.setLayout(layout)
+    
+    def set_angosta(self, angosta):
+        """Parte cada fila en dos, para que la sección entre en una columna"""
+        direccion = QBoxLayout.Direction.TopToBottom if angosta else QBoxLayout.Direction.LeftToRight
+        for fila in self.filas:
+            fila.setDirection(direccion)
+        self.filas[0].itemAt(1).spacerItem().changeSize(0 if angosta else 20, 0)
+        self.filas[0].invalidate()
     
     def on_anverso_reverso_toggled(self, checked):
         """Manejador cuando se activa/desactiva anverso/reverso"""
@@ -241,6 +262,8 @@ class OutputSection(QGroupBox):
         for control in (self.check_lomo, self.combo_lomo):
             control.setVisible(self.hay_tapas and self.hay_lomo and not self.son_tapas_aparte())
         self.fila_hoja.setVisible(self.son_tapas_aparte())
+        # La hoja del pliego tiene un nombre largo: que comparta el ancho con las tapas
+        self.filas[1].setStretch(1, int(self.son_tapas_aparte()))
     
     def son_tapas_aparte(self):
         """Retorna si las tapas van en un pliego aparte y no dentro del libro"""

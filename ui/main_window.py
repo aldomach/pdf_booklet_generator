@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from PIL import Image
 from reportlab.lib.units import mm
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QGridLayout, 
+    QMainWindow, QWidget, QGridLayout, 
     QFileDialog, QMessageBox, QApplication, QTabWidget
 )
 from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplication, QPalette
@@ -52,9 +52,6 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Generador de Booklet PDF")
-        # Alta, para que la vista previa se vea bien, pero sin pasarse de la pantalla. El mínimo lo
-        # pone el contenido.
-        self.resize(900, max(600, min(900, self.screen().availableGeometry().height() - 60)))
         
         # Estado de la aplicación
         self.file_path = ""
@@ -92,30 +89,34 @@ class MainWindow(QMainWindow):
         self.preview_section.viewer.accion_deshacer = self.accion_deshacer
         self.en_cambio = False
         self.olvidar_cambios()
+        
+        # Alta, para que la vista previa se vea bien, pero sin pasarse de la pantalla. En una grande
+        # empieza con lugar para las dos columnas. El mínimo lo pone el contenido.
+        pantalla = self.screen().availableGeometry()
+        grande = pantalla.width() >= self.ancho_dos_columnas() + 60
+        self.resize(
+            min(1600, pantalla.width() - 60) if grande else 900, max(600, min(900, pantalla.height() - 60))
+        )
     
     def init_ui(self):
         """Inicializa la interfaz: de arriba a abajo, en el orden en que se usa"""
-        full_layout = QVBoxLayout()
-        
-        grid_layout = QGridLayout()
+        self.dos_columnas = None
+        self.grilla = grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(10)
         grid_layout.setVerticalSpacing(10)
         
-        # FILA 0, ancho completo: Abrir PDF
+        # Abrir PDF
         self.pdf_section = PDFSection()
         self.pdf_section.file_selected.connect(self.on_file_selected)
         self.pdf_section.adjustment_requested.connect(self.on_adjustment_requested)
-        grid_layout.addWidget(self.pdf_section, 0, 0, 1, 2)
         
-        # FILA 1
-        # Columna 1: Opciones de Booklet
+        # Opciones de Booklet
         self.booklet_section = BookletSection()
         self.booklet_section.options_changed.connect(self.on_booklet_options_changed)
         self.booklet_section.help_requested.connect(self.show_booklet_help)
         self.booklet_section.comparar_requested.connect(self.comparar_patrones)
-        grid_layout.addWidget(self.booklet_section, 1, 1)
         
-        # Columna 0: Páginas (consolidado)
+        # Páginas (consolidado)
         self.pages_section = PagesSection()
         self.pages_section.exclusion_changed.connect(self.on_exclusion_changed)
         self.pages_section.modules_changed.connect(self.on_modules_changed)
@@ -125,9 +126,8 @@ class MainWindow(QMainWindow):
         self.pages_section.modules_config_requested.connect(self.abrir_config_modulos)
         self.pages_section.covers_config_requested.connect(self.abrir_config_tapas)
         self.pages_section.numbering_config_requested.connect(self.abrir_config_numeracion)
-        grid_layout.addWidget(self.pages_section, 1, 0)
         
-        # FILA 2, ancho completo: Crear PDF
+        # Crear PDF
         self.output_section = OutputSection()
         self.output_section.generate_requested.connect(self.procesar_pdf)
         self.output_section.set_lleva_corte(self.booklet_section.lleva_corte())
@@ -138,15 +138,8 @@ class MainWindow(QMainWindow):
             self, self.blank_insertion_config.get_config_dict, self.booklet_section.get_formato, self.elegir_destino_tapas
         )
         self.output_section.btn_tapas.setMenu(self.salida_tapas.crear_menu(self.output_section.btn_tapas))
-        grid_layout.addWidget(self.output_section, 2, 0, 1, 2)
         
-        # Distribución equitativa de columnas
-        grid_layout.setColumnStretch(0, 1)
-        grid_layout.setColumnStretch(1, 1)
-        
-        full_layout.addLayout(grid_layout)
-        
-        # VISTA PREVIA (ancho completo)
+        # Vista previa
         self.preview_section = PreviewSection()
         panel = self.preview_section.trabajos
         self.trabajos.empezo.connect(panel.empezar)
@@ -163,14 +156,50 @@ class MainWindow(QMainWindow):
         self.preview_section.sheet_preview_requested.connect(self.on_sheet_preview_requested)
         self.preview_section.page_count_changed.connect(self.on_manual_page_count_changed)
         self.preview_section.sheet_viewer.opciones_cambiadas.connect(self.revisar_vista_hojas)
-        full_layout.addWidget(self.preview_section)
         
         container = QWidget()
-        container.setLayout(full_layout)
+        container.setLayout(grid_layout)
+        self.acomodar_paneles(0)  # Al mostrarse, resizeEvent elige según el ancho
         self.setCentralWidget(container)
         
         self.estado_hojas_mostrado = None  # Todavía no se generó ninguna vista de impresión
         self.revisar_vista_hojas()
+    
+    # Disposición según el ancho de la ventana
+    def ancho_dos_columnas(self):
+        """Desde qué ancho entran los controles a la izquierda y la vista previa a la derecha"""
+        return self.booklet_section.minimumSizeHint().width() + self.preview_section.minimumSizeHint().width() + 60
+    
+    def acomodar_paneles(self, ancho):
+        """
+        Angosta: PDF; páginas y opciones; crear; y la vista previa abajo.
+        Ancha: todos esos en una columna, y la vista previa a la derecha, a todo lo alto.
+        """
+        dos_columnas = ancho >= self.ancho_dos_columnas()
+        if dos_columnas == self.dos_columnas:
+            return
+        self.dos_columnas = dos_columnas
+        for seccion in (self.pdf_section, self.output_section):
+            seccion.set_angosta(dos_columnas)
+        paneles = (self.pdf_section, self.pages_section, self.booklet_section, self.output_section, self.preview_section)
+        lugares = (
+            ((0, 0, 1, 1), (1, 0, 1, 1), (2, 0, 1, 1), (3, 0, 1, 1), (0, 1, 5, 1)) if dos_columnas
+            else ((0, 0, 1, 2), (1, 0, 1, 1), (1, 1, 1, 1), (2, 0, 1, 2), (3, 0, 1, 2))
+        )
+        for panel, lugar in zip(paneles, lugares):
+            self.grilla.removeWidget(panel)
+            self.grilla.addWidget(panel, *lugar)
+        for columna, peso in enumerate((0, 1) if dos_columnas else (1, 1)):
+            self.grilla.setColumnStretch(columna, peso)
+        # Lo que sobra de alto: a la vista previa, o debajo de la columna de controles
+        for fila in range(5):
+            self.grilla.setRowStretch(fila, int(fila == (4 if dos_columnas else 3)))
+        # Con dos columnas el contenido pide mucho ancho, y no dejaría achicar la ventana para volver
+        self.setMinimumWidth(self.preview_section.minimumSizeHint().width() + 60 if dos_columnas else 0)
+    
+    def resizeEvent(self, evento):
+        self.acomodar_paneles(evento.size().width())
+        super().resizeEvent(evento)
     
     def crear_menu(self):
         """Crea el menú de la aplicación"""

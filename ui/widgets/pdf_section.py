@@ -4,7 +4,7 @@ Widget para la sección de selección de archivo PDF
 import os
 import logging
 from PySide6.QtWidgets import (
-    QCheckBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QSizePolicy
+    QBoxLayout, QCheckBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QSizePolicy
 )
 from PySide6.QtCore import Signal
 
@@ -30,7 +30,10 @@ class PDFSection(QGroupBox):
     
     def init_ui(self):
         """Inicializa la interfaz"""
-        row = QHBoxLayout(self)
+        # Dos mitades: al lado, o una debajo de la otra (ver set_angosta)
+        self.fila = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        row = QHBoxLayout()
+        self.fila.addLayout(row)
         self.select_button = QPushButton("Seleccionar PDF")
         self.select_button.clicked.connect(self.seleccionar_archivo)
         row.addWidget(self.select_button)
@@ -42,6 +45,9 @@ class PDFSection(QGroupBox):
         self.check_recordar.setChecked(preferencias.abrir().value("pdf/recordar_carpeta", False, type=bool))
         self.check_recordar.toggled.connect(self.on_recordar_cambiado)
         row.addWidget(self.check_recordar)
+        row.addStretch()
+        row = QHBoxLayout()
+        self.fila.addLayout(row, 1)
         
         self.label = QLabel(SIN_ARCHIVO)
         # Un nombre largo se corta en lugar de agrandar la ventana; completo está en la ayuda
@@ -71,6 +77,10 @@ class PDFSection(QGroupBox):
             }
         """)
         row.addWidget(self.btn_adjust)
+    
+    def set_angosta(self, angosta):
+        """Pone el nombre del PDF abajo, para que se lea en una columna"""
+        self.fila.setDirection(QBoxLayout.Direction.TopToBottom if angosta else QBoxLayout.Direction.LeftToRight)
     
     def carpeta_inicial(self):
         """Dónde empezar a buscar el PDF: la última carpeta, si se pidió recordarla, o Documentos"""

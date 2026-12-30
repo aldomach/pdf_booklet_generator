@@ -104,6 +104,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - El PDF final pesa cerca de un 20 % menos, con el mismo dibujo
 
 ### Cambiado
+- La ventana principal se acomoda según su ancho: en una pantalla grande, los controles van a la izquierda y la vista previa a la derecha, a todo lo alto
 - La ventana de tapas se abre en "Datos del libro"
 - La pestaña elegida se pinta con el color de resalte, para distinguirla en cualquier pantalla
 - La numeración muestra por defecto solo el número, y no "número/total". Lo ya guardado no cambia

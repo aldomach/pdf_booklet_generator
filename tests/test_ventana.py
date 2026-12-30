@@ -1431,3 +1431,47 @@ class TestMemoriaYVentanas(PruebaVentana):
             v.refrescar_estilos()
             app.processEvents()
             self.assertEqual(v.preview_section.tabs.palette().windowText().color().name(), color)
+
+
+class TestDisposicion(PruebaVentana):
+    def lugares(self, ancho, alto=850):
+        v = self.ventana
+        v.resize(ancho, alto)
+        app.processEvents()
+        app.processEvents()
+        return [p.geometry() for p in (
+            v.pdf_section, v.pages_section, v.booklet_section, v.output_section, v.preview_section
+        )]
+    
+    def test_segun_el_ancho(self):
+        """Va y vuelve entre las dos disposiciones, con todas las opciones a la vista"""
+        v = self.ventana
+        v.pages_section.set_covers_enabled(True)
+        v.output_section.combo_tapas.setCurrentIndex(1)
+        v.output_section.check_grafica.setChecked(True)
+        v.show()
+        limite = v.ancho_dos_columnas()
+        for _ in range(2):
+            pdf, paginas, opciones, crear, vista = self.lugares(limite + 20)
+            for arriba, abajo in ((pdf, paginas), (paginas, opciones), (opciones, crear)):
+                self.assertLess(arriba.bottom(), abajo.top())
+                self.assertEqual(arriba.left(), abajo.left())
+            self.assertGreater(vista.left(), crear.right())
+            self.assertEqual(vista.top(), pdf.top())
+            self.assertGreater(vista.bottom(), crear.bottom() - 1)
+            self.assertGreater(vista.width(), crear.width())
+            
+            pdf, paginas, opciones, crear, vista = self.lugares(limite - 20)
+            self.assertEqual(paginas.top(), opciones.top())
+            self.assertLess(paginas.right(), opciones.left())
+            self.assertLess(crear.bottom(), vista.top())
+            for ancho_completo in (pdf, crear, vista):
+                self.assertEqual((ancho_completo.left(), ancho_completo.right()), (paginas.left(), opciones.right()))
+    
+    def test_achicar_de_golpe_no_corta(self):
+        v = self.ventana
+        v.show()
+        self.lugares(v.ancho_dos_columnas() + 100)
+        self.lugares(300)
+        self.assertFalse(v.dos_columnas)
+        self.assertGreaterEqual(v.width(), v.minimumSizeHint().width())

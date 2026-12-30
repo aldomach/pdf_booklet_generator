@@ -32,7 +32,7 @@ By default every page is a rasterized PIL image. The pipeline works on a list wh
 
 - `config/`: state objects with `to_dict`/`from_dict`, saved as JSON by `ProjectConfig`.
 - `core/`: page-list transformations (`pdf_utils.py`), image helpers, one imposition class per format, and `booklet_builder.py`, which runs the whole pipeline without touching widgets.
-- `ui/main_window.py`: `MainWindow` owns all config state and orchestrates everything. Widgets in `ui/widgets/` only emit signals and expose getters; dialogs return their data through `dlg.result` (`PageNumberingDialog` instead mutates the config it is given).
+- `ui/main_window.py`: `MainWindow` owns all config state and orchestrates everything. `acomodar_paneles` places the panels in one or two columns depending on window width; sections that must fit the narrow column have `set_angosta`. Widgets in `ui/widgets/` only emit signals and expose getters; dialogs return their data through `dlg.result` (`PageNumberingDialog` instead mutates the config it is given).
 
 ### Class names do not match the UI format names
 
