@@ -96,7 +96,7 @@ class TestPaginas(unittest.TestCase):
     
     def test_insertadas_sin_numero(self):
         """Las que no llevan número tampoco cuentan, en ningún formato ni en el PDF para gráfica"""
-        from PyPDF2 import PdfReader
+        from pypdf import PdfReader
         from core.booklet_builder import preparar_numeracion
         from core.print_shop import crear_pdf_grafica
         numeracion = PageNumberingConfig()
@@ -126,7 +126,7 @@ class TestPaginas(unittest.TestCase):
     
     def test_numeracion(self):
         """Las blancas del usuario cuentan; las tapas, sus blancas y el relleno no"""
-        from PyPDF2 import PdfReader
+        from pypdf import PdfReader
         numeracion = PageNumberingConfig()
         numeracion.enabled, numeracion.start_number = True, 5
         opciones = OpcionesLibro(

@@ -5,7 +5,7 @@ import unittest
 
 from tests.ayudas import carpeta_temporal, crear_pdf
 from PIL import Image, ImageChops, ImageStat
-from PyPDF2 import PdfReader, PdfWriter
+from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen import canvas
 from config import PageNumberingConfig
 from core import pdf_to_images

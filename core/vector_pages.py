@@ -6,9 +6,9 @@ lugar de dibujarse anota dónde iba. Al final, 'incrustar' agrega ahí las pági
 """
 import math
 
-import PyPDF2
+import pypdf
 from PIL import Image
-from PyPDF2.generic import ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject
+from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject
 
 from .image_transform_utils import tamano_pagina, ubicar_imagen
 
@@ -92,7 +92,7 @@ class FuenteVectorial:
         if indice not in self.lectores:
             ruta = self.documento.extras[indice - 1] if indice else self.documento.archivo
             try:
-                lector = PyPDF2.PdfReader(ruta)
+                lector = pypdf.PdfReader(ruta)
                 if lector.is_encrypted and not lector.decrypt(""):
                     raise NoSePuedeIncrustar("El PDF tiene contraseña.")
                 len(lector.pages)
@@ -157,8 +157,8 @@ def incrustar(pdf, registro, fuente, avance=lambda: None):
     """Agrega al PDF ya dibujado las páginas anotadas, debajo de las líneas y los números"""
     try:
         with open(pdf, "rb") as f:
-            hojas = PyPDF2.PdfReader(f)
-            writer = PyPDF2.PdfWriter()
+            hojas = pypdf.PdfReader(f)
+            writer = pypdf.PdfWriter()
             for hoja in hojas.pages:
                 writer.add_page(hoja)
             

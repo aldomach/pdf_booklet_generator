@@ -7,7 +7,7 @@ PySide6>=6.8.0
 pdf2image>=1.16.0
 Pillow>=10.1.0
 reportlab>=4.0.0
-PyPDF2>=3.0.0
+pypdf>=5.2.0,<6
 
 # poppler-utils es requerido para pdf2image pero debe instalarse por separado
 # En Windows: descargar de https://github.com/oschwartz10612/poppler-windows/releases/

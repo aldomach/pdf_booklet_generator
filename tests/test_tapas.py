@@ -6,7 +6,7 @@ import unittest
 
 from tests.ayudas import carpeta_temporal
 from PIL import Image, ImageChops
-from PyPDF2 import PdfReader
+from pypdf import PdfReader
 from config import PageNumberingConfig
 from config.blank_insertion import BlankInsertionConfig
 from PySide6.QtGui import QColor

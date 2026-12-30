@@ -71,6 +71,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Elegir la tapa o la contratapa de un PDF largo ya no bloquea la app: convierte solo la página elegida
 - El PDF final pesa cerca de un 20 % menos, con el mismo dibujo
 
+### Cambiado
+- `pypdf` reemplaza a `PyPDF2`, que ya no tiene mantenimiento; los libros salen iguales
+
 ### Eliminado
 - Código que ya no se usaba (ventanas y secciones viejas) y la dependencia `pymupdf`; la app funciona igual
 

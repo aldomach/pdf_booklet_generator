@@ -152,11 +152,11 @@ def agregar_hoja_lomo(pdf, config, formato):
     Agrega el lomo solo, a tamaño real, en una hoja al final de un PDF ya creado. Suma también
     un reverso vacío, para que la impresión doble faz no se corra.
     """
-    import PyPDF2
+    import pypdf
     
-    writer = PyPDF2.PdfWriter()
+    writer = pypdf.PdfWriter()
     with open(pdf, "rb") as f:
-        for pagina in PyPDF2.PdfReader(f).pages:
+        for pagina in pypdf.PdfReader(f).pages:
             writer.add_page(pagina)
         ultima = writer.pages[-1].mediabox
         hoja = float(ultima.width), float(ultima.height)
@@ -177,7 +177,7 @@ def agregar_hoja_lomo(pdf, config, formato):
         c.showPage()
         c.showPage()
         c.save()
-        for pagina in PyPDF2.PdfReader(paquete).pages:
+        for pagina in pypdf.PdfReader(paquete).pages:
             writer.add_page(pagina)
         
         salida = io.BytesIO()

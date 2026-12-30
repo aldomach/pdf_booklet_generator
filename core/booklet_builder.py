@@ -292,13 +292,13 @@ def _crear_libro(documento, ajuste, opciones, salida, avance, vectorial=None):
 
 def separar_caras(pdf, anverso, reverso, reverso_al_reves):
     """Separa un PDF en dos: las caras del frente y las del dorso"""
-    import PyPDF2
+    import pypdf
     
     with open(pdf, "rb") as f:
-        paginas = list(PyPDF2.PdfReader(f).pages)
+        paginas = list(pypdf.PdfReader(f).pages)
         dorso = paginas[1::2]
         for destino, caras in ((anverso, paginas[::2]), (reverso, dorso[::-1] if reverso_al_reves else dorso)):
-            writer = PyPDF2.PdfWriter()
+            writer = pypdf.PdfWriter()
             for cara in caras:
                 writer.add_page(cara)
             with open(destino, "wb") as f_out:

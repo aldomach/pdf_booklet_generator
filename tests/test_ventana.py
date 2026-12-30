@@ -7,7 +7,7 @@ from unittest import mock
 
 from tests.ayudas import carpeta_temporal, crear_pdf, esperar
 from PIL import Image
-from PyPDF2 import PdfReader
+from pypdf import PdfReader
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 import ui.main_window as modulo
