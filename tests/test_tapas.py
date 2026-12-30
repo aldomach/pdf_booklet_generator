@@ -9,14 +9,17 @@ from PIL import Image, ImageChops
 from pypdf import PdfReader
 from config import PageNumberingConfig
 from config.blank_insertion import BlankInsertionConfig
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPageSize
 from core.barcodes import CODIGO_G, CODIGO_L, barras_ean13, normalizar_isbn
 from core import cover_templates, pdf_to_images
-from core.cover_sheet import agregar_hoja_lomo, anchos_lomo, crear_pliego_tapa, hojas_posibles
+from core.cover_sheet import (
+    agregar_hoja_lomo, anchos_lomo, caras_listas, crear_pdf_caras, crear_pliego_tapa, hoja_para_cara, hojas_posibles
+)
 from core.formatos import HOJAS_LIBRO, medida_cara, medida_libro, proporcion
 from core.image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments, escala_para
 from core.print_shop import crear_pdf_grafica
 from core.pdf_utils import marcar_pagina
+from ui import printing
 
 PUNTOS_POR_MM = 72 / 25.4
 
@@ -339,6 +342,66 @@ class TestOtrasFormas(unittest.TestCase):
     def test_no_cambia_lo_de_siempre(self):
         for formato in ("A4", "A5", "A6", "A7", "A8"):
             self.assertEqual(medida_cara(formato), (210, 297))
+
+
+
+class TestImprimirTapas(unittest.TestCase):
+    def setUp(self):
+        self.carpeta = carpeta_temporal(self)
+        rojo = os.path.join(self.carpeta, "rojo.png")
+        Image.new("RGB", (420, 594), "red").save(rojo)
+        self.config = BlankInsertionConfig().get_config_dict()
+        self.config["tapa"].update(agregar=True, archivo=rojo, origen="archivo")
+        self.config["contratapa"].update(agregar=True, archivo=None, origen="archivo")
+    
+    def ruta(self, nombre):
+        return os.path.join(self.carpeta, nombre)
+    
+    def test_caras_sueltas(self):
+        """Solo las que tienen contenido, del tamaño del libro o centradas en una hoja donde entran"""
+        self.assertEqual(caras_listas(self.config), ["tapa"])
+        self.config["contratapa"]["archivo"] = self.config["tapa"]["archivo"]
+        for hoja in HOJAS_LIBRO.values():
+            for formato in hoja.formatos:
+                with self.subTest(formato=formato):
+                    ancho, alto = medida_libro(formato)
+                    crear_pdf_caras(self.config, formato, self.ruta("caras.pdf"))
+                    paginas = PdfReader(self.ruta("caras.pdf")).pages
+                    self.assertEqual(len(paginas), 2)
+                    self.assertAlmostEqual(float(paginas[0].mediabox.width), ancho, delta=0.5)
+                    self.assertAlmostEqual(float(paginas[0].mediabox.height), alto, delta=0.5)
+                    nombre, (w, h) = hoja_para_cara(formato)
+                    self.assertTrue(nombre)
+                    self.assertTrue(w > ancho and h > alto)
+    
+    def test_impresion_a_tamano_real(self):
+        """Lo impreso mide lo mismo que en el PDF, también en una hoja más grande que la pedida"""
+        crear_pdf_caras(self.config, "A5", self.ruta("caras.pdf"), en_hoja=True)
+        crear_pliego_tapa(self.config, "A6", self.ruta("pliego.pdf"))
+        for archivo, formato, caras in (("caras.pdf", "A5", 1), ("pliego.pdf", "A6", 1)):
+            for papel in (None, QPageSize.PageSizeId.A3):
+                with self.subTest(archivo=archivo, papel=papel):
+                    medidas = printing.medida_paginas(self.ruta(archivo))
+                    impresora = printing.preparar_impresora(*medidas)
+                    self.assertTrue(printing.entra(impresora, *medidas))
+                    if papel is not None:
+                        impresora.setPageSize(QPageSize(papel))
+                    impresora.setOutputFileName(self.ruta("impreso.pdf"))
+                    self.assertTrue(printing.dibujar_pdf(self.ruta(archivo), impresora))
+                    impreso = pdf_to_images(self.ruta("impreso.pdf"), dpi=72)
+                    self.assertEqual(len(impreso), caras)
+                    rojo = impreso[0].convert("RGB").split()
+                    zona = ImageChops.subtract(rojo[0], rojo[1]).point(lambda v: 255 * (v > 128)).getbbox()
+                    ancho, alto = medida_libro(formato)
+                    self.assertAlmostEqual(zona[2] - zona[0], ancho, delta=2)
+                    self.assertAlmostEqual(zona[3] - zona[1], alto, delta=2)
+                    if caras == 1 and archivo == "caras.pdf":
+                        self.assertAlmostEqual((zona[0] + zona[2]) / 2, impreso[0].width / 2, delta=2)
+    
+    def test_hoja_chica(self):
+        impresora = printing.preparar_impresora(*medida_libro("A6"))
+        impresora.setPageSize(QPageSize(QPageSize.PageSizeId.A6))
+        self.assertFalse(printing.entra(impresora, *medida_libro("A5")))
 
 
 if __name__ == "__main__":

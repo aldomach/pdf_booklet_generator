@@ -4,13 +4,14 @@ Ventana única de tapa, contratapa y lomo: usar una imagen o PDF, o crearlos con
 import copy
 import logging
 import os
+import tempfile
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QCheckBox, QRadioButton, QComboBox, QFontComboBox, QSpinBox, QColorDialog,
+    QPushButton, QCheckBox, QRadioButton, QComboBox, QFontComboBox, QSpinBox, QColorDialog, QMenu,
     QDialogButtonBox, QDoubleSpinBox, QFileDialog, QMessageBox, QScrollArea, QSplitter, QTabBar, QWidget, QFrame
 )
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QIcon, QImageReader, QPixmap
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon, QImageReader, QPixmap
 from PIL import Image, ImageOps
 
 from config.blank_insertion import IMAGENES_PLANTILLA, LOMO_INICIAL, libro_de, usa_plantilla
@@ -18,7 +19,8 @@ from config.partes import hay_datos, recortar
 from config.project_config import ArchivoIncompatible, ProjectConfig, buscar_archivo
 from core.barcodes import normalizar_isbn
 from core.cover_sheet import (
-    ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
+    ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, caras_listas, crear_pdf_caras, crear_pliego_tapa,
+    hoja_para_cara, opciones_de_hoja
 )
 from core.cover_templates import (
     CAMPOS, COLORES, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
@@ -30,6 +32,7 @@ from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf, pisa_alguno
 from ui import preferencias
 from ui.background import Trabajos
 from ui.dialogs.book_search_dialog import BookSearchDialog
+from ui.printing import imprimir_pdf
 from ui.widgets.cover_faces_view import CoverFacesView
 from ui.widgets.custom_widgets import pil_a_pixmap
 from ui.widgets.image_adjust_panel import ImageAdjustPanel
@@ -250,10 +253,22 @@ class BlankInsertionDialog(QDialog):
         self.spin_borde.setValue(self.caras["lomo"]["borde"])
         self.spin_borde.valueChanged.connect(self.on_borde_cambiado)
         fila_pliego.addWidget(self.spin_borde)
-        self.btn_pliego = QPushButton("Guardar pliego (PDF)...")
-        self.btn_pliego.setToolTip("Contratapa, lomo y tapa en una sola hoja, a tamaño real y con marcas de corte")
-        self.btn_pliego.clicked.connect(self.guardar_pliego)
-        fila_pliego.addWidget(self.btn_pliego)
+        self.btn_salida = QPushButton("Imprimir o guardar")
+        self.btn_salida.setToolTip("Siempre a tamaño real. No hace falta crear el libro ni aceptar los cambios")
+        menu = QMenu(self.btn_salida)
+        for opcion in (
+            ("Imprimir tapa y contratapa sueltas...", self.imprimir_caras),
+            ("Imprimir el pliego (contratapa, lomo y tapa juntos)...", self.imprimir_pliego),
+            None,
+            ("Guardar tapa y contratapa sueltas (PDF)...", self.guardar_caras),
+            ("Guardar el pliego (PDF)...", self.guardar_pliego)
+        ):
+            if opcion is None:
+                menu.addSeparator()
+            else:
+                menu.addAction(opcion[0]).triggered.connect(lambda _, f=opcion[1]: f())
+        self.btn_salida.setMenu(menu)
+        fila_pliego.addWidget(self.btn_salida)
         fila_pliego.addStretch()
         fila_pliego.addWidget(self.button_box)
         self.button_box.addButton("Aceptar", QDialogButtonBox.ButtonRole.AcceptRole)
@@ -1028,23 +1043,77 @@ class BlankInsertionDialog(QDialog):
         resultado["libro"] = copy.deepcopy(self.datos)  # Aunque ninguna cara los use todavía
         return resultado
 
+    # Imprimir y guardar lo que se está viendo, aunque todavía no se haya aceptado
+    def hay_caras(self):
+        """Avisa y retorna False si no hay ninguna cara para imprimir"""
+        if caras_listas(self.armar_resultado()):
+            return True
+        QMessageBox.information(
+            self, "Sin tapas", "Todavía no hay tapa ni contratapa: elegí un archivo o usá una plantilla."
+        )
+        return False
+
+    def crear_salida(self, que, crear, archivo):
+        """Crea un PDF de las tapas con crear(archivo). Si falla avisa y retorna None"""
+        QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            return crear(archivo) or True
+        except Exception as e:
+            error = e
+            logging.error(f"Error al crear {que}: {e}", exc_info=True)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+        QMessageBox.critical(self, "Error", f"No se pudo crear {que}:\n{error}")
+        return None
+
+    def crear_pliego(self, archivo):
+        return crear_pliego_tapa(self.armar_resultado(), self.formato, archivo)
+
     def guardar_pliego(self):
         """Guarda en un PDF aparte la contratapa, el lomo y la tapa juntos"""
-        archivo, _ = QFileDialog.getSaveFileName(
-            self, "Guardar pliego de tapa", "pliego_tapa.pdf", "Archivos PDF (*.pdf)"
-        )
-        if not archivo or self.lo_usa_el_libro(archivo):
-            return
-        try:
-            hoja = crear_pliego_tapa(self.armar_resultado(), self.formato, archivo)
-        except Exception as e:
-            logging.error(f"Error al crear el pliego de tapa: {e}", exc_info=True)
-            QMessageBox.critical(self, "Error", f"No se pudo crear el pliego:\n{e}")
-            return
-        QMessageBox.information(
-            self, "Pliego guardado",
-            f"Imprimilo en hoja {hoja}, horizontal, al 100 % (sin ajustar a la página)."
-        )
+        archivo = self.elegir_destino("Guardar pliego de tapa", "pliego_tapa.pdf")
+        hoja = archivo and self.crear_salida("el pliego", self.crear_pliego, archivo)
+        if hoja:
+            QMessageBox.information(
+                self, "Pliego guardado",
+                f"Imprimilo en hoja {hoja}, horizontal, al 100 % (sin ajustar a la página)."
+            )
+
+    def guardar_caras(self):
+        """Guarda la tapa y la contratapa en un PDF, cada una en una página del tamaño del libro"""
+        archivo = self.hay_caras() and self.elegir_destino("Guardar tapa y contratapa", "tapas.pdf")
+        if archivo and self.crear_salida(
+            "las tapas", lambda ruta: crear_pdf_caras(self.armar_resultado(), self.formato, ruta), archivo
+        ):
+            QMessageBox.information(
+                self, "Tapas guardadas",
+                f"Se guardaron en {os.path.basename(archivo)}, a tamaño real. "
+                "Para imprimirlas: al 100 % (sin ajustar a la página)."
+            )
+
+    def elegir_destino(self, titulo, sugerido):
+        """Pregunta dónde guardar. Retorna "" si se cancela o si pisaría un archivo del libro"""
+        archivo, _ = QFileDialog.getSaveFileName(self, titulo, sugerido, "Archivos PDF (*.pdf)")
+        return "" if not archivo or self.lo_usa_el_libro(archivo) else archivo
+
+    def imprimir_pliego(self):
+        self.imprimir("el pliego", "Pliego de tapa", self.crear_pliego)
+
+    def imprimir_caras(self):
+        """Imprime la tapa y la contratapa, una por hoja, con marcas de corte"""
+        if self.hay_caras():
+            def crear(ruta):
+                crear_pdf_caras(self.armar_resultado(), self.formato, ruta, en_hoja=True)
+                return hoja_para_cara(self.formato)[0]
+            self.imprimir("las tapas", "Tapa y contratapa", crear)
+
+    def imprimir(self, que, titulo, crear):
+        """Manda a la impresora lo que hace crear(archivo), que retorna el nombre de la hoja"""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as carpeta:
+            archivo = os.path.join(carpeta, "tapas.pdf")
+            hoja = self.crear_salida(que, crear, archivo)
+            if hoja:
+                imprimir_pdf(archivo, titulo, hoja, self)
 
     def reject(self):
         """Rechaza los cambios"""

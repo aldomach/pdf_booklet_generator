@@ -7,6 +7,7 @@ from reportlab.lib.pagesizes import A3, A4, landscape
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
+from config.blank_insertion import usa_plantilla
 from .cover_templates import generar_lomo
 from .formatos import ESCALA_FORMATO, medida_cara, medida_libro
 from .image_utils import draw_image
@@ -128,6 +129,44 @@ def crear_pliego_tapa(config, formato, output_pdf):
     )
     c.save()
     return nombre
+
+
+def caras_listas(config):
+    """Cuáles de "tapa" y "contratapa" se agregan al libro y tienen contenido"""
+    return [
+        cara for cara in ("tapa", "contratapa")
+        if config[cara].get("agregar") and (usa_plantilla(config[cara]) or config[cara].get("archivo"))
+    ]
+
+
+def hoja_para_cara(formato):
+    """(nombre, (ancho, alto)) de la hoja más chica donde entra una cara suelta con sus marcas de corte"""
+    ancho, alto = medida_libro(formato)
+    for _, nombre, medidas in HOJAS_CARTA if "carta" in formato or "oficio" in formato else HOJAS:
+        for hoja in (medidas[::-1], medidas):
+            if ancho + 2 * MARGEN_LATERAL <= hoja[0] and alto + 2 * MARGEN_VERTICAL <= hoja[1]:
+                return nombre, hoja
+    return "", (ancho, alto)
+
+
+def crear_pdf_caras(config, formato, output_pdf, en_hoja=False):
+    """
+    Crea un PDF con la tapa y la contratapa, cada una en su página y a tamaño real.
+    
+    Args:
+        en_hoja: True para centrarlas en una hoja común, con marcas de corte; False para que la
+                 página mida lo mismo que el libro
+    """
+    ancho, alto = medida_libro(formato)
+    hoja = hoja_para_cara(formato)[1] if en_hoja else (ancho, alto)
+    x, y = (hoja[0] - ancho) / 2, (hoja[1] - alto) / 2
+    c = canvas.Canvas(output_pdf, pagesize=hoja)
+    for cara in caras_listas(config):
+        draw_image(c, crear_cara(config[cara], cara, medida=medida_cara(formato)), x, y, ancho, alto)
+        if en_hoja and x > 0:
+            dibujar_marcas(c, x, y, ancho, alto)
+        c.showPage()
+    c.save()
 
 
 def dibujar_con_borde(c, imagen, x, y, ancho, alto, izquierda=0, derecha=0, arriba=0, abajo=0):
