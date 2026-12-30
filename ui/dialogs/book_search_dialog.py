@@ -6,8 +6,8 @@ import os
 from PySide6.QtCore import QSize, QStandardPaths, Qt
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QPushButton,
-    QScrollArea, QVBoxLayout, QWidget
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QProgressBar,
+    QPushButton, QScrollArea, QVBoxLayout, QWidget
 )
 
 from core.book_search import (
@@ -19,6 +19,7 @@ LARGO_MUESTRA = 220
 SIN_MARCAR = ("frase",)
 CARAS = {"tapa": "Tapa:", "contratapa": "Contratapa:"}
 IMAGENES = {"imagen": "Imagen de la plantilla:", "foto_autor": "Foto del autor:"}
+TRABAJOS = ("buscar_libro", "miniaturas_libro")
 NO_CAMBIAR, PLANTILLA = "", "plantilla"  # Las demás opciones son la dirección de una imagen
 
 
@@ -35,13 +36,14 @@ class BookSearchDialog(QDialog):
     Si self.libro_nuevo, lo que no esté en self.result se borra.
     """
     
-    def __init__(self, trabajos, etiquetas, actuales, parent=None, caras_propias=None):
+    def __init__(self, trabajos, etiquetas, actuales, parent=None, caras_propias=None, recuerdo=None):
         """
         Args:
             trabajos: Trabajos donde correr las consultas
             etiquetas: Nombre de cada campo, en el orden en que se muestran
             actuales: Lo que ya está cargado; no se reemplaza salvo que se marque
             caras_propias: {cara: "archivo" o "desactivada"}, las que no cambian salvo que se elija
+            recuerdo: Diccionario donde queda la búsqueda al cerrar, para seguir desde ahí la próxima vez
         """
         super().__init__(parent)
         self.setWindowTitle("Buscar datos del libro")
@@ -50,6 +52,7 @@ class BookSearchDialog(QDialog):
         self.libros, self.libro, self.datos, self.casillas, self.result = [], None, {}, {}, {}
         self.caras, self.caras_propias, self.miniaturas, self.mostrado = {}, caras_propias or {}, {}, (None, False)
         self.libro_nuevo = False
+        self.recuerdo = {} if recuerdo is None else recuerdo
         
         layout = QVBoxLayout(self)
         fila = QHBoxLayout()
@@ -65,6 +68,24 @@ class BookSearchDialog(QDialog):
         self.estado = QLabel("Busca en Open Library, un catálogo abierto. Con el ISBN se encuentra la edición exacta.")
         self.estado.setWordWrap(True)
         layout.addWidget(self.estado)
+        
+        # El avance va acá: el de la ventana principal queda tapado
+        self.progreso = QWidget()
+        politica = self.progreso.sizePolicy()
+        politica.setRetainSizeWhenHidden(True)  # Que la ventana no salte cada vez que aparece
+        self.progreso.setSizePolicy(politica)
+        fila = QHBoxLayout(self.progreso)
+        fila.setContentsMargins(0, 0, 0, 0)
+        self.texto_progreso, self.barra = QLabel(), QProgressBar()
+        self.barra.setRange(0, 0)  # No se sabe cuánto falta: solo muestra que está trabajando
+        self.barra.setTextVisible(False)
+        fila.addWidget(self.texto_progreso)
+        fila.addWidget(self.barra, 1)
+        self.progreso.hide()
+        layout.addWidget(self.progreso)
+        self.trabajos.empezo.connect(self.on_empezo)
+        self.trabajos.termino.connect(self.on_termino)
+        
         self.lista = QListWidget()
         self.lista.currentRowChanged.connect(self.elegir_libro)
         layout.addWidget(self.lista, 2)
@@ -120,8 +141,57 @@ class BookSearchDialog(QDialog):
         botones.accepted.connect(self.accept)
         botones.rejected.connect(self.reject)
         layout.addWidget(botones)
-        self.finished.connect(lambda: [self.trabajos.cancelar(c) for c in ("buscar_libro", "miniaturas_libro")])
+        self.finished.connect(self.al_cerrar)
         self.vaciar()
+        self.retomar()
+    
+    def al_cerrar(self):
+        """Corta lo que esté trayendo y recuerda la búsqueda, se haya usado o no"""
+        self.trabajos.empezo.disconnect(self.on_empezo)
+        self.trabajos.termino.disconnect(self.on_termino)
+        for clave in TRABAJOS:
+            self.trabajos.cancelar(clave)
+        if self.libros:
+            self.recuerdo.update(
+                texto=self.buscado, libros=self.libros, libro=self.libro, fila=self.lista.currentRow(),
+                edicion=self.combo_edicion.currentIndex(), miniaturas=self.miniaturas
+            )
+    
+    def retomar(self):
+        """Vuelve a la última búsqueda, con el mismo libro y la misma edición, sin consultar otra vez"""
+        self.buscado = self.recuerdo.get("texto", "")
+        if not self.recuerdo:
+            return
+        self.texto.setText(self.buscado)
+        self.miniaturas = dict(self.recuerdo["miniaturas"])
+        self.libros = self.recuerdo["libros"]
+        self.llenar_lista()
+        libro = self.recuerdo["libro"]
+        if not libro:
+            self.estado.setText("Esta es tu última búsqueda. Elegí el libro de la lista.")
+            return
+        self.lista.blockSignals(True)
+        self.lista.setCurrentRow(self.recuerdo["fila"])
+        self.lista.blockSignals(False)
+        self.mostrar_libro(libro, self.recuerdo["edicion"])
+        self.estado.setText("Esta es tu última búsqueda, con la misma edición. Lo que ya cargaste está sin marcar.")
+    
+    def on_empezo(self, clave, _texto):
+        if clave in TRABAJOS:
+            self.mostrar_progreso()
+    
+    def on_termino(self, clave):
+        if clave in TRABAJOS:
+            self.mostrar_progreso()
+    
+    def mostrar_progreso(self):
+        """Muestra la barra mientras quede algo por traer"""
+        activos = [clave for clave in TRABAJOS if self.trabajos.activo(clave)]
+        self.progreso.setVisible(bool(activos))
+        if activos:
+            self.texto_progreso.setText(
+                self.aviso_consulta if activos[0] == "buscar_libro" else "Trayendo las miniaturas..."
+            )
     
     def vaciar(self):
         """Saca el libro elegido"""
@@ -148,7 +218,8 @@ class BookSearchDialog(QDialog):
             self.actualizar()
             self.estado.setText(f"⚠ {error}")
         
-        self.estado.setText(aviso)
+        self.aviso_consulta = aviso
+        self.estado.setText("Puede tardar unos segundos.")
         self.trabajos.empezar(
             "buscar_libro", "Buscando el libro", lambda _hilo: funcion(), al_terminar,
             fallar,
@@ -159,22 +230,25 @@ class BookSearchDialog(QDialog):
         texto = self.texto.text().strip()
         if not texto:
             return
-        self.lista.blockSignals(True)
-        self.lista.clear()
-        self.lista.blockSignals(False)
+        self.buscado, self.libros = texto, []
+        self.llenar_lista()
         self.vaciar()
         self.consultar("Buscando...", lambda: buscar_libros(texto), self.mostrar_libros)
     
-    def mostrar_libros(self, libros):
-        self.libros = libros
+    def llenar_lista(self):
         self.lista.blockSignals(True)
-        for libro in libros:
+        self.lista.clear()
+        for libro in self.libros:
             partes = [libro["titulo"], ", ".join(libro["autores"]), str(libro["anio"] or "")]
             if libro["ediciones"] > 1:
                 partes.append(f"{libro['ediciones']} ediciones")
             self.lista.addItem(" · ".join(parte for parte in partes if parte))
         self.lista.setCurrentRow(-1)
         self.lista.blockSignals(False)
+    
+    def mostrar_libros(self, libros):
+        self.libros = libros
+        self.llenar_lista()
         if not libros:
             self.estado.setText("No se encontró. Si buscaste por ISBN, probá con el título; si no, con menos palabras.")
         elif libros[0]["parecido"]:
@@ -190,11 +264,12 @@ class BookSearchDialog(QDialog):
             self.vaciar()
             self.consultar("Trayendo los datos...", lambda: traer_libro(libro), self.mostrar_libro)
     
-    def mostrar_libro(self, libro):
+    def mostrar_libro(self, libro, indice=0):
         self.libro = libro
         self.combo_edicion.blockSignals(True)
         for edicion in libro["ediciones"]:
             self.combo_edicion.addItem(nombre_edicion(edicion))
+        self.combo_edicion.setCurrentIndex(indice if libro["ediciones"] else -1)
         self.combo_edicion.blockSignals(False)
         self.combo_edicion.setEnabled(len(libro["ediciones"]) > 1)
         self.estado.setText("Marcá lo que quieras usar. Los textos pueden estar en otro idioma: después se pueden editar.")
@@ -223,8 +298,9 @@ class BookSearchDialog(QDialog):
             self.casillas[campo] = casilla
             fila.addWidget(casilla, 0, Qt.AlignmentFlag.AlignTop)
             muestra = valor if len(valor) <= LARGO_MUESTRA else valor[:LARGO_MUESTRA].rstrip() + "…"
-            if actual and actual != valor:
-                muestra += "\n(reemplaza lo que ya cargaste)"
+            if actual:
+                igual = " ".join(actual.split()) == " ".join(valor.split())
+                muestra += "\n(✔ ya está cargado)" if igual else "\n(reemplaza lo que ya cargaste)"
             texto = QLabel()
             texto.setTextFormat(Qt.TextFormat.PlainText)  # Viene de internet: que no se interprete
             texto.setText(muestra)

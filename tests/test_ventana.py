@@ -796,7 +796,7 @@ class TestDatosDelLibro(PruebaVentana):
             busqueda.return_value.result, busqueda.return_value.caras = result, caras
             busqueda.return_value.libro_nuevo = nuevo
             dialogo.buscar_datos()
-        return busqueda.call_args[0]
+        return busqueda.call_args[0][:5]  # Sin el recuerdo: lo último son las caras propias
     
     def test_buscar_marca_la_plantilla(self):
         dialogo = self.dialogo()
@@ -901,6 +901,20 @@ class TestDatosDelLibro(PruebaVentana):
         nuevo.btn_olvidar.click()
         self.assertEqual(nuevo.caras["tapa"]["otros_archivos"], [])
         self.assertEqual(nuevo.caras["tapa"]["archivo"], local)
+    
+    def test_la_busqueda_se_olvida_con_otro_libro(self):
+        dialogo = self.dialogo()
+        dialogo.campos["titulo"].setText("Uno")
+        ruta = self.ruta("d.json")
+        with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
+            dialogo.guardar_datos()
+            dialogo.busqueda["texto"] = "otro"
+            dialogo.abrir_datos()
+            self.assertEqual(dialogo.busqueda, {})
+            for partes, queda in ((["libro"], {"texto": "otro"}), (["datos"], {})):
+                self.ventana.ultima_busqueda["texto"] = "otro"
+                self.ventana.abrir_partes(ruta, {"blank_insertion": {"libro": {"titulo": "Dos"}}}, partes)
+                self.assertEqual(self.ventana.ultima_busqueda, queda)
     
     def test_otros_archivos_danados(self):
         config = self.ventana.blank_insertion_config

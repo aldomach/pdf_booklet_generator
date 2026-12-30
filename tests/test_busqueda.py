@@ -143,6 +143,64 @@ class TestBusqueda(unittest.TestCase):
         self.assertGreater(dialogo.lista.count(), 0)
         self.assertIn("más parecidos", dialogo.estado.text())
     
+    def test_volver_a_la_ultima_busqueda(self):
+        """Al abrir de nuevo sigue el mismo libro y edición, y se ve qué falta cargar"""
+        recuerdo = {}
+        dialogo = self.abierto(recuerdo=recuerdo)
+        dialogo.combo_edicion.setCurrentIndex(1)
+        dialogo.casillas["autor"].setChecked(False)
+        dialogo.combos["foto_autor"].setCurrentIndex(0)
+        dialogo.accept()
+        self.assertEqual(dialogo.result, {"titulo": "The work"})
+        self.pedidos.clear()
+        campos = {"titulo": "Título", "autor": "Autor", "frase": "Frase"}
+        otro = BookSearchDialog(self.trabajos, campos, dict(dialogo.result), recuerdo=recuerdo)
+        esperar(otro)
+        self.assertEqual(self.pedidos, [])  # No vuelve a consultar
+        self.assertEqual(otro.texto.text(), "la obra")
+        self.assertEqual((otro.lista.count(), otro.lista.currentRow(), otro.combo_edicion.currentIndex()), (2, 0, 1))
+        self.assertEqual(otro.datos["titulo"], "The work")
+        self.assertFalse(otro.casillas["titulo"].isChecked())
+        self.assertTrue(otro.casillas["autor"].isChecked())
+        self.assertFalse(otro.check_nuevo.isChecked())
+        
+        # Cerrar sin usar nada también la conserva; una búsqueda sin resultados no la borra
+        with mock.patch.dict(RESPUESTAS, {"/search.json": {}}):
+            otro.buscar()
+            esperar(otro)
+        otro.reject()
+        self.assertEqual(BookSearchDialog(self.trabajos, campos, {}, recuerdo=recuerdo).lista.currentRow(), 0)
+    
+    def test_recordar_sin_haber_elegido(self):
+        recuerdo = {}
+        dialogo = BookSearchDialog(self.trabajos, {}, {"titulo": "x"}, recuerdo=recuerdo)
+        dialogo.buscar()
+        esperar(dialogo)
+        dialogo.reject()
+        otro = BookSearchDialog(self.trabajos, {}, {}, recuerdo=recuerdo)
+        self.assertEqual((otro.lista.count(), otro.lista.currentRow()), (2, -1))
+        self.assertFalse(otro.btn_usar.isEnabled())
+        otro.lista.setCurrentRow(0)
+        esperar(otro)
+        self.assertGreater(otro.combo_edicion.count(), 0)
+    
+    def test_muestra_el_progreso(self):
+        dialogo = BookSearchDialog(self.trabajos, {}, {"titulo": "x"})
+        self.assertTrue(dialogo.progreso.isHidden())
+        dialogo.buscar()
+        self.assertFalse(dialogo.progreso.isHidden())
+        self.assertEqual(dialogo.texto_progreso.text(), "Buscando...")
+        esperar(dialogo)
+        self.assertTrue(dialogo.progreso.isHidden())
+        dialogo.lista.setCurrentRow(0)
+        self.assertEqual(dialogo.texto_progreso.text(), "Trayendo los datos...")
+        esperar(dialogo)
+        self.assertTrue(dialogo.progreso.isHidden())
+        with mock.patch.dict(RESPUESTAS, {"/search.json": book_search.SinConexion("x")}):
+            dialogo.buscar()
+            esperar(dialogo)
+        self.assertTrue(dialogo.progreso.isHidden())
+    
     def test_marcar_todo(self):
         dialogo = self.abierto({"titulo": "Mío"})
         marcar, desmarcar = dialogo.botones_marcar

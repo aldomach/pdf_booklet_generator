@@ -66,6 +66,7 @@ class MainWindow(QMainWindow):
         self.archivos_extra = []  # De donde se insertan páginas (ver pdf_loader.Documento)
         self.total_paginas_final = 0
         self.tapas_recordadas = {}
+        self.ultima_busqueda = {}  # Del libro en internet; se olvida al cerrar la aplicación
         self.trabajos = Trabajos(self)
         self.calidad = preferencias.abrir().value("calidad_vista", "normal")
         if self.calidad not in CALIDADES:
@@ -566,7 +567,8 @@ class MainWindow(QMainWindow):
             formato=self.booklet_section.get_formato(),
             paginas=self.total_paginas_final,
             protegidos=self.archivos_protegidos(),
-            trabajos=self.trabajos
+            trabajos=self.trabajos,
+            busqueda=self.ultima_busqueda
         )
         if dlg.exec():
             self.blank_insertion_config.from_dict(dlg.result)
@@ -885,6 +887,8 @@ class MainWindow(QMainWindow):
                 faltan.append(datos["archivo"])
                 self.cerrar_pdf()  # Que no parezca que el proyecto es del PDF que estaba abierto
                 self.pdf_faltante = datos["archivo"]
+        if "datos" in partes:
+            self.ultima_busqueda.clear()  # Era de otro libro
         self.aplicar_opciones(combinar(self.reunir_opciones(True), datos, partes))
         if "archivos" in partes:
             for lugar, clave in self.blank_insertion_config.archivos():

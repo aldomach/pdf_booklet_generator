@@ -10,6 +10,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- La búsqueda en internet muestra su avance en la misma ventana, y al volver a abrirla sigue con el mismo libro y edición, señalando lo que ya está cargado
 - Paletas de colores para las tapas: 15 incluidas, se pueden guardar propias y volver a los colores del diseño
 - En la ventana de tapas, una barra permite agrandar los controles o la vista; se recuerda el tamaño
 - Cada tapa recuerda las imágenes que usó, con su ajuste, para alternar entre ellas

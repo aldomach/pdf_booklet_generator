@@ -79,11 +79,13 @@ RECORTE_ACEPTABLE = 1.12  # Hasta cuánto agrandar una tapa traída de internet 
 class BlankInsertionDialog(QDialog):
     """Configura la tapa y la contratapa. Al aceptar, deja la configuración en self.result"""
 
-    def __init__(self, current_config=None, parent=None, formato="A5", paginas=0, protegidos=(), trabajos=None):
+    def __init__(self, current_config=None, parent=None, formato="A5", paginas=0, protegidos=(), trabajos=None,
+                 busqueda=None):
         """
         Args:
             protegidos: Archivos que no se pueden pisar al guardar el pliego, como el PDF original
             trabajos: Donde correr la búsqueda en internet
+            busqueda: Diccionario con la última búsqueda, para que siga al volver a abrir la ventana
         """
         super().__init__(parent)
         self.setWindowTitle("Tapa y contratapa")
@@ -94,6 +96,7 @@ class BlankInsertionDialog(QDialog):
         self.formato = formato
         self.protegidos = list(protegidos)
         self.trabajos = trabajos or Trabajos(self)
+        self.busqueda = {} if busqueda is None else busqueda
         self.cantidad_paginas = paginas
         self.original_config = current_config or {}
         self.config = copy.deepcopy(self.original_config)
@@ -637,7 +640,7 @@ class BlankInsertionDialog(QDialog):
                 propias[cara] = "desactivada"
             elif self.caras[cara]["origen"] == "archivo" and self.caras[cara]["archivo"]:
                 propias[cara] = "archivo"
-        dialogo = BookSearchDialog(self.trabajos, etiquetas, actuales, self, propias)
+        dialogo = BookSearchDialog(self.trabajos, etiquetas, actuales, self, propias, self.busqueda)
         if dialogo.exec():
             for cara, eleccion in dialogo.caras.items():
                 self.caras[cara]["agregar"] = True
@@ -681,6 +684,7 @@ class BlankInsertionDialog(QDialog):
                 if not encontrada:
                     faltan.append(nuevos[clave])
                 nuevos[clave] = encontrada or nuevos[clave]
+        self.busqueda.clear()
         # Son de otro libro: lo que no traen queda vacío, para no mezclarlos con los de este
         self.poner_datos({**{clave: "" for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}, **nuevos})
         if faltan:
