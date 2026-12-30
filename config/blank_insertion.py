@@ -4,6 +4,10 @@ Configuración de inserción de páginas en blanco
 import copy
 
 
+# ancho y carton en mm; papel en gramos
+LOMO_INICIAL = {"agregar": False, "ancho": 5.0, "sentido": "sube", "papel": 80, "carton": 2.0}
+
+
 def usa_plantilla(cara):
     """Indica si una cara (tapa o contratapa) se crea con plantilla en lugar de un archivo"""
     return bool(cara.get("plantilla")) and cara.get("origen", "plantilla") == "plantilla"
@@ -29,7 +33,7 @@ class BlankInsertionConfig:
             "page_number": 1
         }
         # El lomo usa los datos de la plantilla de las tapas; "plantilla" es para cuando no la usan
-        self.lomo = {"agregar": False, "ancho": 5.0, "sentido": "sube"}
+        self.lomo = dict(LOMO_INICIAL)
     
     def to_dict(self, include_files=True):
         """
@@ -67,7 +71,7 @@ class BlankInsertionConfig:
     def from_dict(self, data):
         """Carga la configuración desde un diccionario"""
         self.modules = data.get("modules", [])
-        self.lomo = {"agregar": False, "ancho": 5.0, "sentido": "sube", **data.get("lomo", {})}
+        self.lomo = {**LOMO_INICIAL, **data.get("lomo", {})}
         
         if "tapa" in data:
             self.tapa = data["tapa"]

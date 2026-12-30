@@ -3,7 +3,7 @@ Vista de la contratapa, el lomo y la tapa juntos, como el libro abierto boca aba
 """
 from PySide6.QtWidgets import QGraphicsView, QGraphicsScene
 from PySide6.QtCore import Qt, Signal, QPointF, QRectF
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPen, QTransform
 
 from core.cover_templates import MEDIDA_CARA
 
@@ -75,7 +75,9 @@ class CoverFacesView(QGraphicsView):
                 pagina = self.scene().addPixmap(datos["imagen"])
                 pagina.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
                 pagina.setPos(marco.topLeft())
-                pagina.setScale(marco.width() / datos["imagen"].width())
+                pagina.setTransform(QTransform.fromScale(
+                    marco.width() / datos["imagen"].width(), marco.height() / datos["imagen"].height()
+                ))
                 pagina.setOpacity(opacidad)
             
             lapiz = QPen(QColor("#ff3030" if cara == elegida else "#909090"), 2)

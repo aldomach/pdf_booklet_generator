@@ -3,8 +3,7 @@ Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, orden
 
 ## Anotaciones rápidas del usuario
 Escribir acá sin formato, una por línea. El agente las pasa a las tablas con su ID y las quita de esta lista.
-Mientras se genera la vista la app queda bloqueda.
-cuando existe el lomo Permitir generar en un pdf separado con tamaño de hoja mas grande  
+vista simulada tarda mucho por mas que sea simulacion sin real.
 - 
 
 ## 1. Da un resultado incorrecto
@@ -22,6 +21,7 @@ cuando existe el lomo Permitir generar en un pdf separado con tamaño de hoja ma
 | IDE-031 | Ventana única de tapa y contratapa: usar un archivo o crear con plantilla, con las dos caras a la vista y los mismos ajustes (pedido 2026-12-29; propuesta de diseño en el chat, falta aprobar) |
 | IDE-012 | Ajuste: botones Encajar, Cubrir, Ancho y Alto. La posición X/Y ya está hecha (T-006) |
 | IDE-026 | Tapas con plantilla, segunda etapa: QR/ISBN, bio con foto, colección, paleta automática, punto focal, pliego con lomo |
+| IDE-033 | Pliego de tapa: elegir una hoja más grande y agregar vueltas (solapas para pegar) al forrar cartón; ofrecerlo también al generar el libro si hay lomo |
 
 ## 3. Archivos y proyectos
 | ID | Idea |
@@ -29,7 +29,7 @@ cuando existe el lomo Permitir generar en un pdf separado con tamaño de hoja ma
 | IDE-009 | «Guardar como» si el PDF de salida ya existe |
 | IDE-008 | Menú Archivo: Generar, Generar (sobrescribir), Abrir/Guardar proyecto con archivos, Salir |
 | IDE-010 | Avisar «Archivo incompatible» o «parcialmente incompatible» al abrir configuración |
-| IDE-032 | Abrir o generar un libro largo bloquea la ventana (cerca de 1 min cada 300 páginas): mostrar avance, poder cancelar y convertir en paralelo |
+| IDE-032 | La ventana queda bloqueada al abrir o generar un libro largo y al actualizar la vista de impresión (cerca de 1 min cada 300 páginas): mostrar avance, poder cancelar y convertir en paralelo |
 
 ## 4. Detalles de la interfaz
 | ID | Idea |
