@@ -6,7 +6,7 @@ from PIL import Image
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from .image_utils import draw_image
-from .pdf_utils import draw_page_number
+from .pdf_utils import draw_page_number, dibujar_lineas_guia
 
 
 class BookletA5:
@@ -43,7 +43,7 @@ class BookletA5:
         return orden
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None):
+    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None):
         """
         Crea el PDF Booklet para hojas A4 cortadas.
         
@@ -113,13 +113,9 @@ class BookletA5:
                                    w=quad_width, h=quad_height)
             
             if dibujar_linea_corte:
-                c.setDash(1, 2)
-                c.line(0, page_height/2, page_width, page_height/2)
-                c.setDash()
+                dibujar_lineas_guia(c, "corte", [(0, page_height/2, page_width, page_height/2)], colores_lineas)
             if dibujar_linea_doblar:
-                c.setDash(1, 2)
-                c.line(page_width/2, 0, page_width/2, page_height)
-                c.setDash()
+                dibujar_lineas_guia(c, "doblez", [(page_width/2, 0, page_width/2, page_height)], colores_lineas)
             c.showPage()
             
             # Segundo lado
@@ -141,13 +137,9 @@ class BookletA5:
                                    w=quad_width, h=quad_height)
             
             if dibujar_linea_corte:
-                c.setDash(1, 2)
-                c.line(0, page_height/2, page_width, page_height/2)
-                c.setDash()
+                dibujar_lineas_guia(c, "corte", [(0, page_height/2, page_width, page_height/2)], colores_lineas)
             if dibujar_linea_doblar:
-                c.setDash(1, 2)
-                c.line(page_width/2, 0, page_width/2, page_height)
-                c.setDash()
+                dibujar_lineas_guia(c, "doblez", [(page_width/2, 0, page_width/2, page_height)], colores_lineas)
             c.showPage()
         
         c.save()

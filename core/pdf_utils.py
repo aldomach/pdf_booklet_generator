@@ -4,6 +4,7 @@ Utilidades para manejo de PDFs
 import logging
 from pdf2image import convert_from_path
 from PIL import Image
+from reportlab.lib.colors import HexColor
 
 
 def pdf_to_images(pdf_path, dpi=150):
@@ -12,6 +13,41 @@ def pdf_to_images(pdf_path, dpi=150):
 
 
 from .image_transform_utils import apply_image_adjustments
+
+
+# Colores para distinguir las líneas en la vista de impresión (el PDF final no los usa)
+COLORES_LINEAS = {"corte": "#e04040", "doblez": "#2b88d8"}
+
+
+def dibujar_lineas_guia(canvas, tipo, lineas, colores=None):
+    """
+    Dibuja líneas de "corte" o "doblez" punteadas.
+    
+    Args:
+        lineas: Lista de (x1, y1, x2, y2)
+        colores: Diccionario tipo -> color. Sin colores se usa la línea fina negra del PDF final
+    """
+    canvas.saveState()
+    if colores:
+        canvas.setStrokeColor(HexColor(colores[tipo]))
+        canvas.setLineWidth(2.5)
+        canvas.setDash(8, 5)
+    else:
+        canvas.setDash(1, 2)
+    for linea in lineas:
+        canvas.line(*linea)
+    canvas.restoreState()
+
+
+def pagina_blanca(size, tipo="blanca"):
+    """Crea una página en blanco marcada como "blanca" (la pidió el usuario) o "relleno" """
+    return marcar_pagina(Image.new("RGB", size, "white"), tipo)
+
+
+def marcar_pagina(imagen, tipo):
+    """Anota en la imagen qué es la página, para identificarla en la vista simulada"""
+    imagen.info["tipo_pagina"] = tipo
+    return imagen
 
 
 def compute_position(pos_mode, width, height, margin=10):
@@ -105,7 +141,7 @@ def apply_module_insertions(pages, modules):
         size = new_pages[0].size if new_pages else (595, 842)
         
         for _ in range(cantidad):
-            new_pages.insert(pos, Image.new("RGB", size, "white"))
+            new_pages.insert(pos, pagina_blanca(size))
             offset += 1
     
     logging.info(f"Módulos de inserción aplicados: {offset} páginas agregadas")
@@ -151,13 +187,13 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
         if adj:
             cover = apply_image_adjustments(cover, adj)
         
-        new_pages.insert(0, cover)
+        new_pages.insert(0, marcar_pagina(cover, "tapa"))
         
         # Agregar páginas en blanco después de la tapa
         cantidad_blancos = tapa_config.get("cantidad_blancos_despues", 1)
         if tapa_config.get("pagina_blanco_despues", False) and cantidad_blancos > 0:
             for i in range(cantidad_blancos):
-                new_pages.insert(1 + i, Image.new("RGB", size, "white"))
+                new_pages.insert(1 + i, pagina_blanca(size))
             logging.info(f"Tapa: 1 página + {cantidad_blancos} página(s) en blanco")
     
     # Procesar Contratapa
@@ -184,11 +220,11 @@ def add_cover_pages(pages, tapa_config, contratapa_config):
         cantidad_blancos = contratapa_config.get("cantidad_blancos_antes", 1)
         if contratapa_config.get("pagina_blanco_antes", False) and cantidad_blancos > 0:
             for _ in range(cantidad_blancos):
-                new_pages.append(Image.new("RGB", size, "white"))
+                new_pages.append(pagina_blanca(size))
             logging.info(f"Contratapa: {cantidad_blancos} página(s) en blanco + 1 página")
         
         # Luego agregar la contratapa al final (siempre debe ser la última)
-        new_pages.append(back)
+        new_pages.append(marcar_pagina(back, "contratapa"))
     
     return new_pages
 

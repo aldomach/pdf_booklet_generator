@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QSize
 from PySide6.QtGui import QPixmap, QImage, QResizeEvent
 from PIL import Image
+from core.pdf_utils import COLORES_LINEAS
 from ui.widgets.custom_widgets import ResetSlider
 
 class SheetViewer(QWidget):
@@ -17,6 +18,7 @@ class SheetViewer(QWidget):
     simulation_toggled = Signal(bool) # True=Simulated, False=Real
     page_count_changed = Signal(int)
     update_requested = Signal()
+    opciones_cambiadas = Signal()
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -74,7 +76,16 @@ class SheetViewer(QWidget):
         # Botón Actualizar
         self.btn_update = QPushButton("Actualizar Vista")
         self.btn_update.clicked.connect(self.on_update_clicked)
-        controls_layout.addWidget(self.btn_update)
+        columna_actualizar = QVBoxLayout()
+        columna_actualizar.addWidget(self.btn_update)
+        # Mismos colores que las líneas de la vista
+        leyenda = QLabel(
+            f"<span style='color: {COLORES_LINEAS['corte']};'>┅ Corte</span>&nbsp;&nbsp;"
+            f"<span style='color: {COLORES_LINEAS['doblez']};'>┅ Doblez</span>"
+        )
+        leyenda.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        columna_actualizar.addWidget(leyenda)
+        controls_layout.addLayout(columna_actualizar)
         
         # Zoom Controls
         controls_layout.addSpacing(20)
@@ -117,12 +128,12 @@ class SheetViewer(QWidget):
                     item.widget().set_zoom(self.zoom_level)
 
     def on_mode_changed(self):
-        # NOT triggering automatic update signal anymore
-        pass
+        # No regenera la vista (es lento), solo avisa que quedó vieja
+        self.opciones_cambiadas.emit()
 
     def on_page_count_changed(self, value):
-        # NOT triggering automatic update signal anymore
-        pass
+        # No regenera la vista (es lento), solo avisa que quedó vieja
+        self.opciones_cambiadas.emit()
         
     def set_file_status(self, has_file, page_count=0):
         """
@@ -137,6 +148,16 @@ class SheetViewer(QWidget):
             self.rad_simulation.setChecked(True)
             self.spin_pages.setEnabled(True) # Habilitar manual
             
+    def set_desactualizada(self, desactualizada):
+        """Resalta el botón cuando hay cambios que la vista todavía no muestra"""
+        self.btn_update.setStyleSheet(
+            "background-color: #fd7e14; color: black; font-weight: bold; padding: 5px 10px;"
+            if desactualizada else ""
+        )
+        self.btn_update.setToolTip(
+            "Hay cambios que la vista todavía no muestra" if desactualizada else "La vista está al día"
+        )
+    
     def get_manual_page_count(self):
         return self.spin_pages.value()
         
@@ -185,22 +206,6 @@ class SheetViewer(QWidget):
             widget = item.widget()
             if widget:
                 widget.deleteLater()
-                
-    def pil2pixmap(self, im):
-        if im.mode == "RGB":
-            r, g, b = im.split()
-            im = Image.merge("RGB", (b, g, r))
-        elif  im.mode == "RGBA":
-            r, g, b, a = im.split()
-            im = Image.merge("RGBA", (b, g, r, a))
-        elif im.mode == "L":
-            im = im.convert("RGBA")
-            
-        im2 = im.convert("RGBA")
-        data = im2.tobytes("raw", "RGBA")
-        qim = QImage(data, im.size[0], im.size[1], QImage.Format.Format_RGBA8888)
-        pixmap = QPixmap.fromImage(qim)
-        return pixmap
 
 class SheetItemWidget(QWidget):
     """Widget wrapper para mostrar imagen centrada y controlada por zoom"""
@@ -275,17 +280,7 @@ class SheetItemWidget(QWidget):
 
 
     def pil2pixmap(self, im):
-        if im.mode == "RGB":
-            r, g, b = im.split()
-            im = Image.merge("RGB", (b, g, r))
-        elif  im.mode == "RGBA":
-            r, g, b, a = im.split()
-            im = Image.merge("RGBA", (b, g, r, a))
-        elif im.mode == "L":
-            im = im.convert("RGBA")
-            
-        im2 = im.convert("RGBA")
-        data = im2.tobytes("raw", "RGBA")
-        qim = QImage(data, im.size[0], im.size[1], QImage.Format.Format_RGBA8888)
-        pixmap = QPixmap.fromImage(qim)
-        return pixmap
+        im = im.convert("RGBA")
+        data = im.tobytes("raw", "RGBA")
+        qim = QImage(data, im.width, im.height, QImage.Format.Format_RGBA8888)
+        return QPixmap.fromImage(qim)

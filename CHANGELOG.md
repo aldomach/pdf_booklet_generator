@@ -11,6 +11,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Agregado
 - Generador de tapa y contratapa con tres plantillas, desde "Tapa y Contratapa > Crear con plantilla..."
+- Vista de impresión: la simulación marca tapa, contratapa, blancas y relleno; líneas de corte y doblez en colores; el botón "Actualizar Vista" se resalta si hay cambios sin mostrar
 - Documentación de trabajo AMDS (perfil básico) y guía técnica `CLAUDE.md`
 - Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
@@ -28,6 +29,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - A6: las páginas que sobran forman un solo cuadernillo en vez de varios de 8
 - A7: las líneas de corte ya no pasan por los dobleces
 - A8: el libro se abre de izquierda a derecha
+- A8: la opción "Doblado" dibuja la línea de doblez
+- La vista de impresión ya no intercambia los rojos y los azules
 
 ---
 

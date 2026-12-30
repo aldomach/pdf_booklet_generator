@@ -2,6 +2,7 @@
 Ventana principal de la aplicación - ACTUALIZADO con vista previa de booklet final
 """
 import os
+import json
 import logging
 import copy
 import tempfile
@@ -17,7 +18,7 @@ from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, Pag
 from core import pdf_to_images, BookletA5, BookletA4, BookletA7, BookletA8
 from core.pdf_utils import (
     apply_module_insertions, add_cover_pages, calculate_numbering_range,
-    apply_pages_exclusion
+    apply_pages_exclusion, pagina_blanca, COLORES_LINEAS
 )
 from core.simulation_utils import generate_simulated_pages
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
@@ -95,8 +96,8 @@ class MainWindow(QMainWindow):
         # Columna 1: Crear PDF
         self.output_section = OutputSection()
         self.output_section.generate_requested.connect(self.procesar_pdf)
-        self.output_section.lines_changed.connect(self.on_lines_changed)
         self.output_section.update_for_booklet_type(self.booklet_section.get_type())
+        self.output_section.lines_changed.connect(self.on_lines_changed)
         grid_layout.addWidget(self.output_section, 1, 1)
         
         # Distribución equitativa de columnas
@@ -110,11 +111,15 @@ class MainWindow(QMainWindow):
         self.preview_section.page_exclusion_requested.connect(self.on_exclusion_from_preview)
         self.preview_section.sheet_preview_requested.connect(self.on_sheet_preview_requested)
         self.preview_section.page_count_changed.connect(self.on_manual_page_count_changed)
+        self.preview_section.sheet_viewer.opciones_cambiadas.connect(self.revisar_vista_hojas)
         full_layout.addWidget(self.preview_section)
         
         container = QWidget()
         container.setLayout(full_layout)
         self.setCentralWidget(container)
+        
+        self.estado_hojas_mostrado = None  # Todavía no se generó ninguna vista de impresión
+        self.revisar_vista_hojas()
     
     def crear_menu(self):
         """Crea el menú de la aplicación"""
@@ -330,6 +335,7 @@ class MainWindow(QMainWindow):
     def update_preview(self):
         """Actualiza la vista previa avanzada y los contadores"""
         self.actualizar_contador_paginas()
+        self.revisar_vista_hojas()
         
         # Si no hay PDF cargado, solo mostrar preview si hay tapas/contratapas con archivos
         if not self.current_pages_images:
@@ -383,6 +389,7 @@ class MainWindow(QMainWindow):
     def on_numbering_changed(self, enabled):
         """Manejador cuando cambia la numeración"""
         self.page_numbering_config.enabled = enabled
+        self.revisar_vista_hojas()
     
     def on_booklet_options_changed(self):
         """Manejador cuando cambian las opciones de booklet"""
@@ -392,8 +399,7 @@ class MainWindow(QMainWindow):
     
     def on_lines_changed(self):
         """Manejador cuando cambian las líneas de corte/doblado"""
-        # No necesita acción especial, solo se usa al generar PDF
-        pass
+        self.revisar_vista_hojas()
     
     # Diálogos de configuración
     def abrir_config_exclusion(self):
@@ -417,6 +423,7 @@ class MainWindow(QMainWindow):
         else:
             if not self.pages_section.is_numbering_enabled():
                 self.page_numbering_config.enabled = False
+        self.revisar_vista_hojas()
     
     def abrir_config_modulos(self):
         """Abre el diálogo de configuración de módulos"""
@@ -876,7 +883,6 @@ class MainWindow(QMainWindow):
         # Agregar páginas en blanco de ajuste
         paginas_ajuste = total_final - len(pages_for_preview)
         if paginas_ajuste > 0:
-            from PIL import Image
             size = pages_for_preview[0].size if pages_for_preview else (595, 842)
             
             # Si hay contratapa habilitada, insertar ANTES de la última página (la contratapa)
@@ -889,15 +895,15 @@ class MainWindow(QMainWindow):
                     # Insertar antes de la última página (contratapa)
                     insert_pos = len(pages_for_preview) - 1
                     for _ in range(paginas_ajuste):
-                        pages_for_preview.insert(insert_pos, Image.new("RGB", size, "white"))
+                        pages_for_preview.insert(insert_pos, pagina_blanca(size, "relleno"))
                 else:
                     # No hay contratapa, agregar al final
                     for _ in range(paginas_ajuste):
-                        pages_for_preview.append(Image.new("RGB", size, "white"))
+                        pages_for_preview.append(pagina_blanca(size, "relleno"))
             else:
                 # No hay tapas habilitadas, agregar al final
                 for _ in range(paginas_ajuste):
-                    pages_for_preview.append(Image.new("RGB", size, "white"))
+                    pages_for_preview.append(pagina_blanca(size, "relleno"))
                 
         return pages_for_preview, total_real_pages
 
@@ -910,12 +916,16 @@ class MainWindow(QMainWindow):
              num_pages = len(final_pages) if final_pages else 32
              # Default size A4 (common) or source
              w, h = (595, 842)
-             if final_pages:
-                 w, h = final_pages[0].size
+             if not final_pages:
+                 total_real_pages = num_pages
              
-             final_pages = generate_simulated_pages(num_pages, w, h)
-             # En simulación, el total real es irrelevante, usamos el total simulado
-             total_real_pages = len(final_pages)
+             tipos = [pagina.info.get("tipo_pagina") for pagina in final_pages]
+             # Tomar el tamaño de una página del libro: la tapa puede tener otra forma
+             del_libro = [p for p, tipo in zip(final_pages, tipos) if tipo is None]
+             if del_libro:
+                 w, h = del_libro[0].size
+             
+             final_pages = generate_simulated_pages(num_pages, w, h, tipos)
              
         # Generate Temp PDF
         temp_dir = tempfile.gettempdir()
@@ -953,34 +963,40 @@ class MainWindow(QMainWindow):
                 BookletA5.crear_pdf(
                     None, temp_pdf, tam_firma,
                     dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, final_pages, total_real_pages=total_real_pages
+                    numbering_config_temp, final_pages, total_real_pages=total_real_pages,
+                    colores_lineas=COLORES_LINEAS
                 )
             elif "Libro (A5)" in modo:
                 candidato = self.booklet_section.get_candidato()
                 BookletA4.crear_pdf(
                      None, temp_pdf, candidato,
                     dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, final_pages, total_real_pages=total_real_pages
+                    numbering_config_temp, final_pages, total_real_pages=total_real_pages,
+                    colores_lineas=COLORES_LINEAS
                 )
             elif "Pocket (A7)" in modo:
                 tam_firma = self.booklet_section.get_firma_size()
                 BookletA7.crear_pdf(
                      None, temp_pdf, tam_firma,
                     dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, final_pages, total_real_pages=total_real_pages
+                    numbering_config_temp, final_pages, total_real_pages=total_real_pages,
+                    colores_lineas=COLORES_LINEAS
                 )
             elif "Mini (A8)" in modo:
                 tam_firma = self.booklet_section.get_firma_size()
                 BookletA8.crear_pdf(
                      None, temp_pdf, tam_firma,
                     dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes,
-                    numbering_config_temp, final_pages, total_real_pages=total_real_pages
+                    numbering_config_temp, final_pages, total_real_pages=total_real_pages,
+                    colores_lineas=COLORES_LINEAS
                 )
                 
             # Convert to images
             if os.path.exists(temp_pdf):
                 sheet_images = pdf_to_images(temp_pdf, dpi=72)
                 self.preview_section.load_sheets(sheet_images)
+                self.estado_hojas_mostrado = self.estado_hojas()
+                self.revisar_vista_hojas()
             else:
                 logging.error("Temp PDF not created")
             
@@ -991,6 +1007,28 @@ class MainWindow(QMainWindow):
             if os.path.exists(temp_pdf):
                 try: os.remove(temp_pdf)
                 except: pass
+
+    def estado_hojas(self):
+        """Resume todo lo que influye en la vista de impresión, para saber si quedó vieja"""
+        visor = self.preview_section.sheet_viewer
+        return json.dumps([
+            self.file_path, self.adjustment_config,
+            visor.is_simulation_active(), visor.get_manual_page_count(),
+            self.booklet_section.get_type_index(), self.booklet_section.get_pattern_index(),
+            self.output_section.is_cut_enabled(), self.output_section.is_fold_enabled(),
+            self.output_section.border_checkbox.isChecked(),
+            self.pages_section.is_exclusion_enabled() and self.pages_exclusion_config.excluded_pages,
+            self.pages_section.is_modules_enabled() and self.blank_insertion_config.modules,
+            self.pages_section.is_covers_enabled()
+            and [self.blank_insertion_config.tapa, self.blank_insertion_config.contratapa],
+            self.page_numbering_config.enabled and self.page_numbering_config.to_dict()
+        ])
+    
+    def revisar_vista_hojas(self):
+        """Avisa en el botón si la vista de impresión no refleja la configuración actual"""
+        self.preview_section.sheet_viewer.set_desactualizada(
+            self.estado_hojas() != self.estado_hojas_mostrado
+        )
 
     def on_manual_page_count_changed(self, value):
         """Re-genera la vista previa cuando cambia el contador manual"""

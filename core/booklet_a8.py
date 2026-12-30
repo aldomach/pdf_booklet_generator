@@ -8,7 +8,7 @@ from PIL import Image
 from reportlab.pdfgen import canvas
 from reportlab.lib.pagesizes import A4
 from .image_utils import draw_image
-from .pdf_utils import draw_page_number
+from .pdf_utils import draw_page_number, dibujar_lineas_guia
 
 
 class BookletA8:
@@ -22,7 +22,18 @@ class BookletA8:
         return max(4, (total_paginas + 3) // 4 * 4)
 
     @staticmethod
-    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None):
+    def dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas):
+        """Corte: en 8 piezas A7 (2 columnas x 4 filas). Doblez: al medio de cada pieza."""
+        w, h = A4
+        if dibujar_linea_corte:
+            dibujar_lineas_guia(
+                c, "corte", [(w/2, 0, w/2, h)] + [(0, i*h/4, w, i*h/4) for i in range(1, 4)], colores_lineas
+            )
+        if dibujar_linea_doblar:
+            dibujar_lineas_guia(c, "doblez", [(x, 0, x, h) for x in (w/4, w*3/4)], colores_lineas)
+
+    @staticmethod
+    def crear_pdf(input_pdf, output_pdf, base, dibujar_linea_corte, dibujar_linea_doblar, dibujar_bordes, numbering_config, pages, total_real_pages=None, colores_lineas=None):
         """
         Crea el PDF Booklet para formato Mini (A8).
         Imposición basada en comando pstops:
@@ -116,15 +127,7 @@ class BookletA8:
                     is_back=False
                 )
                 
-            # Lines Front? 
-            # 2 Cols, 4 Rows.
-            if dibujar_linea_corte:
-                c.setDash(1, 2)
-                c.line(page_width/2, 0, page_width/2, page_height)
-                for i in range(1, 4):
-                    y = i * (page_height/4)
-                    c.line(0, y, page_width, y)
-                c.setDash()
+            BookletA8.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas)
                 
             c.showPage()
             
@@ -137,13 +140,7 @@ class BookletA8:
                     is_back=True
                 )
             
-            if dibujar_linea_corte:
-                c.setDash(1, 2)
-                c.line(page_width/2, 0, page_width/2, page_height)
-                for i in range(1, 4):
-                    y = i * (page_height/4)
-                    c.line(0, y, page_width, y)
-                c.setDash()
+            BookletA8.dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas)
                 
             c.showPage()
             
