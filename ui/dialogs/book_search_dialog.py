@@ -52,6 +52,7 @@ class BookSearchDialog(QDialog):
         self.libros, self.libro, self.datos, self.casillas, self.result = [], None, {}, {}, {}
         self.caras, self.caras_propias, self.miniaturas, self.mostrado = {}, caras_propias or {}, {}, (None, False)
         self.libro_nuevo = False
+        self.contenidos = {}  # Lo que ya se descargó: {dirección: contenido}
         self.recuerdo = {} if recuerdo is None else recuerdo
         
         layout = QVBoxLayout(self)
@@ -346,13 +347,26 @@ class BookSearchDialog(QDialog):
             combo.setEnabled(bool(self.libro) and combo.count() > 1)
             combo.blockSignals(False)
         self.poner_miniaturas({})
-        faltan = [imagen["chica"] for imagen in (*tapas, *fotos) if imagen["chica"] not in self.miniaturas]
-        if faltan:
-            self.trabajos.empezar(
-                "miniaturas_libro", "Trayendo las imágenes", lambda _hilo: traer_miniaturas(faltan), self.poner_miniaturas
-            )
+        # Primero la foto del autor: es lo que más se usa, y así se puede aceptar sin esperar las tapas
+        self.pedir_miniaturas([[imagen["chica"] for imagen in lista] for lista in (fotos, tapas)])
+    
+    def pedir_miniaturas(self, tandas):
+        """Trae las miniaturas que falten, una tanda después de la otra"""
+        while tandas:
+            faltan, tandas = [d for d in tandas[0] if d not in self.miniaturas], tandas[1:]
+            if faltan:
+                def al_llegar(contenidos, siguientes=tandas):
+                    self.poner_miniaturas(contenidos)
+                    self.pedir_miniaturas(siguientes)
+                
+                self.trabajos.empezar(
+                    "miniaturas_libro", "Trayendo las imágenes",
+                    lambda hilo: traer_miniaturas(faltan, hilo.cancelar.is_set), al_llegar
+                )
+                return
     
     def poner_miniaturas(self, contenidos):
+        self.contenidos.update(contenidos)
         for direccion, contenido in contenidos.items():
             pixmap = QPixmap()
             if pixmap.loadFromData(contenido):
@@ -388,10 +402,11 @@ class BookSearchDialog(QDialog):
         if not nombres:
             terminar({})
             return
+        self.trabajos.cancelar("miniaturas_libro")  # Que no demoren a la elegida
         self.trabar(True)
         carpeta = carpeta_imagenes()
         self.consultar(
-            "Trayendo las imágenes elegidas...", lambda: guardar_imagenes(nombres, carpeta), terminar
+            "Trayendo las imágenes elegidas...", lambda: guardar_imagenes(nombres, carpeta, self.contenidos), terminar
         )
     
     def trabar(self, trabada):

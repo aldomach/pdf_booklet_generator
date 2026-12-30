@@ -1,7 +1,7 @@
 """
 Diálogo de ayuda para formatos de booklet
 """
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QGroupBox, QLabel, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QGridLayout, QGroupBox, QLabel, QTabWidget, QVBoxLayout, QWidget
 
 from core.formatos import HOJAS_LIBRO, nombre_libro, patrones
 from core.pdf_utils import COLORES_LINEAS
@@ -14,18 +14,18 @@ class BookletHelpDialog(QDialog):
     def __init__(self, parent=None, hoja="a4"):
         super().__init__(parent)
         self.setWindowTitle("Cómo se arma cada libro")
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(940)
         layout = QVBoxLayout(self)
         
         tabs = QTabWidget()
         for clave, datos in HOJAS_LIBRO.items():
             pagina = QWidget()
-            columna = QVBoxLayout(pagina)
-            for formato in datos.formatos:
+            grilla = QGridLayout(pagina)
+            for i, formato in enumerate(datos.formatos):
                 maximo = patrones(formato, clave)[-1][0]
                 grupo = QGroupBox(f"{nombre_libro(formato)} - hasta {maximo} por cuadernillo")
                 QVBoxLayout(grupo).addWidget(FormatDiagram(formato, clave))
-                columna.addWidget(grupo)
+                grilla.addWidget(grupo, i // 2, i % 2)
             tabs.addTab(pagina, f"Hoja {datos.nombre}")
         tabs.setCurrentIndex(list(HOJAS_LIBRO).index(hoja))
         layout.addWidget(tabs)

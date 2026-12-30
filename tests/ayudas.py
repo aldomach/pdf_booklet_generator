@@ -62,16 +62,18 @@ def esperar(ventana, listo=lambda: True, limite=30):
     raise AssertionError("Los trabajos en segundo plano no terminaron a tiempo")
 
 
-def pagina_marcada(numero):
+def pagina_marcada(numero, proporcion=99 / 70):
     """Página que se reconoce por su color, con una franja roja en el borde de arriba"""
-    imagen = Image.new("RGB", (70, 99), (0, 100 + numero, 255 - numero))
-    ImageDraw.Draw(imagen).rectangle((0, 0, 70, 20), fill=(255, 0, 0))
+    alto = round(70 * proporcion)
+    imagen = Image.new("RGB", (70, alto), (0, 100 + numero, 255 - numero))
+    ImageDraw.Draw(imagen).rectangle((0, 0, 70, alto // 5), fill=(255, 0, 0))
     return imagen
 
 
 # Piezas de cada hoja al cortarla: celdas (columna, fila) de las dos mitades que se doblan.
 # Las columnas y filas son del pliego visto de frente; "juntas" es hacia dónde está la otra mitad.
 def piezas(formato):
+    formato = formato.rstrip("H")  # Con la hoja acostada se corta y se dobla igual
     if formato == "A5":
         return (2, 1), [((0, 0), (1, 0))]
     if formato == "A6":

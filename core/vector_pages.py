@@ -10,7 +10,7 @@ import pypdf
 from PIL import Image
 from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject, NameObject
 
-from .image_transform_utils import tamano_pagina, ubicar_imagen
+from .image_transform_utils import PROPORCION_PAGINA, tamano_pagina, ubicar_imagen
 
 
 class NoSePuedeIncrustar(Exception):
@@ -121,7 +121,7 @@ class FuenteVectorial:
     def original(self, numero):
         return self.abrir(numero // self.separacion).pages[numero % self.separacion - 1]
     
-    def pagina(self, numero, ajuste, registro, convertir):
+    def pagina(self, numero, ajuste, registro, convertir, proporcion=PROPORCION_PAGINA):
         """
         Crea la página ya ubicada en su lugar, con los ajustes elegidos: la misma cuenta que
         apply_image_adjustments.
@@ -137,7 +137,7 @@ class FuenteVectorial:
         w, h = derecha.size
         
         ajuste = ajuste or {}
-        marco = tamano_pagina(w, h)
+        marco = tamano_pagina(w, h, proporcion)
         escala, dx, dy = ubicar_imagen(w, h, *marco, ajuste)
         angulo = math.radians(-ajuste.get("rotation", 0))
         seno, coseno = math.sin(angulo), math.cos(angulo)

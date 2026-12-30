@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
 
-from core.formatos import ARMADOS, HOJAS_LIBRO, LIBROS, clave_armado, pasos
+from core.formatos import ARMADOS, HOJAS_LIBRO, clave_armado, pasos, texto_medidas, tipo_libro
 from core.pdf_utils import COLORES_LINEAS
 
 PAPEL, BORDE, PIEZA = "#ffffff", "#808080", "#cfe2ff"
@@ -55,7 +55,11 @@ class FormatDiagram(QWidget):
         
         for i, textos in enumerate((
             (f"1 hoja {papel.nombre}", f"{armado.paginas_por_hoja} páginas"), (cortar, doblar),
-            (f"{LIBROS[self.formato][0]} {self.formato}", LIBROS[self.formato][1])
+            (
+                # "Libro A5"; con un nombre largo, solo el nombre
+                f"{tipo_libro(self.formato)} {self.formato}" if len(self.formato) < 10 else self.formato,
+                texto_medidas(self.formato)
+            )
         )):
             p.drawText(
                 QRectF(i * columna, alto + 4, columna, 2 * renglon), Qt.AlignmentFlag.AlignCenter, "\n".join(textos)

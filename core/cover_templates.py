@@ -2,7 +2,7 @@
 Generación de tapa y contratapa con plantillas.
 
 Cada plantilla es un archivo JSON de la carpeta plantillas/ (formato en plantillas/LEEME.md).
-Las caras se dibujan en proporción A4: todas las celdas del booklet (A5 a A8) la comparten,
+Las plantillas se diseñan en una A4: las celdas de los libros A4 a A8 tienen su proporción,
 así que la tapa ocupa la página completa.
 
 El lomo se dibuja acostado y se gira. Solo sale en el pliego de tapa (core/cover_sheet.py).
@@ -17,6 +17,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QTransform
 
 from .barcodes import dibujar_isbn, dibujar_qr
+from .formatos import MEDIDA_A4
 from .image_transform_utils import ubicar_imagen
 
 CARPETA_PLANTILLAS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plantillas")
@@ -24,7 +25,6 @@ CARPETA_PLANTILLAS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspat
 PUNTOS_POR_PULGADA = 200
 PX_POR_MM = 1654 / 210
 PX_POR_PT = PUNTOS_POR_PULGADA / 72
-MEDIDA_CARA = (210, 297)
 TEXTO_MINIMO_PT = 8
 
 COLORES = ("color_fondo", "color_texto", "color_acento")
@@ -175,14 +175,14 @@ def _elementos_de(plantilla, cara):
     return propios.get(cara, LOMO_SIMPLE if cara == "lomo" else [])
 
 
-def generar_cara(datos, cara):
+def generar_cara(datos, cara, medida=MEDIDA_A4):
     """Genera "tapa" o "contratapa" como imagen PIL"""
-    return _a_pil(componer_cara(datos, cara)[0])
+    return _a_pil(componer_cara(datos, cara, medida)[0])
 
 
-def generar_lomo(datos, ancho, sentido="sube"):
+def generar_lomo(datos, ancho, sentido="sube", largo=MEDIDA_A4[1]):
     """Genera el lomo como imagen PIL (ver componer_lomo)"""
-    return _a_pil(componer_lomo(datos, ancho, sentido)[0])
+    return _a_pil(componer_lomo(datos, ancho, sentido, largo)[0])
 
 
 def _a_pil(lienzo):
@@ -191,24 +191,26 @@ def _a_pil(lienzo):
     ).convert("RGB")
 
 
-def componer_lomo(datos, ancho, sentido="sube"):
+def componer_lomo(datos, ancho, sentido="sube", largo=MEDIDA_A4[1]):
     """
     Dibuja el lomo.
     
     Args:
         ancho: En mm, a escala de una A4 (como el resto de las medidas)
         sentido: "sube" si se lee de abajo hacia arriba; "baja" si es al revés
+        largo: Alto del libro, en la misma escala
         
     Returns:
         (QImage, tamaño en pt del texto más chico o None si no hay, True si todo el texto entra)
     """
     d = _datos_de_cara(datos, "lomo")
-    lienzo, p = _nuevo_lienzo(d, (MEDIDA_CARA[1], ancho))
+    lienzo, p = _nuevo_lienzo(d, (largo, ancho))
     menor, entra_todo = None, True
     imagen = abrir_imagen(d["imagen"])
     for e in _elementos(d, "lomo", imagen is not None):
-        x, arriba, largo, alto = e["caja"]
-        e = {**e, "caja": [x, arriba * ancho / 100, largo, alto * ancho / 100]}
+        x, arriba, tramo, alto = e["caja"]
+        x, tramo = _acomodar(x, tramo, MEDIDA_A4[1], largo)
+        e = {**e, "caja": [x, arriba * ancho / 100, tramo, alto * ancho / 100]}
         color = QColor(d[f"color_{e.get('color', 'texto')}"])
         if e["tipo"] == "rectangulo":
             color.setAlphaF(e.get("opacidad", 1))
@@ -245,18 +247,44 @@ def _nuevo_lienzo(d, medida):
     return lienzo, p
 
 
-def componer_cara(datos, cara):
+def _acomodar(desde, tramo, disenado, disponible):
+    """
+    Pasa una posición a una página más larga que la diseñada: el diseño queda en el medio, y lo que
+    llegaba hasta un borde sigue llegando.
+    """
+    corrido = (disponible - disenado) / 2
+    hasta = desde + tramo
+    nuevo_desde = desde if desde <= 0 else desde + corrido
+    nuevo_hasta = hasta + 2 * corrido if hasta >= disenado else hasta + corrido
+    return (desde, tramo) if corrido <= 1e-6 else (nuevo_desde, nuevo_hasta - nuevo_desde)
+
+
+def _en_pagina(elemento, medida):
+    """Acomoda un elemento de la plantilla, diseñada en una A4, a la forma de la página"""
+    if "caja" not in elemento:
+        return elemento
+    x, y, ancho, alto = elemento["caja"]
+    x, ancho = _acomodar(x, ancho, MEDIDA_A4[0], medida[0])
+    y, alto = _acomodar(y, alto, MEDIDA_A4[1], medida[1])
+    return {**elemento, "caja": [x, y, ancho, alto]}
+
+
+def componer_cara(datos, cara, medida=MEDIDA_A4):
     """
     Dibuja una cara.
+    
+    Args:
+        medida: Forma de la página (ver formatos.medida_cara)
     
     Returns:
         (QImage, tamaño en pt del texto ajustable o None si no hay, True si todo el texto entra)
     """
     d = _datos_de_cara(datos, cara)
-    lienzo, p = _nuevo_lienzo(d, MEDIDA_CARA)
+    lienzo, p = _nuevo_lienzo(d, medida)
     imagen = abrir_imagen(d["imagen"])
     tamano_ajustable, entra_todo = None, True
     for e in _elementos(d, cara, imagen is not None):
+        e = _en_pagina(e, medida)
         color = QColor(d[f"color_{e.get('color', 'texto')}"])
         if e["tipo"] == "rectangulo":
             color.setAlphaF(e.get("opacidad", 1))
@@ -264,7 +292,7 @@ def componer_cara(datos, cara):
         elif e["tipo"] == "marco":
             m = e["margen"]
             p.setPen(QPen(color, e.get("grosor", 0.5) * PX_POR_MM))
-            p.drawRect(_rect(m, m, MEDIDA_CARA[0] - 2 * m, MEDIDA_CARA[1] - 2 * m))
+            p.drawRect(_rect(m, m, medida[0] - 2 * m, medida[1] - 2 * m))
         elif e["tipo"] in ("qr", "isbn"):
             contenido = d[e["tipo"]].strip()
             if contenido:
@@ -287,9 +315,11 @@ def componer_cara(datos, cara):
     return lienzo, tamano_ajustable, entra_todo
 
 
-def elemento_imagen(datos, cara):
-    """Retorna el elemento de imagen de una cara, o None si la plantilla no la usa ahí"""
-    return next((e for e in _elementos(completar_datos(datos), cara, True) if e["tipo"] == "imagen"), None)
+def elemento_imagen(datos, cara, medida=MEDIDA_A4):
+    """Retorna el elemento de imagen de una cara, ya en su lugar, o None si la plantilla no la usa ahí"""
+    return next((
+        _en_pagina(e, medida) for e in _elementos(completar_datos(datos), cara, True) if e["tipo"] == "imagen"
+    ), None)
 
 
 def _datos_de_cara(datos, cara):

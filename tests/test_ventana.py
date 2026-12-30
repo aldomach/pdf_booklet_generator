@@ -5,7 +5,8 @@ import shutil
 import unittest
 from unittest import mock
 
-from tests.ayudas import carpeta_temporal, crear_pdf, esperar, usar_preferencias_en
+from core.formatos import HOJAS_LIBRO
+from tests.ayudas import app, carpeta_temporal, crear_pdf, esperar, usar_preferencias_en
 from PIL import Image
 from pypdf import PdfReader
 from PySide6.QtWidgets import QFileDialog, QMessageBox
@@ -935,6 +936,74 @@ class TestDatosDelLibro(PruebaVentana):
         otro = self.dialogo()
         otro.show()
         self.assertEqual(otro.columnas.sizes(), elegidos)
+
+
+class TestOtrasHojas(PruebaVentana):
+    def test_carta_y_apaisado(self):
+        from core.formatos import medida_libro
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        v.pages_section.set_covers_enabled(True)
+        esperar(v)
+        for hoja, formato in (("carta", "1/2 carta"), ("oficio", "1/4 oficio"), ("a4", "A6 apaisado")):
+            with self.subTest(formato=formato):
+                v.booklet_section.set_hoja(hoja)
+                v.booklet_section.type_combo.setCurrentIndex(HOJAS_LIBRO[hoja].formatos.index(formato))
+                ancho, alto = medida_libro(formato)
+                esperar(v, lambda: v.fuente.imagen(1) is not None)
+                pagina = v.fuente.imagen(1)
+                self.assertAlmostEqual(pagina.height / pagina.width, alto / ancho, delta=0.01)
+                self.assertAlmostEqual(v.preview_section.viewer.pages[0].size[1] / 420, alto / ancho, delta=0.01)
+                v.preview_section.sheet_viewer.rad_real.setChecked(True)
+                v.on_sheet_preview_requested(False)
+                esperar(v)
+                v.procesar_pdf(sobrescribir=True)
+                esperar(v)
+                self.assertEqual(self.avisos.pop()[0], "information")
+        # Al volver a una hoja común, el libro más parecido
+        v.booklet_section.set_hoja("a3")
+        self.assertEqual(v.booklet_section.get_formato(), "A7 apaisado")
+    
+    def test_se_guarda_en_el_proyecto(self):
+        self.ventana.booklet_section.set_hoja("oficio")
+        self.ventana.booklet_section.set_type_index(4)
+        ruta = self.ruta("o.json")
+        with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
+            self.ventana.guardar_proyecto()
+            otra = self.nueva_ventana()
+            otra.abrir_proyecto()
+        self.assertEqual(otra.booklet_section.get_formato(), "1/4 oficio apaisado")
+
+
+class TestPestanasDeTapas(PruebaVentana):
+    def test_estilo_junto_a_las_caras(self):
+        from ui.dialogs import BlankInsertionDialog
+        d = BlankInsertionDialog({}, self.ventana, trabajos=self.ventana.trabajos)
+        self.assertEqual(d.tabs.count(), 2)
+        d.selector_cara.setCurrentIndex(1)
+        self.assertEqual(d.cara, "contratapa")
+        self.assertTrue(d.grupo_estilo.isHidden())
+        d.radio_plantilla.setChecked(True)
+        self.assertFalse(d.grupo_estilo.isHidden())
+        d.tabs.setCurrentIndex(0)
+        self.assertEqual((d.pestana, d.cara), ("libro", "contratapa"))
+        d.tabs.setCurrentIndex(1)
+        self.assertEqual((d.pestana, d.selector_cara.currentIndex()), ("contratapa", 1))
+    
+    def test_ningun_control_queda_cortado(self):
+        from PySide6.QtWidgets import QPushButton
+        from ui.dialogs import BlankInsertionDialog
+        d = BlankInsertionDialog({}, self.ventana, trabajos=self.ventana.trabajos)
+        d.ancho_pantalla = lambda: 1920  # La de las pruebas es de 800
+        d.show()
+        d.columnas.setSizes([5000, 1])  # Todo lo que deje achicar los controles
+        for pestana in ("libro", "tapa", "contratapa", "lomo"):
+            d.elegir_pestana(pestana)
+            app.processEvents()
+            self.assertLessEqual(d.panel.minimumSizeHint().width(), d.scroll.viewport().width())
+            for boton in d.panel.findChildren(QPushButton):
+                if boton.isVisible():
+                    self.assertGreaterEqual(boton.width(), boton.minimumSizeHint().width(), boton.text())
 
 
 class TestPaletas(PruebaVentana):

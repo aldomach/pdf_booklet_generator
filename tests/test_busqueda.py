@@ -2,6 +2,7 @@
 import io
 import os
 import ssl
+import time
 import unittest
 import urllib.error
 from unittest import mock
@@ -183,6 +184,46 @@ class TestBusqueda(unittest.TestCase):
         otro.lista.setCurrentRow(0)
         esperar(otro)
         self.assertGreater(otro.combo_edicion.count(), 0)
+    
+    def test_la_foto_llega_antes_que_las_tapas(self):
+        """Se puede aceptar con la foto y los textos sin esperar las tapas, y no se descarga dos veces"""
+        chica = lambda n, tipo="b": grande(n, tipo).replace(".jpg", "-M.jpg")
+        self.wikipedia = WIKIPEDIA
+        self.imagenes = {FOTO_WIKIPEDIA: jpg(), chica(21, "a"): jpg(9, 9), chica(11): jpg(9, 9)}
+        dialogo = self.abierto()
+        fotos = [self.descargas.index(d) for d in (FOTO_WIKIPEDIA, chica(21, "a"))]
+        tapas = [self.descargas.index(chica(n)) for n in (11, 12, 13)]
+        self.assertLess(max(fotos), min(tapas))
+        dialogo.accept()
+        esperar(dialogo)
+        self.assertEqual(self.descargas.count(FOTO_WIKIPEDIA), 1)
+        self.assertTrue(os.path.exists(dialogo.result["foto_autor"]))
+    
+    def test_aceptar_sin_esperar_las_tapas(self):
+        """Lo que falta de las tapas se abandona"""
+        import threading
+        seguir = threading.Event()
+        self.wikipedia, self.imagenes = WIKIPEDIA, {FOTO_WIKIPEDIA: jpg()}
+        descargar = book_search._descargar
+        with mock.patch.object(
+            book_search, "_descargar", lambda d: seguir.wait(10) and None if "/b/" in d else descargar(d)
+        ):
+            dialogo = BookSearchDialog(self.trabajos, {"titulo": "Título"}, {"titulo": ""})
+            dialogo.texto.setText("la obra")
+            dialogo.buscar()
+            esperar(dialogo)
+            dialogo.lista.setCurrentRow(0)
+            inicio = time.time()
+            while FOTO_WIKIPEDIA not in dialogo.miniaturas and time.time() - inicio < 10:
+                app.processEvents()
+            self.assertTrue(dialogo.btn_usar.isEnabled())
+            dialogo.accept()
+            while not dialogo.result and time.time() - inicio < 10:
+                app.processEvents()
+            self.assertIn("foto_autor", dialogo.result)  # Con las tapas todavía en camino
+            self.assertFalse(seguir.is_set())
+            seguir.set()
+            esperar(dialogo)
     
     def test_muestra_el_progreso(self):
         dialogo = BookSearchDialog(self.trabajos, {}, {"titulo": "x"})

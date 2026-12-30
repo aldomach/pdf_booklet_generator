@@ -5,7 +5,7 @@ from collections import OrderedDict
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from core.image_transform_utils import apply_image_adjustments
+from core.image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments
 from core.pdf_loader import BLOQUE, ubicar
 
 
@@ -94,8 +94,9 @@ class FuentePaginas(QObject):
     llego = Signal(int)  # número de página
     PAGINAS_EN_MEMORIA = 60
     
-    def __init__(self, trabajos, documento, total, dpi, ajuste, parent=None):
+    def __init__(self, trabajos, documento, total, dpi, ajuste, parent=None, proporcion=PROPORCION_PAGINA):
         super().__init__(parent)
+        self.proporcion = proporcion  # Forma de las páginas del libro: alto / ancho
         self.trabajos, self.documento, self.total = trabajos, documento, total
         self.ajuste = dict(ajuste)
         self.ubicadas = {}
@@ -123,14 +124,20 @@ class FuentePaginas(QObject):
         self.ubicadas, self.anteriores = {}, {}
         self._crear_miniaturas()
     
+    def set_proporcion(self, proporcion):
+        """Cambia la forma de las páginas. No hace falta convertir de nuevo"""
+        if abs(proporcion - self.proporcion) > 1e-6:
+            self.proporcion = proporcion
+            self.set_ajuste(self.ajuste)
+    
     def _crear_miniaturas(self):
         if self.miniaturas:
             self.miniaturas.cerrar()
-        ajuste = self.ajuste
+        ajuste, proporcion = self.ajuste, self.proporcion
         
         def producir(numeros):
             paginas = self.documento.convertir(numeros, dpi=20)
-            return {n: apply_image_adjustments(imagen, ajuste) for n, imagen in paginas.items()}
+            return {n: apply_image_adjustments(imagen, ajuste, proporcion) for n, imagen in paginas.items()}
         
         self.miniaturas = ColaVisible(
             self.trabajos, "miniaturas", "Preparando miniaturas", producir, por_tanda=BLOQUE, parent=self
@@ -148,7 +155,7 @@ class FuentePaginas(QObject):
         if numero not in self.ubicadas:
             if len(self.ubicadas) >= self.PAGINAS_EN_MEMORIA:
                 self.ubicadas.pop(next(iter(self.ubicadas)))
-            self.ubicadas[numero] = ubicar(original, numero, self.ajuste)
+            self.ubicadas[numero] = ubicar(original, numero, self.ajuste, self.proporcion)
         return self.ubicadas[numero]
     
     def adelantar(self, numeros):

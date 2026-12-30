@@ -3,6 +3,7 @@ Armado del libro: del PDF original a las hojas impuestas. No usa la ventana, as�
 correr en segundo plano; lo que el usuario eligió llega en OpcionesLibro.
 """
 import copy
+import functools
 import itertools
 import logging
 import os
@@ -17,7 +18,7 @@ from .booklet_a5 import BookletA5
 from .booklet_a7 import BookletA7
 from .booklet_a8 import BookletA8
 from .cover_sheet import agregar_hoja_lomo, crear_pliego_tapa
-from .formatos import ARMADOS, HOJAS_LIBRO, clave_armado
+from .formatos import ARMADOS, HOJAS_LIBRO, clave_armado, medida_cara, proporcion
 from .print_shop import crear_pdf_grafica
 from .image_utils import contar_paginas_pdf
 from .pdf_loader import (
@@ -31,10 +32,10 @@ from .simulation_utils import pagina_simulada
 from .vector_pages import FuenteVectorial, NoSePuedeIncrustar, incrustar
 
 # El nombre de la clase no coincide con el del formato: viene de un esquema anterior
-CLASES = {"A5": BookletA4, "A6": BookletA5, "A7": BookletA7, "A8": BookletA8}
+CLASES = {"A5": BookletA4, "A6": BookletA5, "A7": BookletA7, "A8": BookletA8, "A6H": BookletA5, "A8H": BookletA8}
 
 # Páginas en cada hoja (dos caras) y en cada firma (None: la elige el usuario)
-PAGINAS_POR_HOJA = {"A5": (4, None), "A6": (8, None), "A7": (16, None), "A8": (32, 32)}
+PAGINAS_POR_HOJA = {"A5": (4, None), "A6": (8, None), "A7": (16, None), "A8": (32, 32), "A6H": (8, None), "A8H": (32, 32)}
 
 # Las dos tablas van por armado (ver formatos.py), que coincide con el formato solo en hoja A4
 
@@ -80,12 +81,12 @@ class OpcionesLibro:
         return clave_armado(self.formato, self.hoja)
 
 
-def preparar_paginas(paginas, opciones, crear=crear_cara):
+def preparar_paginas(paginas, opciones, crear=None):
     """
     Aplica blancas, exclusiones, tapas y relleno.
     
     Args:
-        crear: Función que genera la tapa y la contratapa
+        crear: Función que genera la tapa y la contratapa; si no, crear_cara
         
     Returns:
         (páginas, cantidad antes del relleno, que no se numera)
@@ -103,6 +104,7 @@ def preparar_paginas(paginas, opciones, crear=crear_cara):
         paginas = [p for p in apply_module_insertions(originales, opciones.modulos) if id(p) not in quitar]
     
     tapas = opciones.tapas
+    crear = crear or functools.partial(crear_cara, medida=medida_cara(opciones.formato))
     if tapas:
         paginas = add_cover_pages(paginas, tapas["tapa"], tapas["contratapa"], crear)
     
@@ -178,10 +180,13 @@ def preparar_numeracion(opciones, paginas):
 
 def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_hoja=None):
     """Impone las páginas y las guarda en un PDF: todas las hojas, o solo una (desde 0)"""
+    papel = HOJAS_LIBRO[opciones.hoja].medidas
+    if ARMADOS[opciones.armado].gira_papel:
+        papel = papel[::-1]
     CLASES[opciones.armado].crear_pdf(
         None, salida, opciones.firma, opciones.linea_corte, opciones.linea_doblez, opciones.bordes,
         preparar_numeracion(opciones, paginas), paginas, total_real_pages=reales, colores_lineas=colores_lineas,
-        solo_hoja=solo_hoja, papel=HOJAS_LIBRO[opciones.hoja].medidas
+        solo_hoja=solo_hoja, papel=papel
     )
 
 
@@ -197,8 +202,11 @@ class VistaHojas:
         """
         self.documento, self.ajuste = documento, ajuste
         self.opciones, self.simulada, self.calidad = opciones, simulada, calidad
+        self.proporcion = proporcion(opciones.formato)
+        ancho = calidad.pagina_en_hoja[0]
+        self.pagina_en_hoja = ancho, round(ancho * self.proporcion)
         # Para la simulación alcanza con saber qué va en cada lugar: no hace falta generar las tapas
-        crear = (lambda config, cara, size: pagina_blanca(size)) if simulada else crear_cara
+        crear = (lambda config, cara, size: pagina_blanca(size)) if simulada else None
         self.paginas, self.reales = preparar_paginas(paginas, opciones, crear)
         
         self.cantidad = contar_hojas(len(self.paginas), opciones.armado, opciones.firma)
@@ -227,15 +235,15 @@ class VistaHojas:
         )
     
     def _simular(self, pagina, i):
-        return pagina_simulada(i + 1, *self.calidad.pagina_en_hoja, pagina.info.get("tipo_pagina"))
+        return pagina_simulada(i + 1, *self.pagina_en_hoja, pagina.info.get("tipo_pagina"))
     
     def _conseguir_paginas(self, usadas):
-        tamano = self.calidad.pagina_en_hoja
+        tamano = self.pagina_en_hoja
         numeros = [pagina.numero for pagina in usadas.values() if isinstance(pagina, PaginaPdf)]
         # Convertir al tamaño en que se van a ver: 11,7 pulgadas es el alto de una A4
-        del_pdf = self.documento.convertir(numeros, round(tamano[1] / 11.7))
+        del_pdf = self.documento.convertir(numeros, round(max(tamano) / 11.7))
         return {
-            i: ubicar(del_pdf[pagina.numero], pagina.numero, self.ajuste)
+            i: ubicar(del_pdf[pagina.numero], pagina.numero, self.ajuste, self.proporcion)
             if isinstance(pagina, PaginaPdf) else pagina.resize(tamano, reducing_gap=2.0)
             for i, pagina in usadas.items()
         }
@@ -267,8 +275,9 @@ def _crear_libro(documento, ajuste, opciones, salida, avance, vectorial=None):
                    en imágenes
     """
     total = contar_paginas_pdf(documento.archivo)
+    forma = proporcion(opciones.formato)
     paginas, reales = preparar_paginas([PaginaPdf(i) for i in range(1, total + 1)], opciones)
-    convertir = ConversorPorBloques(documento, total, DPI_FINAL.get(opciones.formato, 150), ajuste)
+    convertir = ConversorPorBloques(documento, total, DPI_FINAL.get(opciones.formato, 150), ajuste, forma)
     # Cada página se dibuja una vez por archivo; las originales, además, se incrustan
     pasos, a_dibujar = itertools.count(1), len(paginas) * (2 if salida.grafica else 1) * (2 if vectorial else 1)
     registro = []
@@ -285,7 +294,8 @@ def _crear_libro(documento, ajuste, opciones, salida, avance, vectorial=None):
             propio = ajuste if es_del_libro(numero) else None
             # Para los bordes alcanza con poca calidad
             return vectorial.pagina(
-                numero, propio, registro, lambda: ubicar(documento.convertir([numero], 50)[numero], numero, propio)
+                numero, propio, registro, lambda: ubicar(documento.convertir([numero], 50)[numero], numero, propio, forma),
+                forma
             )
         return convertir(numero)
     

@@ -8,11 +8,9 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 from .cover_templates import generar_lomo
+from .formatos import ESCALA_FORMATO, medida_cara, medida_libro
 from .image_utils import draw_image
 from .pdf_utils import crear_cara
-
-# Reducción de cada formato respecto de una A4
-ESCALA_FORMATO = {"A4": 1, "A5": 0.5 ** 0.5, "A6": 0.5, "A7": 0.5 ** 1.5, "A8": 0.25}
 
 # De menor a mayor. La oficio cubre el A5, que por el lomo no entra en una A4.
 HOJAS = (
@@ -22,6 +20,13 @@ HOJAS = (
 )
 # Solo se ofrece cuando no entra en ninguna otra, como el pliego de un libro A4
 HOJA_EXTRA = ("a3mas", "A3+ (329 × 483 mm)", (483 * mm, 329 * mm))
+# Para los libros que salen de una carta o una oficio: quien los hace tiene hojas de esa familia
+HOJAS_CARTA = (
+    ("carta", "carta (216 × 279 mm)", (279.4 * mm, 215.9 * mm)),
+    HOJAS[1],
+    ("doblecarta", "doble carta (279 × 432 mm)", (431.8 * mm, 279.4 * mm)),
+    HOJAS[2]
+)
 MARGEN_LATERAL, MARGEN_VERTICAL = 6 * mm, 2.9 * mm
 
 # Grosor aproximado en mm de una hoja común (sin brillo), según su gramaje
@@ -43,17 +48,18 @@ def anchos_lomo(paginas, gramaje=80, carton=2.0):
 
 def hojas_posibles(formato, ancho_lomo, borde=0):
     """
-    Hojas de HOJAS donde entra el pliego, de menor a mayor.
+    Hojas de HOJAS (o de HOJAS_CARTA) donde entra el pliego, de menor a mayor.
     
     Args:
         ancho_lomo: En mm; 0 si no lleva
         borde: Lo que se dobla hacia adentro en una tapa dura, en mm
     """
-    escala = ESCALA_FORMATO[formato]
-    ancho = A4[0] * escala * 2 + (ancho_lomo + 2 * borde) * mm
-    alto = A4[1] * escala + 2 * borde * mm
+    ancho_cara, alto = medida_libro(formato)
+    ancho = ancho_cara * 2 + (ancho_lomo + 2 * borde) * mm
+    alto += 2 * borde * mm
+    hojas = HOJAS_CARTA if "carta" in formato or "oficio" in formato else HOJAS
     entra = lambda hoja: ancho + 2 * MARGEN_LATERAL <= hoja[2][0] and alto + 2 * MARGEN_VERTICAL <= hoja[2][1]
-    return [hoja for hoja in HOJAS if entra(hoja)] or [hoja for hoja in (HOJA_EXTRA,) if entra(hoja)]
+    return [hoja for hoja in hojas if entra(hoja)] or [hoja for hoja in (HOJA_EXTRA,) if entra(hoja)]
 
 
 def elegir_hoja(formato, ancho_lomo, preferida="auto", borde=0):
@@ -92,8 +98,8 @@ def crear_pliego_tapa(config, formato, output_pdf):
     Returns:
         El nombre de la hoja usada
     """
-    escala = ESCALA_FORMATO[formato]
-    alto, ancho_cara = A4[1] * escala, A4[0] * escala
+    ancho_cara, alto = medida_libro(formato)
+    medida = medida_cara(formato)
     lomo_mm, borde_mm = ancho_lomo_activo(config), config["lomo"].get("borde", 0)
     ancho_lomo, borde = lomo_mm * mm, borde_mm * mm
     ancho = ancho_cara * 2 + ancho_lomo
@@ -102,10 +108,10 @@ def crear_pliego_tapa(config, formato, output_pdf):
     c = canvas.Canvas(output_pdf, pagesize=hoja)
     x, y = (hoja[0] - ancho) / 2, (hoja[1] - alto) / 2
     
-    partes = [(crear_cara(config["contratapa"], "contratapa"), ancho_cara)]
+    partes = [(crear_cara(config["contratapa"], "contratapa", medida=medida), ancho_cara)]
     if lomo_mm:
-        partes.append((_imagen_lomo(config, escala), ancho_lomo))
-    partes.append((crear_cara(config["tapa"], "tapa"), ancho_cara))
+        partes.append((_imagen_lomo(config, formato), ancho_lomo))
+    partes.append((crear_cara(config["tapa"], "tapa", medida=medida), ancho_cara))
     desde = x
     for i, (imagen, ancho_parte) in enumerate(partes):
         dibujar_con_borde(
@@ -162,9 +168,8 @@ def agregar_hoja_lomo(pdf, config, formato):
         hoja = float(ultima.width), float(ultima.height)
         
         # Siempre a lo largo de la hoja: el lomo de un A5 mide casi lo mismo que el lado corto
-        escala = ESCALA_FORMATO[formato]
-        ancho, alto = ancho_lomo_activo(config) * mm, A4[1] * escala
-        imagen = _imagen_lomo(config, escala)
+        ancho, alto = ancho_lomo_activo(config) * mm, medida_libro(formato)[1]
+        imagen = _imagen_lomo(config, formato)
         if hoja[0] > hoja[1]:
             imagen = imagen.rotate(-90, expand=True)
             ancho, alto = alto, ancho
@@ -186,11 +191,15 @@ def agregar_hoja_lomo(pdf, config, formato):
         f.write(salida.getvalue())
 
 
-def _imagen_lomo(config, escala):
+def _imagen_lomo(config, formato):
     datos = next(
         (config[cara]["plantilla"] for cara in ("lomo", "tapa", "contratapa") if config[cara].get("plantilla")), None
     )
-    return generar_lomo(datos, config["lomo"]["ancho"] / escala, config["lomo"].get("sentido", "sube"))
+    return generar_lomo(
+        datos,
+        config["lomo"]["ancho"] / ESCALA_FORMATO[formato], config["lomo"].get("sentido", "sube"),
+        medida_cara(formato)[1]
+    )
 
 
 def dibujar_marcas(c, x, y, ancho, alto, dobleces=(), dobleces_acostados=(), separacion=1 * mm):

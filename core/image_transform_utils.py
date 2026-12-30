@@ -2,18 +2,18 @@ import math
 
 from PIL import Image, ImageOps
 
-# Todas las celdas del booklet (A5 a A8) tienen la proporción de una A4
+# La de los libros A4 a A8. La de los demás depende de la hoja (ver formatos.proporcion)
 PROPORCION_PAGINA = 297 / 210
 
 
-def tamano_pagina(ancho, alto):
-    """Retorna la página más chica, en proporción A4, donde entra completa una imagen"""
-    ideal = ancho * PROPORCION_PAGINA
+def tamano_pagina(ancho, alto, proporcion=PROPORCION_PAGINA):
+    """Retorna la página más chica, con esa proporción (alto / ancho), donde entra completa una imagen"""
+    ideal = ancho * proporcion
     if abs(ideal - alto) <= 2:
         return ancho, alto  # Ya tiene la forma de la página, salvo redondeo
     if alto < ideal:
         return ancho, round(ideal)
-    return round(alto / PROPORCION_PAGINA), alto
+    return round(alto / proporcion), alto
 
 
 def tamano_girado(ancho, alto, grados):
@@ -66,7 +66,7 @@ def aplanar(image):
     return image.convert("RGB")
 
 
-def apply_image_adjustments(image, config=None):
+def apply_image_adjustments(image, config=None, proporcion=PROPORCION_PAGINA):
     """
     Coloca una imagen en su página, con los ajustes elegidos. Sin ajustes, entra completa
     y centrada. Lo que sobresale se recorta y lo que falta queda blanco.
@@ -82,7 +82,7 @@ def apply_image_adjustments(image, config=None):
             - x, y (float): Corrimiento desde el centro, en % de la página (derecha y abajo).
             
     Returns:
-        PIL.Image: Página en proporción A4.
+        PIL.Image: Página con la proporción pedida (alto / ancho).
     """
     config = config or {}
     img = aplanar(image)
@@ -97,7 +97,7 @@ def apply_image_adjustments(image, config=None):
         # PIL gira en sentido antihorario; expand ajusta el lienzo para no cortar las puntas
         img = img.rotate(-rotation, expand=True, resample=Image.Resampling.BICUBIC, fillcolor="white")
     
-    ancho, alto = tamano_pagina(*img.size)
+    ancho, alto = tamano_pagina(*img.size, proporcion)
     scale = config.get('scale', 1.0)
     if scale > 1:
         # Recortar una página más chica equivale a agrandar, sin perder calidad

@@ -263,11 +263,11 @@ def imagenes_de(libro, edicion):
     return tapas[:MAXIMO_TAPAS], fotos
 
 
-def traer_miniaturas(direcciones):
+def traer_miniaturas(direcciones, cancelado=lambda: False):
     """Retorna {dirección: contenido}, sin las que no se pudieron traer"""
     def traer(direccion):
         try:
-            return _descargar(direccion)
+            return None if cancelado() else _descargar(direccion)
         except SinConexion:
             return None
     
@@ -275,19 +275,20 @@ def traer_miniaturas(direcciones):
         return {d: contenido for d, contenido in zip(direcciones, grupo.map(traer, direcciones)) if contenido}
 
 
-def guardar_imagenes(imagenes, carpeta):
+def guardar_imagenes(imagenes, carpeta, ya_traidas=None):
     """
     Trae imágenes y las guarda, sin pisar nunca otro archivo. No guarda ninguna si falla una.
     
     Args:
         imagenes: {dirección: nombre del archivo, sin extensión}
+        ya_traidas: {dirección: contenido}, para no descargarlas otra vez
         
     Returns:
         {dirección: ruta}
     """
     traidas = {}
     for direccion in imagenes:
-        contenido = _descargar(direccion)
+        contenido = (ya_traidas or {}).get(direccion) or _descargar(direccion)
         try:
             with Image.open(io.BytesIO(contenido or b"")) as imagen:
                 extension = FORMATOS_IMAGEN.get(imagen.format)

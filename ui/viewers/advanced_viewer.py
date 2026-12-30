@@ -321,6 +321,7 @@ class AdvancedViewer(QWidget):
             excluded_pages: Set de números de página excluidos (opcional, para compatibilidad)
         """
         self.pages = pages
+        self._adjust_page_heights()
         self.excluded_pages = set(excluded_pages) if excluded_pages else set()
         
         if not pages:
@@ -481,7 +482,7 @@ class AdvancedViewer(QWidget):
     def _conseguir(self, pagina):
         """Imagen de una página; si es del PDF y no está lista, una provisoria"""
         if isinstance(pagina, PaginaPdf):
-            return self.fuente.imagen(pagina.numero) or pagina_cargando()
+            return self.fuente.imagen(pagina.numero) or pagina_cargando(self.fuente.proporcion)
         return pagina
     
     def pagina_llego(self, numero):
@@ -558,6 +559,11 @@ class AdvancedViewer(QWidget):
         # Asegurar un mínimo razonable
         if available_height < 200:
             available_height = 200
+        
+        # Las apaisadas ocupan mucho ancho: que entren las dos sin desplazarse
+        if self.pages and self.pages[0].size[0] > self.pages[0].size[1]:
+            ancho, alto = self.pages[0].size
+            available_height = min(available_height, max(100, int((self.width() - 80) / 2 * alto / ancho)))
         
         # Establecer la altura base en ambas páginas
         self.left_page.set_base_height(available_height)

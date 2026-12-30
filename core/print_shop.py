@@ -2,11 +2,11 @@
 PDF para mandar a una gráfica: las páginas sueltas y en orden, a tamaño final, con sangrado y
 marcas de corte. La gráfica hace su propia imposición.
 """
-from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
-from .cover_sheet import ESCALA_FORMATO, dibujar_con_borde, dibujar_marcas
+from .cover_sheet import dibujar_con_borde, dibujar_marcas
+from .formatos import medida_libro
 from .image_utils import draw_image
 from .pdf_utils import draw_page_number
 
@@ -22,8 +22,7 @@ def crear_pdf_grafica(paginas, reales, numeracion, formato, salida, sangrado, ma
         margen: Margen de seguridad en mm: aleja del corte el contenido de las páginas (no de
                 las tapas, que suelen llegar hasta el borde)
     """
-    escala = ESCALA_FORMATO[formato]
-    ancho, alto = A4[0] * escala, A4[1] * escala
+    ancho, alto = medida_libro(formato)
     sangrado, margen = sangrado * mm, margen * mm
     x = y = sangrado + ESPACIO_MARCAS
     c = canvas.Canvas(salida, pagesize=(ancho + 2 * x, alto + 2 * y))

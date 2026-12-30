@@ -139,11 +139,11 @@ class PDFAdjustmentWidget(QWidget):
     
     def load_current_page(self):
         original = self.fuente.original(self.current_page_index + 1)
-        pixmap = pil_a_pixmap(original or pagina_cargando())
+        pixmap = pil_a_pixmap(original or pagina_cargando(self.fuente.proporcion))
         self.scene.clear()
         
         # Página real, centrada en 0,0
-        w, h = tamano_pagina(pixmap.width(), pixmap.height())
+        w, h = tamano_pagina(pixmap.width(), pixmap.height(), self.fuente.proporcion)
         self.tamano_marco = (w, h)
         pagina = QRectF(-w/2, -h/2, w, h)
         

@@ -8,6 +8,7 @@ from core import pdf_to_images
 from core.booklet_builder import CLASES, PAGINAS_POR_HOJA, OpcionesLibro, comparar_patrones, contar_hojas, dibujar_hojas
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A3
+from core.formatos import ARMADOS, HOJAS_LIBRO, medida_libro, nombre_libro, patrones, proporcion
 from core.image_utils import contar_paginas_pdf
 
 
@@ -66,6 +67,40 @@ class TestImposicion(unittest.TestCase):
                 caras = [cara.convert("RGB") for cara in pdf_to_images(salida, dpi=40)]
                 self.assertEqual(sorted(leer_pliegos(caras, armado)), lados_esperados(20, firma))
                 self.assertEqual(len(caras), 2 * contar_hojas(20, opciones.armado, firma))
+
+
+class TestTodasLasHojas(unittest.TestCase):
+    def test_se_lee_en_orden_y_llena_la_hoja(self):
+        for hoja, datos in HOJAS_LIBRO.items():
+            for formato in datos.formatos:
+                with self.subTest(hoja=hoja, formato=formato):
+                    firma = patrones(formato, hoja)[-1][1]
+                    opciones = OpcionesLibro(formato, firma, hoja=hoja, numeracion=PageNumberingConfig())
+                    armado, salida = ARMADOS[opciones.armado], os.path.join(carpeta_temporal(self), "h.pdf")
+                    dibujar_hojas([pagina_marcada(i, proporcion(formato)) for i in range(1, 21)], 20, opciones, salida)
+                    medidas = PdfReader(salida).pages[0].mediabox
+                    esperadas = datos.medidas[::-1] if armado.apaisada else datos.medidas
+                    self.assertAlmostEqual(float(medidas.width), esperadas[0], delta=0.1)
+                    self.assertAlmostEqual(float(medidas.height), esperadas[1], delta=0.1)
+                    
+                    # Las páginas del libro, puestas una al lado de otra, son justo la hoja
+                    ancho, alto = medida_libro(formato)
+                    self.assertAlmostEqual(
+                        ancho * alto * armado.paginas_por_hoja / 2, esperadas[0] * esperadas[1], delta=200
+                    )
+                    self.assertEqual("apaisado" in formato, ancho > alto)
+                    caras = [cara.convert("RGB") for cara in pdf_to_images(salida, dpi=40)]
+                    self.assertEqual(sorted(leer_pliegos(caras, opciones.armado)), lados_esperados(20, firma))
+                    if len(caras) == 2 * contar_hojas(20, opciones.armado, firma) and firma <= 16:
+                        cara = caras[0]
+                        for x in (3, cara.width - 4):  # Sin franjas blancas a los costados
+                            self.assertLess(min(cara.getpixel((x, cara.height // 2 - 9))), 200)
+    
+    def test_nombres(self):
+        self.assertEqual(nombre_libro("A5"), "Libro (A5) (14,8 × 21 cm)")
+        self.assertEqual(nombre_libro("A8"), "Mini (A8) (5,2 × 7,4 cm)")
+        self.assertEqual(nombre_libro("1/2 carta"), "Libro (1/2 carta) (14 × 21,6 cm)")
+        self.assertEqual(nombre_libro("A6 apaisado"), "Libro (A6 apaisado) (14,8 × 10,5 cm)")
 
 
 class TestPatrones(unittest.TestCase):

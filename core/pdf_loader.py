@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageOps
 from pdf2image import convert_from_path
 
-from .image_transform_utils import apply_image_adjustments
+from .image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments
 
 # Con más hilos no mejora: el resto del tiempo se va en leer las imágenes
 HILOS = min(4, os.cpu_count() or 1)
@@ -68,9 +68,9 @@ def es_del_libro(numero):
     return numero < SEPARACION
 
 
-def ubicar(imagen, numero, ajuste):
+def ubicar(imagen, numero, ajuste, proporcion=PROPORCION_PAGINA):
     """Coloca una página; los ajustes de "Ajustar PDF" valen solo para el PDF original"""
-    return apply_image_adjustments(imagen, ajuste if es_del_libro(numero) else None)
+    return apply_image_adjustments(imagen, ajuste if es_del_libro(numero) else None, proporcion)
 
 
 def abrir_como_pagina(ruta, dpi):
@@ -115,13 +115,14 @@ class ConversorPorBloques:
     """
     BLOQUES_EN_MEMORIA = 5
     
-    def __init__(self, documento, total, dpi, ajuste):
+    def __init__(self, documento, total, dpi, ajuste, proporcion=PROPORCION_PAGINA):
         self.documento, self.total, self.dpi, self.ajuste = documento, total, dpi, ajuste
+        self.proporcion = proporcion
         self.bloques = OrderedDict()
     
     def __call__(self, numero):
         if not es_del_libro(numero):
-            return ubicar(self.documento.convertir([numero], self.dpi)[numero], numero, None)
+            return ubicar(self.documento.convertir([numero], self.dpi)[numero], numero, None, self.proporcion)
         bloque = (numero - 1) // BLOQUE
         if bloque in self.bloques:
             self.bloques.move_to_end(bloque)
@@ -132,4 +133,4 @@ class ConversorPorBloques:
             )
             if len(self.bloques) > self.BLOQUES_EN_MEMORIA:
                 self.bloques.popitem(last=False)
-        return apply_image_adjustments(self.bloques[bloque][numero], self.ajuste)
+        return apply_image_adjustments(self.bloques[bloque][numero], self.ajuste, self.proporcion)

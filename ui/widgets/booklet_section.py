@@ -1,10 +1,12 @@
 """
 Widget para la sección de opciones de booklet
 """
+import math
+
 from PySide6.QtWidgets import QComboBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, QStyle, QToolButton, QVBoxLayout
 from PySide6.QtCore import QSize, Signal
 
-from core.formatos import ARMADOS, HOJAS_LIBRO, clave_armado, nombre_libro, patrones
+from core.formatos import ARMADOS, HOJAS_LIBRO, clave_armado, medida_libro, nombre_libro, patrones
 from .format_diagram import FormatDiagram
 
 
@@ -79,8 +81,14 @@ class BookletSection(QGroupBox):
     def on_hoja_changed(self):
         """Ofrece los libros que da la hoja, y mantiene el elegido y su cuadernillo si se puede"""
         formatos, firma = HOJAS_LIBRO[self.get_hoja()].formatos, self.get_firma()
-        # Si esa hoja no lo da, el más parecido: la A3 no da A8, ni la A4 da A4
-        parecido = min(range(len(formatos)), key=lambda i: abs(int(formatos[i][1]) - int(self.formato[1])))
+        # Si esa hoja no lo da, el más parecido: primero que esté igual de parado, y después por tamaño
+        ancho, alto = medida_libro(self.formato)
+        
+        def diferencia(i):
+            otro_ancho, otro_alto = medida_libro(formatos[i])
+            return (otro_ancho > otro_alto) != (ancho > alto), abs(math.log(otro_ancho * otro_alto / (ancho * alto)))
+        
+        parecido = min(range(len(formatos)), key=diferencia)
         self._llenar(self.type_combo, [nombre_libro(f) for f in formatos], parecido)
         self.actualizar_opciones_patron(firma)
         self._avisar()
@@ -110,7 +118,7 @@ class BookletSection(QGroupBox):
         return self.hoja_combo.currentData()
     
     def get_formato(self):
-        """Retorna el tamaño del libro: A4, A5, A6, A7 o A8"""
+        """Retorna el tamaño del libro: uno de los formatos de la hoja (ver formatos.py)"""
         return HOJAS_LIBRO[self.get_hoja()].formatos[self.type_combo.currentIndex()]
     
     def get_patrones(self):

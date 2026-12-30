@@ -22,7 +22,7 @@ from core.booklet_builder import (
 )
 from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
 from core.image_utils import pisa_alguno, se_puede_abrir
-from core.formatos import HOJAS_LIBRO
+from core.formatos import HOJAS_LIBRO, medida_cara, proporcion
 from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
@@ -288,7 +288,7 @@ class MainWindow(QMainWindow):
             self.fuente.deleteLater()
         self.fuente = FuentePaginas(
             self.trabajos, Documento(file_path, self.archivos_extra), total_pages, CALIDADES[self.calidad].dpi_paginas,
-            self.adjustment_config, self
+            self.adjustment_config, self, self.proporcion_pagina()
         )
         visor = self.preview_section.viewer
         visor.fuente = self.fuente
@@ -518,6 +518,8 @@ class MainWindow(QMainWindow):
     
     def on_booklet_options_changed(self):
         """Manejador cuando cambian las opciones de booklet"""
+        if self.fuente:
+            self.fuente.set_proporcion(self.proporcion_pagina())
         self.output_section.set_lleva_corte(self.booklet_section.lleva_corte())
         self.actualizar_contador_paginas()
         self.update_preview()
@@ -934,14 +936,19 @@ class MainWindow(QMainWindow):
         """Muestra u oculta la vista previa"""
         self.preview_section.set_preview_enabled(checked)
 
+    def proporcion_pagina(self):
+        """Forma de las páginas del libro elegido: alto / ancho"""
+        return proporcion(self.booklet_section.get_formato())
+    
     def paginas_base(self):
         """Páginas del libro original; sin PDF, páginas vacías o ninguna si solo hay tapas"""
+        tamano = (420, round(420 * self.proporcion_pagina()))
         if self.fuente:
-            return [PaginaPdf(i, (420, 594)) for i in range(1, self.fuente.total + 1)]
+            return [PaginaPdf(i, tamano) for i in range(1, self.fuente.total + 1)]
         if self.tapas_en_libro() and self.blank_insertion_config.tiene_contenido_propio():
             return []
         cantidad = self.preview_section.sheet_viewer.get_manual_page_count()
-        return [Image.new("RGB", (420, 594), "white") for _ in range(cantidad)]
+        return [Image.new("RGB", tamano, "white") for _ in range(cantidad)]
     
     def prepare_pages_for_booklet(self):
         """Arma el libro completo para las vistas. Retorna (páginas, cantidad sin el relleno)"""
@@ -950,11 +957,12 @@ class MainWindow(QMainWindow):
     def crear_cara_recordada(self, config, cara, size):
         """Genera una tapa, o reusa la anterior si no cambió nada"""
         archivos = [config.get("archivo"), *((config.get("plantilla") or {}).get(c) for c in IMAGENES_PLANTILLA)]
+        medida = medida_cara(self.booklet_section.get_formato())
         clave = json.dumps([
-            config, size, [os.path.getmtime(a) if a and os.path.exists(a) else None for a in archivos]
+            config, size, medida, [os.path.getmtime(a) if a and os.path.exists(a) else None for a in archivos]
         ])
         if self.tapas_recordadas.get(cara, (None,))[0] != clave:
-            self.tapas_recordadas[cara] = (clave, crear_cara(config, cara, size))
+            self.tapas_recordadas[cara] = (clave, crear_cara(config, cara, size, medida))
         return self.tapas_recordadas[cara][1]
     
     def on_sheet_preview_requested(self, is_simulated):

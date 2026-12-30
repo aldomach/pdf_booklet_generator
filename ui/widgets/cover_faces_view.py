@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QGraphicsView, QGraphicsScene
 from PySide6.QtCore import Qt, Signal, QPointF, QRectF
 from PySide6.QtGui import QColor, QPainter, QPen, QTransform
 
-from core.cover_templates import MEDIDA_CARA
+from core.cover_templates import MEDIDA_A4
 
 TITULOS = {"contratapa": "Contratapa", "lomo": "Lomo", "tapa": "Tapa"}  # De izquierda a derecha
 SEPARACION = 12  # mm entre las caras cuando no hay lomo
@@ -30,7 +30,7 @@ class CoverFacesView(QGraphicsView):
         self.marcos = {}
         self.arrastre = None
     
-    def mostrar(self, caras, elegida):
+    def mostrar(self, caras, elegida, medida=MEDIDA_A4):
         """
         Redibuja la vista.
         
@@ -39,18 +39,19 @@ class CoverFacesView(QGraphicsView):
                    "sobrante": None o (QPixmap, QTransform en mm dentro de la cara)}.
                    El lomo es opcional y trae además "ancho" en mm, a escala de una A4
             elegida: Cara que se está editando
+            medida: Forma de la página (ver formatos.medida_cara)
         """
         self.scene().clear()
         self.marcos = {}
         x = 0
         for cara in TITULOS:
             if cara in caras:
-                ancho = caras[cara].get("ancho", MEDIDA_CARA[0])
-                self.marcos[cara] = QRectF(x, 0, ancho, MEDIDA_CARA[1])
+                ancho = caras[cara].get("ancho", medida[0])
+                self.marcos[cara] = QRectF(x, 0, ancho, medida[1])
                 x += ancho
             else:
                 x += SEPARACION
-        area = QRectF(-10, -ALTO_TITULO - 5, x + 20, MEDIDA_CARA[1] + ALTO_TITULO + 15)
+        area = QRectF(-10, -ALTO_TITULO - 5, x + 20, medida[1] + ALTO_TITULO + 15)
         if area != self.sceneRect():
             self.setSceneRect(area)
             self.fitInView(area, Qt.AspectRatioMode.KeepAspectRatio)

@@ -12,7 +12,8 @@ from config.blank_insertion import BlankInsertionConfig
 from PySide6.QtGui import QColor
 from core.barcodes import CODIGO_G, CODIGO_L, barras_ean13, normalizar_isbn
 from core import cover_templates, pdf_to_images
-from core.cover_sheet import ESCALA_FORMATO, agregar_hoja_lomo, anchos_lomo, crear_pliego_tapa, hojas_posibles
+from core.cover_sheet import agregar_hoja_lomo, anchos_lomo, crear_pliego_tapa, hojas_posibles
+from core.formatos import HOJAS_LIBRO, medida_cara, medida_libro, proporcion
 from core.image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments, escala_para
 from core.print_shop import crear_pdf_grafica
 from core.pdf_utils import marcar_pagina
@@ -247,7 +248,10 @@ class TestPliego(unittest.TestCase):
         self.salida = os.path.join(self.carpeta, "pliego.pdf")
     
     def test_medidas_reales(self):
-        for formato, escala in ESCALA_FORMATO.items():
+        for formato in dict.fromkeys(f for hoja in HOJAS_LIBRO.values() for f in hoja.formatos):
+            ancho_cara, alto_cara = (lado / PUNTOS_POR_MM for lado in medida_libro(formato))
+            for cara, color in (("tapa", "red"), ("contratapa", "blue")):
+                Image.new("RGB", (400, round(400 * proporcion(formato))), color).save(self.config[cara]["archivo"])
             for borde in (0, 12 if formato == "A4" else 15):
                 with self.subTest(formato=formato, borde=borde):
                     self.config["lomo"]["borde"] = borde
@@ -258,17 +262,19 @@ class TestPliego(unittest.TestCase):
                         sum(1 for p in medio if max(abs(a - b) for a, b in zip(p, color)) < 90) * 25.4 / 100
                         for color in ((0, 0, 255), (0, 255, 0), (255, 0, 0))
                     ]
-                    for medido, esperado in zip(anchos, (210 * escala + borde, 10, 210 * escala + borde)):
+                    for medido, esperado in zip(anchos, (ancho_cara + borde, 10, ancho_cara + borde)):
                         self.assertAlmostEqual(medido, esperado, delta=0.8)
                     columna = [hoja.getpixel((int(hoja.width * 0.5 + 12 * 100 / 25.4), y)) for y in range(hoja.height)]
                     alto = sum(1 for p in columna if p[0] > 160 and p[1] < 90) * 25.4 / 100
-                    self.assertAlmostEqual(alto, 297 * escala + 2 * borde, delta=0.8)
+                    self.assertAlmostEqual(alto, alto_cara + 2 * borde, delta=0.8)
     
     def test_hojas(self):
         claves = lambda *a: [hoja[0] for hoja in hojas_posibles(*a)]
         self.assertEqual(claves("A5", 5), ["oficio", "a3"])
         self.assertEqual(claves("A6", 5), ["a4", "oficio", "a3"])
         self.assertEqual(claves("A5", 5, 15), ["a3"])
+        self.assertEqual(claves("1/4 carta", 5), ["carta", "oficio", "doblecarta", "a3"])
+        self.assertEqual(claves("1/2 carta", 5), ["doblecarta", "a3"])
         self.assertEqual(claves("A4", 5), ["a3mas"])  # Solo se ofrece si no hay otra
         self.config["lomo"].update(ancho=60, borde=30)
         with self.assertRaises(ValueError):
@@ -304,6 +310,35 @@ class TestGrafica(unittest.TestCase):
             for imagen, lejos in ((imagenes[0], sangrado), (imagenes[1], -margen if margen else sangrado)):
                 rojos = sum(1 for x in range(imagen.width) if es((255, 0, 0), imagen, x, imagen.height / 2))
                 self.assertAlmostEqual(rojos / por_mm, 148.5 + 2 * lejos, delta=1)
+
+
+class TestOtrasFormas(unittest.TestCase):
+    """Tapas de libros que no tienen la forma de una A4"""
+    
+    def setUp(self):
+        self.carpeta = carpeta_temporal(self)
+        self.foto = os.path.join(self.carpeta, "foto.png")
+        Image.new("RGB", (900, 900), "red").save(self.foto)
+    
+    def test_llenan_la_pagina(self):
+        for formato in ("1/2 carta", "1/4 carta", "1/4 oficio", "A6 apaisado"):
+            for plantilla in cover_templates.PLANTILLAS:
+                with self.subTest(formato=formato, plantilla=plantilla):
+                    datos = {"plantilla": plantilla, "titulo": "Título", "autor": "Autor", "imagen": self.foto, "color_fondo": "#102030"}
+                    imagen, _, entra = cover_templates.componer_cara(datos, "tapa", medida_cara(formato))
+                    self.assertTrue(entra)
+                    self.assertAlmostEqual(imagen.height() / imagen.width(), proporcion(formato), delta=0.002)
+                    # Lo que llega hasta el borde en la A4 sigue llegando
+                    for x in (1, imagen.width() - 2):
+                        for y in (1, imagen.height() - 2):
+                            self.assertNotEqual(imagen.pixelColor(x, y).name(), "#ffffff")
+                    if plantilla == "imagen":
+                        self.assertEqual(imagen.pixelColor(1, 1).name(), "#ff0000")
+                        self.assertEqual(imagen.pixelColor(imagen.width() - 2, imagen.height() - 2).name(), "#ff0000")
+    
+    def test_no_cambia_lo_de_siempre(self):
+        for formato in ("A4", "A5", "A6", "A7", "A8"):
+            self.assertEqual(medida_cara(formato), (210, 297))
 
 
 if __name__ == "__main__":

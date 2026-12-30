@@ -12,6 +12,7 @@ def pdf_to_images(pdf_path, dpi=150):
     return convert_from_path(pdf_path, dpi=dpi)
 
 
+from .formatos import MEDIDA_A4
 from .image_transform_utils import apply_image_adjustments
 from .pdf_loader import PaginaPdf
 
@@ -217,7 +218,7 @@ def apply_module_insertions(pages, modules):
     return resultado
 
 
-def crear_cara(config, cara, size=(595, 842)):
+def crear_cara(config, cara, size=(595, 842), medida=MEDIDA_A4):
     """
     Crea la imagen de la tapa o la contratapa, ya ubicada en su página.
     
@@ -225,13 +226,14 @@ def crear_cara(config, cara, size=(595, 842)):
         config: Configuración de la cara; puede usar una plantilla o un archivo
         cara: "tapa" o "contratapa"
         size: Tamaño de la página blanca que se usa si no hay contenido
+        medida: Forma de la página (ver formatos.medida_cara)
     """
     from .image_utils import open_cover_image
     from .cover_templates import generar_cara
     from config.blank_insertion import usa_plantilla
     
     if usa_plantilla(config):
-        return generar_cara(config["plantilla"], cara)
+        return generar_cara(config["plantilla"], cara, medida)
     
     imagen = None
     if config.get("archivo"):
@@ -242,7 +244,7 @@ def crear_cara(config, cara, size=(595, 842)):
         )
     if imagen is None:
         return Image.new("RGB", size, "white")
-    return apply_image_adjustments(imagen, config.get("adjustment"))
+    return apply_image_adjustments(imagen, config.get("adjustment"), medida[1] / medida[0])
 
 
 def add_cover_pages(pages, tapa_config, contratapa_config, crear=crear_cara):
