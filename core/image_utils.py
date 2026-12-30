@@ -6,7 +6,7 @@ import logging
 from functools import lru_cache
 
 from pdf2image import convert_from_path, pdfinfo_from_path
-from PIL import Image
+from PIL import Image, ImageOps
 from reportlab import rl_config
 from reportlab.lib.utils import ImageReader
 
@@ -74,6 +74,26 @@ def _contar_paginas(archivo, _modificado):
     return pdfinfo_from_path(archivo)["Pages"]
 
 
+def se_puede_abrir(archivo):
+    """Indica si un PDF o una imagen existe y se puede leer"""
+    try:
+        if archivo.lower().endswith(".pdf"):
+            return contar_paginas_pdf(archivo) > 0
+        with Image.open(archivo):
+            return True
+    except Exception as e:
+        logging.error(f"No se puede abrir {archivo}: {e}")
+        return False
+
+
+def pisa_alguno(rutas, protegidas):
+    """Indica si guardar en alguna de las rutas reemplazaría un archivo protegido"""
+    def normal(ruta):
+        return os.path.normcase(os.path.realpath(ruta))
+    
+    return bool({normal(r) for r in rutas} & {normal(r) for r in protegidas if r})
+
+
 def abrir_pagina_pdf(archivo, numero, dpi):
     """Convierte una sola página de un PDF (desde 1). Recuerda las últimas que se usaron"""
     return _convertir_pagina(archivo, os.path.getmtime(archivo), numero, dpi).copy()
@@ -105,7 +125,9 @@ def open_cover_image(archivo, use_last=False, page_number=1):
             numero = total if use_last else max(1, min(page_number, total))
             return abrir_pagina_pdf(archivo, numero, dpi=150)
         else:
-            return Image.open(archivo)
+            with Image.open(archivo) as imagen:
+                # Respetar la orientación de las fotos de celular
+                return ImageOps.exif_transpose(imagen)
     except Exception as e:
         logging.error("Error al cargar %s: %s", archivo, e)
     return None

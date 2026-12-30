@@ -19,7 +19,8 @@ from core.booklet_builder import (
     CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, comparar_patrones, contar_paginas, guardar_libro, preparar_paginas
 )
 from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
-from core.page_ranges import escribir_rangos
+from core.image_utils import pisa_alguno, se_puede_abrir
+from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
 from ui.background import Trabajos
@@ -55,6 +56,7 @@ class MainWindow(QMainWindow):
         # Configuración de ajustes (Rotación, Scale, Flip)
         self.adjustment_config = dict(SIN_AJUSTES)
         self.ruta_proyecto = None
+        self.pdf_faltante = None  # El del proyecto abierto, si no se encontró
         self.archivos_extra = []  # De donde se insertan páginas (ver pdf_loader.Documento)
         self.total_paginas_final = 0
         self.tapas_recordadas = {}
@@ -268,7 +270,9 @@ class MainWindow(QMainWindow):
     def on_file_selected(self, file_path, total_pages):
         """Manejador cuando se selecciona un archivo"""
         self.file_path = file_path
+        self.pdf_faltante = None
         self.total_paginas_original = total_pages
+        self.releer_exclusion()
         self.adjustment_config = dict(SIN_AJUSTES)
         
         # Nada se convierte todavía: cada vista pide lo que muestra
@@ -286,6 +290,22 @@ class MainWindow(QMainWindow):
         self.preview_section.sheet_viewer.set_file_status(True, total_pages)
         self.update_preview()
         self.olvidar_cambios()
+    
+    def cerrar_pdf(self):
+        """Deja la ventana sin PDF abierto"""
+        self.pdf_section.cerrar()
+        self.file_path, self.total_paginas_original = "", 0
+        if self.fuente:
+            self.fuente.cerrar()
+            self.fuente.deleteLater()
+        self.fuente = self.preview_section.viewer.fuente = None
+        self.preview_section.sheet_viewer.set_file_status(False)
+    
+    def releer_exclusion(self):
+        """Vuelve a calcular las páginas excluidas: "-1" es la última del PDF que está abierto"""
+        exclusion = self.pages_exclusion_config
+        if self.total_paginas_original and exclusion.exclusion_text.strip():
+            exclusion.excluded_pages = leer_rangos(exclusion.exclusion_text, self.total_paginas_original)[0]
     
     # Deshacer
     def estado_paginas(self):
@@ -538,7 +558,8 @@ class MainWindow(QMainWindow):
             self.blank_insertion_config.get_config_dict(), 
             self,
             formato=self.booklet_section.get_formato(),
-            paginas=self.total_paginas_final
+            paginas=self.total_paginas_final,
+            protegidos=self.archivos_protegidos()
         )
         if dlg.exec():
             self.blank_insertion_config.from_dict(dlg.result)
@@ -613,7 +634,11 @@ class MainWindow(QMainWindow):
             separar=seccion.is_split_enabled(), reverso_al_reves=seccion.is_reverse_order_enabled(),
             grafica=seccion.get_grafica(), nitido=seccion.check_nitido.isChecked()
         )
-        if not sobrescribir and not self.elegir_salida(salida):
+        if not self.confirmar_faltantes():
+            return
+        # Aunque se pida sobrescribir, los archivos que usa el libro no se tocan
+        preguntar = not sobrescribir or pisa_alguno(salida.archivos(), self.archivos_protegidos())
+        if preguntar and not self.elegir_salida(salida):
             return
         
         abrir = seccion.should_open_pdf()
@@ -643,6 +668,23 @@ class MainWindow(QMainWindow):
             terminar, fallar, al_cancelar=lambda: seccion.set_generando(False)
         )
     
+    def archivos_protegidos(self):
+        """Los que usa el libro, aunque estén desactivados: nunca se escriben"""
+        return [self.file_path, *(lugar[clave] for lugar, clave in self.blank_insertion_config.archivos())]
+    
+    def confirmar_faltantes(self):
+        """Si falta algún archivo del libro, pregunta si generarlo igual. Retorna False para no seguir"""
+        faltan = [ruta for ruta in self.blank_insertion_config.archivos_del_libro(
+            self.pages_section.is_covers_enabled(), self.pages_section.is_modules_enabled()
+        ) if not se_puede_abrir(ruta)]
+        if not faltan:
+            return True
+        return QMessageBox.question(
+            self, "Faltan archivos",
+            "No se pueden abrir estos archivos:\n" + "\n".join(faltan) + "\n\n¿Generar el libro igual, sin ellos?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No
+        ) == QMessageBox.StandardButton.Yes
+    
     def elegir_salida(self, salida):
         """
         Si alguno de los archivos ya existe, pregunta con qué nombre guardar el libro; los demás
@@ -663,11 +705,15 @@ class MainWindow(QMainWindow):
             return False
         salida.libro = elegido if elegido.lower().endswith(".pdf") else elegido + ".pdf"
         # El original nunca se toca
-        original = os.path.normcase(os.path.abspath(self.file_path))
-        if original in (os.path.normcase(os.path.abspath(ruta)) for ruta in [salida.libro, *salida.archivos()]):
-            QMessageBox.warning(self, "Advertencia", "Ese es el PDF original. Elegí otro nombre.")
+        if pisa_alguno([salida.libro, *salida.archivos()], self.archivos_protegidos()):
+            QMessageBox.warning(self, "Advertencia", "Se reemplazaría un archivo que usa el libro. Elegí otro nombre.")
             return False
-        return True
+        # Por el nombre elegido ya preguntó Windows; por los que lo acompañan, no
+        existen = [os.path.basename(r) for r in salida.archivos() if r != salida.libro and os.path.exists(r)]
+        return not existen or QMessageBox.question(
+            self, "Ya existen", "Con ese nombre también se reemplazan:\n" + "\n".join(existen) + "\n\n¿Reemplazarlos?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No
+        ) == QMessageBox.StandardButton.Yes
     
     # Guardar y abrir configuraciones y proyectos
     def reunir_opciones(self, con_archivos):
@@ -684,8 +730,8 @@ class MainWindow(QMainWindow):
             "numbering": self.page_numbering_config.to_dict(),
             "pages_exclusion": self.pages_exclusion_config.to_dict()
         }
-        if con_archivos and self.file_path:
-            datos["archivo"] = os.path.abspath(self.file_path)
+        if con_archivos and (self.file_path or self.pdf_faltante):
+            datos["archivo"] = os.path.abspath(self.file_path) if self.file_path else self.pdf_faltante
         return datos
     
     def aplicar_opciones(self, datos):
@@ -695,6 +741,7 @@ class MainWindow(QMainWindow):
         self.blank_insertion_config.from_dict(datos.get("blank_insertion", {}))
         self.page_numbering_config.from_dict(datos.get("numbering", {}))
         self.pages_exclusion_config.from_dict(datos.get("pages_exclusion", {}))
+        self.releer_exclusion()
         self.pages_section.set_modules_enabled(datos.get("modules_enabled", False))
         self.pages_section.set_covers_enabled(datos.get("covers_enabled", False))
         self.pages_section.set_exclusion_enabled(datos.get("exclusion_enabled", False))
@@ -780,19 +827,20 @@ class MainWindow(QMainWindow):
             return
         
         carpeta, faltan = os.path.dirname(os.path.abspath(ruta)), []
+        self.pdf_faltante = None
         if datos.get("archivo"):
             pdf = buscar_archivo(datos["archivo"], carpeta)
             if not pdf or not self.pdf_section.abrir(pdf):
                 faltan.append(datos["archivo"])
+                self.cerrar_pdf()  # Que no parezca que el proyecto es del PDF que estaba abierto
+                self.pdf_faltante = datos["archivo"]
         self.aplicar_opciones(datos)
         for lugar, clave in self.blank_insertion_config.archivos():
             encontrado = buscar_archivo(lugar[clave], carpeta)
-            if not encontrado:
-                faltan.append(lugar[clave])
-            lugar[clave] = encontrado
-        self.blank_insertion_config.modules = [
-            m for m in self.blank_insertion_config.modules if m.get("archivo", True)
-        ]
+            if encontrado:
+                lugar[clave] = encontrado
+            else:
+                faltan.append(lugar[clave])  # La ruta queda: así no se pierde al guardar el proyecto
         self.update_preview()
         self.olvidar_cambios()
         self.set_ruta_proyecto(ruta)

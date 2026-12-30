@@ -92,6 +92,22 @@ class TestPlantillas(unittest.TestCase):
                     cambiaron = {c for c in vacias if ImageChops.difference(vacias[c], nuevas[c]).getbbox()}
                     self.assertEqual(cambiaron, {cara}, f"{plantilla}: {dato}")
     
+    def test_foto_de_celular_como_tapa(self):
+        """Las fotos verticales se guardan acostadas, con una marca que dice cómo girarlas"""
+        from core.pdf_utils import crear_cara
+        from ui.dialogs import BlankInsertionDialog
+        foto = os.path.join(carpeta_temporal(self), "foto.jpg")
+        imagen = Image.new("RGB", (400, 300), "blue")
+        exif = imagen.getexif()
+        exif[274] = 6
+        imagen.save(foto, exif=exif)
+        for nombre, pagina in (
+            ("libro", crear_cara({"archivo": foto}, "tapa")),
+            ("ventana", BlankInsertionDialog({"tapa": {"archivo": foto, "origen": "archivo"}})._pagina("tapa"))
+        ):
+            x0, y0, x1, y1 = ImageChops.invert(pagina.convert("L").point(lambda v: 255 if v > 200 else 0)).getbbox()
+            self.assertGreater(y1 - y0, x1 - x0, nombre)
+    
     def test_miniatura_derecha_en_el_lomo(self):
         """Con el libro parado, la foto del lomo tiene que quedar derecha en los dos sentidos"""
         foto = os.path.join(carpeta_temporal(self), "foto.png")

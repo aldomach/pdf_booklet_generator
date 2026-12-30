@@ -128,6 +128,166 @@ class TestGenerar(PruebaVentana):
         self.assertIsNone(self.ventana.fuente)
 
 
+class TestNoPerderArchivos(PruebaVentana):
+    def opciones(self, **cambios):
+        seccion = self.ventana.output_section
+        seccion.set_opciones({**seccion.get_opciones(), **cambios})
+    
+    def responder(self, respuesta):
+        """Contesta las preguntas y las anota en self.preguntas"""
+        self.preguntas = []
+        return mock.patch.object(QMessageBox, "question", lambda *a: self.preguntas.append(a[2]) or respuesta)
+    
+    def poner_tapa(self, archivo):
+        self.ventana.blank_insertion_config.tapa.update(archivo=archivo, origen="archivo")
+        self.ventana.pages_section.set_covers_enabled(True)
+        self.ventana.update_preview()
+    
+    def test_separar_no_toca_el_libro_entero(self):
+        self.ventana.pdf_section.abrir(self.pdf)
+        libro = self.ruta("libro_booklet.pdf")
+        open(libro, "w").write("de antes")
+        self.opciones(separar_caras=True)
+        for nitido in (False, True):
+            self.opciones(nitido=nitido)
+            self.generar(sobrescribir=True)
+            self.assertEqual(open(libro).read(), "de antes")
+            for cara in ("anverso", "reverso"):
+                self.assertEqual(len(PdfReader(self.ruta(f"libro_{cara}.pdf")).pages), 2)
+        self.assertEqual([n for n in os.listdir(self.carpeta) if n.endswith(".tmp")], [])
+    
+    def test_si_falla_no_quedan_restos(self):
+        self.ventana.pdf_section.abrir(self.pdf)
+        self.opciones(separar_caras=True)
+        with mock.patch("core.booklet_builder.separar_caras", side_effect=OSError("disco lleno")):
+            self.generar()
+        self.assertEqual(self.avisos[-1][0], "critical")
+        self.assertEqual([n for n in os.listdir(self.carpeta) if n.endswith(".tmp")], [])
+    
+    def test_no_pisa_los_archivos_que_usa(self):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        tapa = crear_pdf(self.carpeta, 1, "libro_tapa.pdf", rojo=True)
+        antes = open(tapa, "rb").read()
+        self.poner_tapa(tapa)
+        self.opciones(salida_tapas={"tapas": "aparte", "lomo_al_final": False})
+        self.assertTrue(v.output_section.son_tapas_aparte())
+        with self.elegir_para_guardar(self.ruta("libro.pdf")):
+            self.generar(sobrescribir=True)
+        self.assertEqual(self.avisos[-1][0], "warning")
+        with self.elegir_para_guardar(self.ruta("nuevo.pdf")):
+            self.generar(sobrescribir=True)
+        self.assertTrue(os.path.exists(self.ruta("nuevo_tapa.pdf")))
+        self.assertEqual(open(tapa, "rb").read(), antes)
+    
+    def test_el_pliego_no_pisa_el_original(self):
+        from ui.dialogs import BlankInsertionDialog
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        antes = open(self.pdf, "rb").read()
+        
+        def guardar_encima(dialogo):
+            dialogo.guardar_pliego()
+            return False
+        
+        with mock.patch.object(BlankInsertionDialog, "exec", guardar_encima), self.elegir_para_guardar(self.pdf):
+            v.abrir_config_tapas()
+        self.assertEqual(self.avisos[-1][0], "warning")
+        self.assertEqual(open(self.pdf, "rb").read(), antes)
+    
+    def test_pregunta_por_los_que_acompanan(self):
+        self.ventana.pdf_section.abrir(self.pdf)
+        self.generar()
+        grafica = self.ruta("nuevo_grafica.pdf")
+        open(grafica, "w").write("importante")
+        self.ventana.output_section.check_grafica.setChecked(True)
+        with self.elegir_para_guardar(self.ruta("nuevo.pdf")):
+            with self.responder(QMessageBox.StandardButton.No):
+                self.generar()
+            self.assertIn("nuevo_grafica.pdf", self.preguntas[0])
+            self.assertEqual(open(grafica).read(), "importante")
+            self.assertFalse(os.path.exists(self.ruta("nuevo.pdf")))
+            with self.responder(QMessageBox.StandardButton.Yes):
+                self.generar()
+        self.assertEqual(len(PdfReader(grafica).pages), 8)
+    
+    def test_proyecto_con_faltantes_conserva_las_rutas(self):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        tapa, extra, proyecto = self.ruta("tapa.png"), crear_pdf(self.carpeta, 2, "extra.pdf"), self.ruta("p.json")
+        Image.new("RGB", (50, 70), "red").save(tapa)
+        v.blank_insertion_config.modules = [{"archivo": extra, "pagina": 2}]
+        v.pages_section.set_modules_enabled(True)
+        self.poner_tapa(tapa)
+        with self.elegir_para_guardar(proyecto):
+            v.guardar_proyecto()
+        original = json.load(open(proyecto, encoding="utf-8"))
+        for ruta in (tapa, extra, self.pdf):
+            os.rename(ruta, ruta + ".guardado")
+        
+        otra = self.nueva_ventana()
+        otra.pdf_section.abrir(crear_pdf(self.carpeta, 3, "otro.pdf"))
+        with self.elegir_para_abrir(proyecto):
+            otra.abrir_proyecto()
+        self.assertEqual(otra.file_path, "")  # No queda abierto un PDF que no es del proyecto
+        esperar(otra)
+        otra.guardar_proyecto()
+        guardado = json.load(open(proyecto, encoding="utf-8"))
+        self.assertEqual(guardado["archivo"], original["archivo"])
+        self.assertEqual(guardado["blank_insertion"]["tapa"]["archivo"], tapa)
+        self.assertEqual(guardado["blank_insertion"]["modules"][0]["archivo"], extra)
+        
+        for ruta in (tapa, extra, self.pdf):
+            os.rename(ruta + ".guardado", ruta)
+        with self.elegir_para_abrir(proyecto):
+            otra.abrir_proyecto()
+        self.assertEqual(otra.file_path, original["archivo"])
+        self.assertEqual(otra.total_paginas_final, 12)  # 6 + 2 insertadas + tapas y sus blancas
+    
+    def test_excluir_la_ultima_en_otro_pdf(self):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        v.pages_exclusion_config.exclusion_text, v.pages_exclusion_config.excluded_pages = "2, -1", [2, 6]
+        v.pages_section.set_exclusion_enabled(True)
+        ruta = self.ruta("c.json")
+        with self.elegir_para_guardar(ruta):
+            v.guardar_configuracion()
+        diez = crear_pdf(self.carpeta, 10, "diez.pdf")
+        v.pdf_section.abrir(diez)
+        self.assertEqual(v.excluidas(), [2, 10])
+        otra = self.nueva_ventana()
+        otra.pdf_section.abrir(diez)
+        with self.elegir_para_abrir(ruta):
+            otra.abrir_configuracion()
+        self.assertEqual(otra.excluidas(), [2, 10])
+    
+    def test_avisa_si_falta_un_archivo(self):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        tapa, extra = self.ruta("tapa.png"), crear_pdf(self.carpeta, 2, "extra.pdf")
+        Image.new("RGB", (50, 70), "red").save(tapa)
+        v.blank_insertion_config.modules = [{"archivo": extra, "pagina": 2}]
+        v.pages_section.set_modules_enabled(True)
+        self.poner_tapa(tapa)
+        os.remove(tapa)
+        os.remove(extra)
+        libro = self.ruta("libro_booklet.pdf")
+        with self.responder(QMessageBox.StandardButton.No):
+            self.generar()
+        self.assertIn("tapa.png", self.preguntas[0])
+        self.assertIn("extra.pdf", self.preguntas[0])
+        self.assertFalse(os.path.exists(libro))
+        with self.responder(QMessageBox.StandardButton.Yes):
+            self.generar()
+        self.assertTrue(os.path.exists(libro))
+        # Lo que está apagado no importa
+        v.pages_section.set_modules_enabled(False)
+        v.pages_section.set_covers_enabled(False)
+        with self.responder(QMessageBox.StandardButton.No):
+            self.generar(sobrescribir=True)
+        self.assertEqual(self.preguntas, [])
+
+
 class TestInsertar(PruebaVentana):
     def colores(self, imagenes):
         """Inicial del color del borde de cada página: r(ojo), a(zul) o b(lanco)"""

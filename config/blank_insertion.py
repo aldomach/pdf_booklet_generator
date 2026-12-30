@@ -105,6 +105,20 @@ class BlankInsertionConfig:
         lugares += [(modulo, "archivo") for modulo in self.modules]
         return [(datos, clave) for datos, clave in lugares if datos.get(clave)]
     
+    def archivos_del_libro(self, con_tapas, con_modulos):
+        """Rutas de los archivos que aparecen en el libro o en su pliego, según lo que esté activado"""
+        from core.cover_templates import elemento_imagen
+        
+        rutas = [modulo.get("archivo") for modulo in self.modules] if con_modulos else []
+        for nombre, cara in (("tapa", self.tapa), ("contratapa", self.contratapa), ("lomo", self.lomo)):
+            if not con_tapas or not cara.get("agregar"):
+                continue
+            if nombre != "lomo" and not usa_plantilla(cara):
+                rutas.append(cara.get("archivo"))
+            elif cara.get("plantilla") and elemento_imagen(cara["plantilla"], nombre):
+                rutas.append(cara["plantilla"].get("imagen"))
+        return list(dict.fromkeys(ruta for ruta in rutas if ruta))
+    
     def tiene_contenido_propio(self):
         """Indica si alguna de las caras activas usa un archivo o una plantilla"""
         return any(

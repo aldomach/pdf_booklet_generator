@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QRectF, QTimer
 from PySide6.QtGui import QColor, QFont, QPixmap
-from PIL import Image
+from PIL import Image, ImageOps
 
 from config.blank_insertion import LOMO_INICIAL, usa_plantilla
 from core.barcodes import normalizar_isbn
@@ -23,7 +23,7 @@ from core.cover_templates import (
     completar_datos,    componer_cara, componer_lomo, elemento_imagen, lugares_posibles, transformacion_imagen
 )
 from core.image_transform_utils import apply_image_adjustments
-from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf
+from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf, pisa_alguno
 from ui.widgets.cover_faces_view import CoverFacesView
 from ui.widgets.custom_widgets import pil_a_pixmap
 from ui.widgets.image_adjust_panel import ImageAdjustPanel
@@ -52,7 +52,11 @@ TEXTO_LEGIBLE_PT = 6
 class BlankInsertionDialog(QDialog):
     """Configura la tapa y la contratapa. Al aceptar, deja la configuración en self.result"""
 
-    def __init__(self, current_config=None, parent=None, formato="A5", paginas=0):
+    def __init__(self, current_config=None, parent=None, formato="A5", paginas=0, protegidos=()):
+        """
+        Args:
+            protegidos: Archivos que no se pueden pisar al guardar el pliego, como el PDF original
+        """
         super().__init__(parent)
         self.setWindowTitle("Tapa y contratapa")
         self.setMinimumSize(900, 600)
@@ -60,6 +64,7 @@ class BlankInsertionDialog(QDialog):
 
         cargar_plantillas()  # Para tomar las que se agregaron con la app abierta
         self.formato = formato
+        self.protegidos = list(protegidos)
         self.cantidad_paginas = paginas
         self.original_config = current_config or {}
         self.config = copy.deepcopy(self.original_config)
@@ -627,8 +632,8 @@ class BlankInsertionDialog(QDialog):
         try:
             if archivo.lower().endswith(".pdf"):
                 return contar_paginas_pdf(archivo)
-            imagen = Image.open(archivo)
-            imagen.load()
+            with Image.open(archivo) as original:
+                imagen = ImageOps.exif_transpose(original)  # Fotos de celular
             imagen.thumbnail((1600, 1600))  # Alcanza para la vista; el PDF usa la original
             self.imagenes[cara] = imagen
             return 1
@@ -731,6 +736,10 @@ class BlankInsertionDialog(QDialog):
             self, "Guardar pliego de tapa", "pliego_tapa.pdf", "Archivos PDF (*.pdf)"
         )
         if not archivo:
+            return
+        en_uso = [*self.protegidos, self.datos["imagen"], *(self.caras[cara]["archivo"] for cara in CARAS)]
+        if pisa_alguno([archivo], en_uso):
+            QMessageBox.warning(self, "Advertencia", "Ese archivo lo usa el libro. Elegí otro nombre.")
             return
         try:
             hoja = crear_pliego_tapa(self.armar_resultado(), self.formato, archivo)

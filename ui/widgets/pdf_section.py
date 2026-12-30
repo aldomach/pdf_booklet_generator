@@ -93,6 +93,15 @@ class PDFSection(QGroupBox):
         self.file_selected.emit(file_name, total)
         return True
     
+    def cerrar(self):
+        """Deja la sección sin ningún PDF"""
+        self.file_path = ""
+        self.total_paginas_original = 0
+        self.label.setText("Archivo:")
+        self.label.setToolTip("")
+        self.btn_adjust.setEnabled(False)
+        self.label_paginas_original.setText("Páginas originales: 0")
+    
     def get_file_path(self):
         """Retorna la ruta del archivo seleccionado"""
         return self.file_path

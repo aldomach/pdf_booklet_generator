@@ -37,6 +37,12 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
 ### Corregido
+- Generar anverso y reverso por separado ya no borra el libro entero que existía
+- Nunca se pisa un archivo que usa el libro, y se pregunta antes de reemplazar los que lo acompañan
+- Un proyecto con archivos que faltan conserva sus rutas al guardarlo, y no toma el PDF que estaba abierto
+- Excluir `-1` saca la última página del PDF abierto, también al cambiar de PDF
+- Las fotos verticales de celular salen derechas como tapa
+- Si falta la tapa o un archivo insertado, se avisa antes de generar
 - Los PDF con páginas recortadas se ven como en cualquier visor, sin lo que el recorte oculta
 - Los números de página salen derechos en A7 y A8
 - Los rangos como `-5:-1` (las últimas cinco) no funcionaban

@@ -281,8 +281,8 @@ def _crear_libro(documento, ajuste, opciones, salida, avance, vectorial=None):
             registro.clear()
     
     paginas = PaginasBajoDemanda(paginas, conseguir)
-    dibujar_hojas(paginas, reales, opciones, salida.libro)
-    terminar(salida.libro)
+    dibujar_hojas(paginas, reales, opciones, salida.armado)
+    terminar(salida.armado)
     if salida.grafica:
         crear_pdf_grafica(
             paginas, reales, preparar_numeracion(opciones, paginas), opciones.formato, salida.ruta_grafica, *salida.grafica
@@ -334,6 +334,14 @@ class SalidaLibro:
     def rutas_caras(self):
         return self._junto_al_libro("_anverso.pdf"), self._junto_al_libro("_reverso.pdf")
     
+    @property
+    def armado(self):
+        """
+        Dónde se arma el libro. Para separar las caras se usa un archivo de paso: el libro entero
+        puede existir de antes, y no hay que tocarlo.
+        """
+        return self.libro + ".tmp" if self.separar else self.libro
+    
     def archivos(self):
         """Todos los que van a quedar guardados, primero el libro"""
         return [
@@ -352,8 +360,17 @@ def guardar_libro(documento, ajuste, opciones, config_tapas, salida, avance):
     Returns:
         Mensaje para el usuario
     """
+    try:
+        return _guardar_libro(documento, ajuste, opciones, config_tapas, salida, avance)
+    finally:
+        # Si se canceló o falló, no dejar el archivo de paso
+        if salida.separar and os.path.exists(salida.armado):
+            os.remove(salida.armado)
+
+
+def _guardar_libro(documento, ajuste, opciones, config_tapas, salida, avance):
     nombre = os.path.basename
-    libro = salida.libro
+    libro = salida.armado
     aviso = crear_libro(documento, ajuste, opciones, salida, avance)
     avance(0, 0)
     
