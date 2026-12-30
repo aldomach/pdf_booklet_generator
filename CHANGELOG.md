@@ -10,6 +10,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Paletas de colores para las tapas: 15 incluidas, se pueden guardar propias y volver a los colores del diseño
+- En la ventana de tapas, una barra permite agrandar los controles o la vista; se recuerda el tamaño
+- Cada tapa recuerda las imágenes que usó, con su ajuste, para alternar entre ellas
 - Buscar en internet encuentra libros aunque estén mal escritos, con botones para marcar o desmarcar todo y la opción "Es otro libro", que borra los datos ya cargados
 - Buscar en internet también trae imágenes de tapa, foto y biografía del autor (Wikipedia en español), y elige por cada cara si se crea con plantilla o usa la imagen completa. Las imágenes quedan en `Imágenes/PDF Booklet`
 - Aviso si la imagen de una tapa es chica para el tamaño del libro
@@ -81,6 +84,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - El PDF final pesa cerca de un 20 % menos, con el mismo dibujo
 
 ### Cambiado
+- Ventana principal: el archivo PDF ocupa un renglón a todo el ancho, y "Crear PDF" pasa abajo, también a lo ancho
 - `pypdf` reemplaza a `PyPDF2`, que ya no tiene mantenimiento; los libros salen iguales
 
 ### Eliminado

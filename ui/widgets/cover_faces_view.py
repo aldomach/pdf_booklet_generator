@@ -25,7 +25,7 @@ class CoverFacesView(QGraphicsView):
         self.setBackgroundBrush(QColor("#404040"))
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setMinimumSize(420, 330)
+        self.setMinimumSize(260, 330)
         
         self.marcos = {}
         self.arrastre = None

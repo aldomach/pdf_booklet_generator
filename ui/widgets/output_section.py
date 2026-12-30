@@ -41,25 +41,22 @@ class OutputSection(QGroupBox):
         self.border_checkbox.toggled.connect(lambda _: self.lines_changed.emit())
         row_lines.addWidget(self.border_checkbox)
 
-        row_lines.addStretch()
-        layout.addLayout(row_lines)
+        row_lines.addSpacing(20)
         
-        # Fila 2: Checkbox Anverso/Reverso
+        # Caras por separado
         self.anverso_reverso_checkbox = QCheckBox("Anverso y reverso por separado")
         self.anverso_reverso_checkbox.setChecked(False)
         self.anverso_reverso_checkbox.toggled.connect(self.on_anverso_reverso_toggled)
-        fila_caras = QHBoxLayout()
-        fila_caras.addWidget(self.anverso_reverso_checkbox)
-        
-        # Fila 3: Checkbox Reverso Inverso
+        row_lines.addWidget(self.anverso_reverso_checkbox)
         self.reverso_inverso_checkbox = QCheckBox("Reverso en orden inverso")
         self.reverso_inverso_checkbox.setChecked(True)  # Solo cuenta si se separan las caras
         self.reverso_inverso_checkbox.setEnabled(False)
-        fila_caras.addWidget(self.reverso_inverso_checkbox)
-        fila_caras.addStretch()
-        layout.addLayout(fila_caras)
+        row_lines.addWidget(self.reverso_inverso_checkbox)
+        row_lines.addStretch()
+        layout.addLayout(row_lines)
         
-        # Tapas: dónde se guardan. Las filas se muestran solo cuando hacen falta
+        # Fila 2, tapas: dónde se guardan. Cada opción se muestra solo cuando hace falta
+        linea_tapas = QHBoxLayout()
         self.fila_tapas = QWidget()
         row_tapas = QHBoxLayout(self.fila_tapas)
         row_tapas.setContentsMargins(0, 0, 0, 0)
@@ -70,10 +67,10 @@ class OutputSection(QGroupBox):
         self.combo_tapas.setToolTip("El pliego lleva contratapa, lomo (si lo agregaste) y tapa en una sola hoja")
         self.combo_tapas.currentIndexChanged.connect(self.on_tapas_changed)
         row_tapas.addWidget(self.combo_tapas, 1)
-        layout.addWidget(self.fila_tapas)
+        linea_tapas.addWidget(self.fila_tapas, 1)
         
         self.check_lomo = QCheckBox("Lomo solo, en una hoja al final del mismo PDF")
-        layout.addWidget(self.check_lomo)
+        linea_tapas.addWidget(self.check_lomo)
         
         self.fila_hoja = QWidget()
         row_hoja = QHBoxLayout(self.fila_hoja)
@@ -85,15 +82,16 @@ class OutputSection(QGroupBox):
             lambda: self.hoja_changed.emit(self.combo_hoja.currentData())
         )
         row_hoja.addWidget(self.combo_hoja, 1)
-        layout.addWidget(self.fila_hoja)
-        # PDF para gráfica
-        fila_grafica = QHBoxLayout()
+        linea_tapas.addWidget(self.fila_hoja, 1)
+        layout.addLayout(linea_tapas)
+        
+        # Fila 3: PDF para gráfica, otras opciones y botón Generar
+        row_bottom = QHBoxLayout()
         self.check_grafica = QCheckBox("Además, PDF para gráfica")
         self.check_grafica.setToolTip(
             "Las páginas sueltas y en orden, a tamaño final, con sangrado y marcas de corte"
         )
-        fila_grafica.addWidget(self.check_grafica)
-        fila_grafica.addStretch()
+        row_bottom.addWidget(self.check_grafica)
         self.medidas_grafica = QWidget()
         fila_medidas = QHBoxLayout(self.medidas_grafica)
         fila_medidas.setContentsMargins(0, 0, 0, 0)
@@ -110,13 +108,9 @@ class OutputSection(QGroupBox):
             fila_medidas.addWidget(spin)
         self.medidas_grafica.hide()
         self.check_grafica.toggled.connect(self.medidas_grafica.setVisible)
-        fila_grafica.addWidget(self.medidas_grafica)
-        layout.addLayout(fila_grafica)
+        row_bottom.addWidget(self.medidas_grafica)
         self.hay_tapas = self.hay_lomo = False
         self._mostrar_filas_tapas()
-        
-        # Fila 4: Abrir PDF + Botón Generar
-        row_bottom = QHBoxLayout()
         
         self.open_checkbox = QCheckBox("Abrir PDF")
         self.open_checkbox.setChecked(True)

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QMessageBox, QApplication
 )
 from PySide6.QtGui import QDesktopServices, QAction, QActionGroup, QGuiApplication
-from PySide6.QtCore import QUrl, Qt, QSettings, QTimer
+from PySide6.QtCore import QUrl, Qt, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
 from config.blank_insertion import IMAGENES_PLANTILLA, libro_de
@@ -26,6 +26,7 @@ from core.formatos import HOJAS_LIBRO
 from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
+from ui import preferencias
 from ui.background import Trabajos
 from ui.page_source import ColaVisible, FuentePaginas
 from ui.dialogs.parts_dialog import PartsDialog
@@ -66,7 +67,7 @@ class MainWindow(QMainWindow):
         self.total_paginas_final = 0
         self.tapas_recordadas = {}
         self.trabajos = Trabajos(self)
-        self.calidad = QSettings("aldo.net.ar", "PDF Booklet").value("calidad_vista", "normal")
+        self.calidad = preferencias.abrir().value("calidad_vista", "normal")
         if self.calidad not in CALIDADES:
             self.calidad = "normal"
         
@@ -84,27 +85,27 @@ class MainWindow(QMainWindow):
         self.olvidar_cambios()
     
     def init_ui(self):
-        """Inicializa la interfaz de usuario con cuadrícula 2x2"""
+        """Inicializa la interfaz: de arriba a abajo, en el orden en que se usa"""
         full_layout = QVBoxLayout()
         
         grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(10)
         grid_layout.setVerticalSpacing(10)
         
-        # FILA 0
-        # Columna 0: Abrir PDF
+        # FILA 0, ancho completo: Abrir PDF
         self.pdf_section = PDFSection()
         self.pdf_section.file_selected.connect(self.on_file_selected)
         self.pdf_section.adjustment_requested.connect(self.on_adjustment_requested)
-        grid_layout.addWidget(self.pdf_section, 0, 0)
-
+        grid_layout.addWidget(self.pdf_section, 0, 0, 1, 2)
+        
+        # FILA 1
+        # Columna 1: Opciones de Booklet
         self.booklet_section = BookletSection()
         self.booklet_section.options_changed.connect(self.on_booklet_options_changed)
         self.booklet_section.help_requested.connect(self.show_booklet_help)
         self.booklet_section.comparar_requested.connect(self.comparar_patrones)
-        grid_layout.addWidget(self.booklet_section, 0, 1)
+        grid_layout.addWidget(self.booklet_section, 1, 1)
         
-        # FILA 1
         # Columna 0: Páginas (consolidado)
         self.pages_section = PagesSection()
         self.pages_section.exclusion_changed.connect(self.on_exclusion_changed)
@@ -117,14 +118,14 @@ class MainWindow(QMainWindow):
         self.pages_section.numbering_config_requested.connect(self.abrir_config_numeracion)
         grid_layout.addWidget(self.pages_section, 1, 0)
         
-        # Columna 1: Crear PDF
+        # FILA 2, ancho completo: Crear PDF
         self.output_section = OutputSection()
         self.output_section.generate_requested.connect(self.procesar_pdf)
         self.output_section.set_lleva_corte(self.booklet_section.lleva_corte())
         self.output_section.lines_changed.connect(self.on_lines_changed)
         self.output_section.tapas_changed.connect(self.update_preview)
         self.output_section.hoja_changed.connect(self.on_hoja_changed)
-        grid_layout.addWidget(self.output_section, 1, 1)
+        grid_layout.addWidget(self.output_section, 2, 0, 1, 2)
         
         # Distribución equitativa de columnas
         grid_layout.setColumnStretch(0, 1)
@@ -241,7 +242,7 @@ class MainWindow(QMainWindow):
         QGuiApplication.styleHints().colorSchemeChanged.connect(
             lambda _: QTimer.singleShot(0, self.refrescar_estilos)
         )
-        self.aplicar_tema(QSettings("aldo.net.ar", "PDF Booklet").value("tema", "sistema"))
+        self.aplicar_tema(preferencias.abrir().value("tema", "sistema"))
     
     def aplicar_tema(self, tema):
         """Aplica y recuerda el tema: 'sistema', 'claro' u 'oscuro'"""
@@ -254,7 +255,7 @@ class MainWindow(QMainWindow):
             tema = "sistema"
         QGuiApplication.styleHints().setColorScheme(esquemas[tema])
         self.acciones_tema[tema].setChecked(True)
-        QSettings("aldo.net.ar", "PDF Booklet").setValue("tema", tema)
+        preferencias.abrir().setValue("tema", tema)
     
     def refrescar_estilos(self):
         """Reaplica los estilos propios: Qt no recalcula sus colores al cambiar el tema"""
@@ -377,7 +378,7 @@ class MainWindow(QMainWindow):
     def on_calidad_changed(self, calidad):
         """Cambia la calidad de las vistas. Lo anterior se ve hasta que llega lo nuevo"""
         self.calidad = calidad
-        QSettings("aldo.net.ar", "PDF Booklet").setValue("calidad_vista", calidad)
+        preferencias.abrir().setValue("calidad_vista", calidad)
         if self.fuente:
             self.fuente.set_dpi(CALIDADES[calidad].dpi_paginas)
             self.preview_section.viewer.update_display()
@@ -890,7 +891,7 @@ class MainWindow(QMainWindow):
                 encontrado = buscar_archivo(lugar[clave], carpeta)
                 if encontrado:
                     lugar[clave] = encontrado
-                else:
+                elif not self.blank_insertion_config.es_de_reserva(lugar):
                     faltan.append(lugar[clave])  # La ruta queda: así no se pierde al guardar el proyecto
         else:
             self.blank_insertion_config.conservar_archivos(anteriores, con_modulos="paginas" in partes)

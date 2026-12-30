@@ -73,10 +73,9 @@ class BlankInsertionConfig:
             # Excluir archivos
             tapa_copy = copy.deepcopy(self.tapa)
             contratapa_copy = copy.deepcopy(self.contratapa)
-            if "archivo" in tapa_copy:
-                del tapa_copy["archivo"]
-            if "archivo" in contratapa_copy:
-                del contratapa_copy["archivo"]
+            for cara in (tapa_copy, contratapa_copy):
+                cara.pop("archivo", None)
+                cara.pop("otros_archivos", None)
             # La plantilla se guarda, pero sin las rutas de sus imágenes
             data["lomo"] = copy.deepcopy(self.lomo)
             data["modules"] = [m for m in data["modules"] if not m.get("archivo")]
@@ -100,6 +99,13 @@ class BlankInsertionConfig:
         self.modulos_sobre = "restantes" if data.get("modulos_sobre") == "restantes" else "original"
         self.tapa = {**inicial.tapa, **data.get("tapa", {})}
         self.contratapa = {**inicial.contratapa, **data.get("contratapa", {})}
+        for cara in (self.tapa, self.contratapa):
+            if "otros_archivos" in cara:
+                guardados = cara["otros_archivos"] if isinstance(cara["otros_archivos"], list) else []
+                cara["otros_archivos"] = [
+                    {"page_number": 1, "adjustment": {}, **otro} for otro in guardados
+                    if isinstance(otro, dict) and isinstance(otro.get("archivo"), str)
+                ]
         self.lomo = {**LOMO_INICIAL, **data.get("lomo", {})}
         self.libro = data.get("libro") or None
     
@@ -115,16 +121,27 @@ class BlankInsertionConfig:
         for cara, anterior in ((self.tapa, otra.tapa), (self.contratapa, otra.contratapa)):
             if not cara.get("archivo") and anterior.get("archivo"):
                 cara["archivo"], cara["page_number"] = anterior["archivo"], anterior["page_number"]
+            if not cara.get("otros_archivos") and anterior.get("otros_archivos"):
+                cara["otros_archivos"] = anterior["otros_archivos"]
         for clave in IMAGENES_PLANTILLA:
             imagen = next((datos[clave] for datos in otra._plantillas() if datos.get(clave)), None)
             for datos in self._plantillas():
                 if imagen and not datos.get(clave):
                     datos[clave] = imagen
     
+    def _de_reserva(self):
+        """Imágenes que una cara usó antes, guardadas para poder volver a ellas"""
+        return [otro for cara in (self.tapa, self.contratapa) for otro in cara.get("otros_archivos") or []]
+    
+    def es_de_reserva(self, lugar):
+        """Indica si un lugar de archivos() no se usa en el libro: si falta, no hace falta avisar"""
+        return any(lugar is otro for otro in self._de_reserva())
+    
     def archivos(self):
         """Rutas de todos los archivos que usa: lista de (diccionario, clave) para leerlas o cambiarlas"""
         lugares = [(self.tapa, "archivo"), (self.contratapa, "archivo")]
         lugares += [(datos, clave) for datos in self._plantillas() for clave in IMAGENES_PLANTILLA]
+        lugares += [(otro, "archivo") for otro in self._de_reserva()]
         lugares += [(modulo, "archivo") for modulo in self.modules]
         return [(datos, clave) for datos, clave in lugares if datos.get(clave)]
     

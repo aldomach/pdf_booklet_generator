@@ -5,10 +5,9 @@ import shutil
 import unittest
 from unittest import mock
 
-from tests.ayudas import carpeta_temporal, crear_pdf, esperar
+from tests.ayudas import carpeta_temporal, crear_pdf, esperar, usar_preferencias_en
 from PIL import Image
 from pypdf import PdfReader
-from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 import ui.main_window as modulo
 
@@ -18,11 +17,10 @@ class PruebaVentana(unittest.TestCase):
     
     def setUp(self):
         self.carpeta = carpeta_temporal(self)
-        preferencias = os.path.join(self.carpeta, "preferencias.ini")
+        usar_preferencias_en(os.path.join(self.carpeta, "preferencias.ini"))
         self.avisos, self.abiertos = [], []
         self.partes = None  # Qué marcar al guardar o abrir; None deja lo que viene marcado
         for reemplazo in (
-            mock.patch.object(modulo, "QSettings", lambda *a: QSettings(preferencias, QSettings.Format.IniFormat)),
             mock.patch.object(modulo.QDesktopServices, "openUrl", lambda url: self.abiertos.append(url.toLocalFile())),
             *(mock.patch.object(QMessageBox, tipo, lambda *a, t=tipo: self.avisos.append((t, a[1], a[2])))
               for tipo in ("information", "warning", "critical")),
@@ -858,6 +856,158 @@ class TestDatosDelLibro(PruebaVentana):
             dialogo.abrir_datos()
         self.assertEqual(self.avisos[-1][1], "Sin datos")
         self.assertEqual(dialogo.datos["titulo"], "Queda")
+
+    
+    def imagen(self, nombre, color="blue"):
+        Image.new("RGB", (300, 450), color).save(self.ruta(nombre))
+        return self.ruta(nombre)
+    
+    def test_volver_a_la_imagen_anterior(self):
+        """Traer una tapa de internet no olvida la que se había elegido, ni su ajuste"""
+        local, internet = self.imagen("local.png"), self.imagen("internet.png", "red")
+        dialogo = self.dialogo()
+        dialogo.show()
+        with self.elegir_para_abrir(local):
+            dialogo.seleccionar_archivo()
+        self.assertTrue(dialogo.combo_recordados.isHidden())
+        dialogo.ajuste.mover(10, 5)
+        ajuste = dict(dialogo.caras["tapa"]["adjustment"])
+        self.buscar(dialogo, {}, {"tapa": internet})
+        self.assertEqual(dialogo.caras["tapa"]["archivo"], internet)
+        dialogo.elegir_cara("tapa")
+        self.assertFalse(dialogo.combo_recordados.isHidden())
+        self.assertEqual([dialogo.combo_recordados.itemData(i) for i in range(2)], [internet, local])
+        dialogo.on_recordado_elegido(1)
+        self.assertEqual(dialogo.caras["tapa"]["archivo"], local)
+        self.assertEqual(dialogo.caras["tapa"]["adjustment"], ajuste)
+        self.assertEqual([o["archivo"] for o in dialogo.caras["tapa"]["otros_archivos"]], [internet])
+        self.assertTrue(dialogo.lo_usa_el_libro(internet))  # Tampoco se puede pisar
+        self.avisos.clear()
+        dialogo.accept()
+        
+        # Se guarda con el proyecto. Si después falta la que no se usa, no molesta con un aviso
+        self.ventana.blank_insertion_config.from_dict(dialogo.result)
+        ruta = self.ruta("p.json")
+        with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
+            self.ventana.guardar_proyecto()
+            os.remove(internet)
+            otra = self.nueva_ventana()
+            otra.abrir_proyecto()
+        self.assertEqual(self.avisos, [])
+        self.assertEqual(otra.blank_insertion_config.tapa["otros_archivos"][0]["archivo"], internet)
+        sin_rutas = otra.blank_insertion_config.to_dict(include_files=False)
+        self.assertNotIn("otros_archivos", sin_rutas["tapa"])
+        nuevo = self.dialogo(otra.blank_insertion_config.get_config_dict())
+        nuevo.btn_olvidar.click()
+        self.assertEqual(nuevo.caras["tapa"]["otros_archivos"], [])
+        self.assertEqual(nuevo.caras["tapa"]["archivo"], local)
+    
+    def test_otros_archivos_danados(self):
+        config = self.ventana.blank_insertion_config
+        config.from_dict({"tapa": {"otros_archivos": [1, {"x": 2}, {"archivo": "a.png"}]}, "contratapa": {"otros_archivos": 5}})
+        self.assertEqual(config.tapa["otros_archivos"], [{"page_number": 1, "adjustment": {}, "archivo": "a.png"}])
+        self.dialogo(config.get_config_dict())
+    
+    def test_recuerda_el_tamano_de_los_lados(self):
+        dialogo = self.dialogo()
+        dialogo.show()
+        dialogo.resize(900, 600)  # La pantalla de las pruebas es chica
+        dialogo.columnas.setSizes([500, 380])
+        antes = dialogo.columnas.sizes()
+        dialogo.columnas.setSizes([antes[0] - 110, antes[1] + 110])
+        elegidos = dialogo.columnas.sizes()
+        self.assertGreater(elegidos[1], antes[1] + 80)
+        dialogo.reject()
+        otro = self.dialogo()
+        otro.show()
+        self.assertEqual(otro.columnas.sizes(), elegidos)
+
+
+class TestPaletas(PruebaVentana):
+    def setUp(self):
+        super().setUp()
+        from ui.dialogs import BlankInsertionDialog
+        self.dialogo = BlankInsertionDialog({}, self.ventana, trabajos=self.ventana.trabajos)
+        self.paletas = self.dialogo.paletas
+        self.originales = self.colores()
+    
+    def colores(self):
+        return {clave: self.dialogo.datos[clave] for clave in ("color_fondo", "color_texto", "color_acento")}
+    
+    def elegir(self, nombre):
+        self.paletas.combo.setCurrentIndex(self.paletas.combo.findText(nombre))
+        self.paletas.combo.activated.emit(self.paletas.combo.currentIndex())
+    
+    def cambiar_fondo(self, color):
+        self.dialogo.datos["color_fondo"] = color
+        self.dialogo.mostrar_controles()
+    
+    def test_elegir_y_volver(self):
+        self.assertEqual(self.paletas.combo.currentText(), "Colores del diseño")
+        self.cambiar_fondo("#010203")
+        propios = self.colores()
+        self.assertEqual(self.paletas.combo.currentText(), "Mis colores (sin guardar)")
+        self.elegir("Mar")
+        self.assertEqual(self.dialogo.datos["color_fondo"], "#0b3c5d")
+        self.assertEqual(self.paletas.combo.currentText(), "Mar")
+        self.elegir("Mis colores (sin guardar)")  # Probar una paleta no pierde lo que había
+        self.assertEqual(self.colores(), propios)
+        self.elegir("Colores del diseño")
+        self.assertEqual(self.colores(), self.originales)
+    
+    def test_guardar_y_borrar(self):
+        from unittest import mock
+        from PySide6.QtWidgets import QInputDialog
+        from ui.widgets.palette_picker import paletas_propias
+        si = mock.patch.object(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
+        no = mock.patch.object(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.No)
+        self.cambiar_fondo("#010203")
+        with mock.patch.object(QInputDialog, "getText", lambda *a: (" Mía ", True)):
+            self.paletas.guardar()
+            self.assertEqual(self.paletas.combo.currentText(), "Mía")
+            self.cambiar_fondo("#040506")
+            with no:
+                self.paletas.guardar()
+            self.assertEqual(paletas_propias()["Mía"]["color_fondo"], "#010203")
+        with mock.patch.object(QInputDialog, "getText", lambda *a: ("Mar", True)):
+            self.paletas.guardar()
+        self.assertEqual(self.avisos[-1][1], "Nombre en uso")
+        
+        from ui.dialogs import BlankInsertionDialog  # Queda para otros libros
+        self.dialogo = BlankInsertionDialog({}, self.ventana, trabajos=self.ventana.trabajos)
+        self.paletas = self.dialogo.paletas
+        self.assertFalse(self.paletas.btn_borrar.isEnabled())
+        self.elegir("Mía")
+        self.assertEqual(self.dialogo.datos["color_fondo"], "#010203")
+        with si:
+            self.paletas.btn_borrar.click()
+        self.assertEqual(paletas_propias(), {})
+        self.assertEqual(self.dialogo.datos["color_fondo"], "#010203")
+    
+    def test_preferencias_danadas(self):
+        from ui import preferencias
+        from ui.widgets.palette_picker import paletas_propias
+        for roto in ("{", "[]", '{"x": 1}', '{"x": {"color_fondo": "nada"}}'):
+            preferencias.abrir().setValue("paletas", roto)
+            self.assertEqual(paletas_propias(), {})
+    
+    def test_se_leen(self):
+        """El texto y el acento contrastan con el fondo en todas las paletas"""
+        from core.palettes import PALETAS
+        
+        def luz(color):
+            partes = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            partes = [p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4 for p in partes]
+            return 0.2126 * partes[0] + 0.7152 * partes[1] + 0.0722 * partes[2]
+        
+        def contraste(uno, otro):
+            menor, mayor = sorted((luz(uno), luz(otro)))
+            return (mayor + 0.05) / (menor + 0.05)
+        
+        for nombre, colores in PALETAS.items():
+            with self.subTest(nombre=nombre):
+                self.assertGreater(contraste(colores["color_fondo"], colores["color_texto"]), 7)
+                self.assertGreater(contraste(colores["color_fondo"], colores["color_acento"]), 4.5)
 
 
 if __name__ == "__main__":

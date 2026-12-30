@@ -3,10 +3,12 @@ Widget para la sección de selección de archivo PDF
 """
 import os
 import logging
-from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QPushButton, QFileDialog, QMessageBox, QSizePolicy
 from PySide6.QtCore import Signal
 
 from core.image_utils import contar_paginas_pdf
+
+SIN_ARCHIVO = "Ningún archivo elegido"
 
 
 class PDFSection(QGroupBox):
@@ -24,17 +26,20 @@ class PDFSection(QGroupBox):
     
     def init_ui(self):
         """Inicializa la interfaz"""
-        layout = QVBoxLayout()
-        
-        # Fila: Etiqueta "Archivo:" a la izquierda del botón
-        row = QHBoxLayout()
-        self.label = QLabel("Archivo:")
-        self.label.setMinimumWidth(60)
-        row.addWidget(self.label)
-        
+        row = QHBoxLayout(self)
         self.select_button = QPushButton("Seleccionar PDF")
         self.select_button.clicked.connect(self.seleccionar_archivo)
         row.addWidget(self.select_button)
+        
+        self.label = QLabel(SIN_ARCHIVO)
+        # Un nombre largo se corta en lugar de agrandar la ventana; completo está en la ayuda
+        self.label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        row.addWidget(self.label, 1)
+        
+        # Contador de páginas originales
+        self.label_paginas_original = QLabel("Páginas originales: 0")
+        self.label_paginas_original.setStyleSheet("color: #2b88d8; font-weight: bold;")
+        row.addWidget(self.label_paginas_original)
         
         # Botón Ajustar PDF (inicialmente deshabilitado)
         self.btn_adjust = QPushButton("Ajustar PDF")
@@ -54,16 +59,6 @@ class PDFSection(QGroupBox):
             }
         """)
         row.addWidget(self.btn_adjust)
-        
-        layout.addLayout(row)
-        
-        # Contador de páginas originales
-        self.label_paginas_original = QLabel("Páginas originales: 0")
-        self.label_paginas_original.setStyleSheet("color: #2b88d8; font-weight: bold;")
-        layout.addWidget(self.label_paginas_original)
-        layout.addStretch()
-        
-        self.setLayout(layout)
     
     def seleccionar_archivo(self):
         """Abre el diálogo para seleccionar un archivo PDF"""
@@ -84,10 +79,7 @@ class PDFSection(QGroupBox):
         
         self.file_path = file_name
         self.total_paginas_original = total
-        nombre_corto = os.path.basename(file_name)
-        if len(nombre_corto) > 30:
-            nombre_corto = nombre_corto[:27] + "..."
-        self.label.setText(f"Archivo: {nombre_corto}")
+        self.label.setText(os.path.basename(file_name))
         self.label.setToolTip(file_name)
         self.btn_adjust.setEnabled(True)
         self.label_paginas_original.setText(f"Páginas originales: {total}")
@@ -98,7 +90,7 @@ class PDFSection(QGroupBox):
         """Deja la sección sin ningún PDF"""
         self.file_path = ""
         self.total_paginas_original = 0
-        self.label.setText("Archivo:")
+        self.label.setText(SIN_ARCHIVO)
         self.label.setToolTip("")
         self.btn_adjust.setEnabled(False)
         self.label_paginas_original.setText("Páginas originales: 0")

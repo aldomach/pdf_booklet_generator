@@ -8,10 +8,23 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from PIL import Image, ImageDraw
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication
 from reportlab.pdfgen import canvas
 
+from ui import preferencias
+
 app = QApplication.instance() or QApplication([])
+
+# Que ninguna prueba lea ni cambie las preferencias del usuario
+_carpeta_preferencias = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+
+
+def usar_preferencias_en(ruta):
+    preferencias.abrir = lambda: QSettings(ruta, QSettings.Format.IniFormat)
+
+
+usar_preferencias_en(os.path.join(_carpeta_preferencias.name, "preferencias.ini"))
 
 
 def crear_pdf(carpeta, paginas, nombre="libro.pdf", tamano=(595, 842), rojo=False):
