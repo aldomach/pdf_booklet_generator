@@ -6,7 +6,7 @@ import copy
 import itertools
 import os
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pdf2image import convert_from_path
 from PIL import Image
@@ -17,12 +17,11 @@ from .booklet_a7 import BookletA7
 from .booklet_a8 import BookletA8
 from .cover_sheet import agregar_hoja_lomo, crear_pliego_tapa
 from .print_shop import crear_pdf_grafica
-from .image_transform_utils import apply_image_adjustments
 from .image_utils import contar_paginas_pdf
-from .pdf_loader import ConversorPorBloques, PaginaPdf, PaginasBajoDemanda, convertir_paginas
+from .pdf_loader import ConversorPorBloques, PaginaPdf, PaginasBajoDemanda, ubicar
 from .pdf_utils import (
     COLORES_LINEAS, add_cover_pages, apply_module_insertions, calculate_numbering_range,
-    crear_cara, normalizar_modulo, pagina_blanca
+    crear_cara, cantidad_de_modulo, pagina_blanca
 )
 from .simulation_utils import pagina_simulada
 
@@ -30,7 +29,7 @@ from .simulation_utils import pagina_simulada
 CLASES = {"A5": BookletA4, "A6": BookletA5, "A7": BookletA7, "A8": BookletA8}
 
 # Páginas en cada hoja A4 (dos caras) y en cada firma (None: la elige el usuario)
-PAGINAS_POR_HOJA = {"A5": (4, None), "A6": (8, None), "A7": (16, 16), "A8": (32, 32)}
+PAGINAS_POR_HOJA = {"A5": (4, None), "A6": (8, None), "A7": (16, None), "A8": (32, 32)}
 
 
 @dataclass(frozen=True)
@@ -102,12 +101,45 @@ def contar_paginas(total_pdf, opciones):
         (agregadas por el usuario, de relleno, total)
     """
     originales = total_pdf - sum(1 for n in set(opciones.excluidas) if 1 <= n <= total_pdf)
-    agregadas = sum(normalizar_modulo(modulo)["cantidad"] for modulo in opciones.modulos)
+    agregadas = sum(cantidad_de_modulo(modulo) for modulo in opciones.modulos)
     if opciones.tapas:
         agregadas += sum(calculate_numbering_range(opciones.tapas["tapa"], opciones.tapas["contratapa"]))
     reales = originales + agregadas
     total = CLASES[opciones.formato].calcular_paginacion(reales, opciones.firma)
     return agregadas, total - reales, total
+
+
+def contar_hojas(total, formato, firma):
+    """Hojas de papel que ocupa un libro de 'total' páginas (ya con el relleno)"""
+    por_hoja, firma_fija = PAGINAS_POR_HOJA[formato]
+    firma = firma_fija or firma
+    return sum(-(-min(firma, total - desde) // por_hoja) for desde in range(0, total, firma))
+
+
+def comparar_patrones(total_pdf, opciones, firmas):
+    """
+    Resume cómo queda el libro con cada tamaño de cuadernillo.
+    
+    Returns:
+        Lista de diccionarios con "hojas", "cuadernillos", "ultimo" (páginas del último),
+        "blancas" (de relleno) y "recomendado"
+    """
+    resumen = []
+    for firma in firmas:
+        _, relleno, total = contar_paginas(total_pdf, replace(opciones, firma=firma))
+        resumen.append({
+            "hojas": contar_hojas(total, opciones.formato, firma), "cuadernillos": -(-total // firma),
+            "ultimo": (total - 1) % firma + 1 if total else 0, "blancas": relleno
+        })
+    # Menos blancas y, a igualdad, menos cuadernillos; pero sin que el último quede raquítico
+    mejor = min(
+        range(len(firmas)),
+        key=lambda i: (resumen[i]["blancas"], resumen[i]["ultimo"] * 2 < firmas[i] and resumen[i]["cuadernillos"] > 1,
+                       resumen[i]["cuadernillos"], firmas[i])
+    )
+    for i, fila in enumerate(resumen):
+        fila["recomendado"] = i == mejor
+    return resumen
 
 
 def preparar_numeracion(opciones):
@@ -132,25 +164,20 @@ def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_h
 class VistaHojas:
     """Arma, de a una, las hojas impuestas para la vista de impresión"""
     
-    def __init__(self, archivo, ajuste, paginas, opciones, simulada, calidad):
+    def __init__(self, documento, ajuste, paginas, opciones, simulada, calidad):
         """
         Args:
             paginas: Páginas del libro original
             simulada: True para mostrar números en lugar del contenido
             calidad: Una de CALIDADES
         """
-        self.archivo, self.ajuste = archivo, ajuste
+        self.documento, self.ajuste = documento, ajuste
         self.opciones, self.simulada, self.calidad = opciones, simulada, calidad
         # Para la simulación alcanza con saber qué va en cada lugar: no hace falta generar las tapas
         crear = (lambda config, cara, size: pagina_blanca(size)) if simulada else crear_cara
         self.paginas, self.reales = preparar_paginas(paginas, opciones, crear)
         
-        por_hoja, firma = PAGINAS_POR_HOJA[opciones.formato]
-        firma = firma or opciones.firma
-        total = len(self.paginas)
-        self.cantidad = sum(
-            -(-min(firma, total - desde) // por_hoja) for desde in range(0, total, firma)
-        )
+        self.cantidad = contar_hojas(len(self.paginas), opciones.formato, opciones.firma)
         self.apaisada = opciones.formato == "A5"
     
     def crear(self, indice):
@@ -180,19 +207,19 @@ class VistaHojas:
         tamano = self.calidad.pagina_en_hoja
         numeros = [pagina.numero for pagina in usadas.values() if isinstance(pagina, PaginaPdf)]
         # Convertir al tamaño en que se van a ver: 11,7 pulgadas es el alto de una A4
-        del_pdf = convertir_paginas(self.archivo, numeros, round(tamano[1] / 11.7))
+        del_pdf = self.documento.convertir(numeros, round(tamano[1] / 11.7))
         return {
-            i: apply_image_adjustments(del_pdf[pagina.numero], self.ajuste)
+            i: ubicar(del_pdf[pagina.numero], pagina.numero, self.ajuste)
             if isinstance(pagina, PaginaPdf) else pagina.resize(tamano, reducing_gap=2.0)
             for i, pagina in usadas.items()
         }
 
 
-def crear_libro(archivo, ajuste, opciones, salida, avance):
+def crear_libro(documento, ajuste, opciones, salida, avance):
     """Genera el libro y, si se pidió, la versión para gráfica (ver SalidaLibro)"""
-    total = contar_paginas_pdf(archivo)
+    total = contar_paginas_pdf(documento.archivo)
     paginas, reales = preparar_paginas([PaginaPdf(i) for i in range(1, total + 1)], opciones)
-    convertir = ConversorPorBloques(archivo, total, 150, ajuste)
+    convertir = ConversorPorBloques(documento, total, 150, ajuste)
     dibujadas, a_dibujar = itertools.count(1), len(paginas) * (2 if salida.grafica else 1)
     
     def conseguir(pagina, _indice):
@@ -258,7 +285,7 @@ class SalidaLibro:
         ]
 
 
-def guardar_libro(archivo, ajuste, opciones, config_tapas, salida, avance):
+def guardar_libro(documento, ajuste, opciones, config_tapas, salida, avance):
     """
     Genera el libro y los archivos que lo acompañan.
     
@@ -270,7 +297,7 @@ def guardar_libro(archivo, ajuste, opciones, config_tapas, salida, avance):
     """
     nombre = os.path.basename
     libro = salida.libro
-    crear_libro(archivo, ajuste, opciones, salida, avance)
+    crear_libro(documento, ajuste, opciones, salida, avance)
     avance(0, 0)
     
     aviso = f"\nPara gráfica: {nombre(salida.ruta_grafica)}" if salida.grafica else ""

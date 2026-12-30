@@ -11,6 +11,7 @@ class BookletSection(QGroupBox):
     # Señales
     options_changed = Signal()
     help_requested = Signal()
+    comparar_requested = Signal()
     
     def __init__(self, parent=None):
         super().__init__("Opciones de Booklet", parent)
@@ -65,6 +66,10 @@ class BookletSection(QGroupBox):
         self.pattern_combo = QComboBox()
         self.pattern_combo.currentIndexChanged.connect(self.on_pattern_changed)
         row_pattern.addWidget(self.pattern_combo, 1)
+        self.btn_comparar = QPushButton("Comparar...")
+        self.btn_comparar.setToolTip("Ver cuántas hojas y cuadernillos salen con cada patrón")
+        self.btn_comparar.clicked.connect(self.comparar_requested.emit)
+        row_pattern.addWidget(self.btn_comparar)
         
         layout.addLayout(row_pattern)
         
@@ -139,6 +144,11 @@ class BookletSection(QGroupBox):
     def get_pattern_text(self):
         """Retorna el texto del patrón seleccionado"""
         return self.pattern_combo.currentText()
+    
+    def get_patrones(self):
+        """Patrones del formato elegido: lista de (texto, páginas por cuadernillo)"""
+        textos = [self.pattern_combo.itemText(i) for i in range(self.pattern_combo.count())]
+        return [(texto, int(texto.split('(')[1].split()[0])) for texto in textos]
     
     def get_firma_size(self):
         """Obtiene el tamaño de firma desde el combo de patrón"""

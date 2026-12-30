@@ -7,6 +7,7 @@ from PIL import Image
 from config import PageNumberingConfig
 from core import pdf_to_images
 from core.booklet_builder import OpcionesLibro, contar_paginas, dibujar_hojas, preparar_paginas
+from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import PaginaPdf
 from core.pdf_utils import normalizar_modulo
 
@@ -24,6 +25,22 @@ def armar(total, **opciones):
     agregadas, relleno, final = contar_paginas(total, opciones)
     assert final == len(paginas) and final - relleno == reales, "El contador no coincide con el libro"
     return resumen
+
+
+class TestRangos(unittest.TestCase):
+    def test_leer(self):
+        casos = {
+            "1-3, 8": [1, 2, 3, 8], "-1": [10], "-5:-1": [6, 7, 8, 9, 10], "8--1": [8, 9, 10], "3-1": [1, 2, 3],
+            "9-20": [9, 10], " 2 ,, 2": [2], "": []
+        }
+        for texto, esperado in casos.items():
+            self.assertEqual(leer_rangos(texto, 10), (esperado, []), texto)
+        for texto in ("a", "1-2-3", "11", "0", "1.5"):
+            self.assertEqual(len(leer_rangos(texto, 10)[1]), 1, texto)
+    
+    def test_escribir(self):
+        self.assertEqual(escribir_rangos([8, 1, 2, 3]), "1-3, 8")
+        self.assertEqual(escribir_rangos([]), "")
 
 
 class TestPaginas(unittest.TestCase):

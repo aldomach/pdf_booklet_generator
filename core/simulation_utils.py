@@ -7,7 +7,8 @@ ETIQUETAS = {
     "tapa": ("TAPA", "#cfe2ff"),
     "contratapa": ("CONTRATAPA", "#cfe2ff"),
     "blanca": ("BLANCA", "#fff3bf"),
-    "relleno": ("RELLENO", "#dee2e6")
+    "relleno": ("RELLENO", "#dee2e6"),
+    "insertada": ("INSERTADA", "#d3f9d8")
 }
 
 

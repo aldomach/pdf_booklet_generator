@@ -6,7 +6,7 @@ from collections import OrderedDict
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from core.image_transform_utils import apply_image_adjustments
-from core.pdf_loader import BLOQUE, convertir_paginas
+from core.pdf_loader import BLOQUE, ubicar
 
 
 class ColaVisible(QObject):
@@ -94,9 +94,9 @@ class FuentePaginas(QObject):
     llego = Signal(int)  # número de página
     PAGINAS_EN_MEMORIA = 60
     
-    def __init__(self, trabajos, archivo, total, dpi, ajuste, parent=None):
+    def __init__(self, trabajos, documento, total, dpi, ajuste, parent=None):
         super().__init__(parent)
-        self.trabajos, self.archivo, self.total = trabajos, archivo, total
+        self.trabajos, self.documento, self.total = trabajos, documento, total
         self.ajuste = dict(ajuste)
         self.ubicadas = {}
         self.anteriores = {}  # Se muestran mientras llegan las de otra calidad
@@ -112,7 +112,7 @@ class FuentePaginas(QObject):
             self.paginas.cerrar()
         self.paginas = ColaVisible(
             self.trabajos, "paginas", "Preparando páginas",
-            lambda numeros: convertir_paginas(self.archivo, numeros, dpi),
+            lambda numeros: self.documento.convertir(numeros, dpi),
             por_tanda=8, limite=self.PAGINAS_EN_MEMORIA, parent=self
         )
         self.paginas.llego.connect(self.llego)
@@ -129,7 +129,7 @@ class FuentePaginas(QObject):
         ajuste = self.ajuste
         
         def producir(numeros):
-            paginas = convertir_paginas(self.archivo, numeros, dpi=20)
+            paginas = self.documento.convertir(numeros, dpi=20)
             return {n: apply_image_adjustments(imagen, ajuste) for n, imagen in paginas.items()}
         
         self.miniaturas = ColaVisible(
@@ -148,7 +148,7 @@ class FuentePaginas(QObject):
         if numero not in self.ubicadas:
             if len(self.ubicadas) >= self.PAGINAS_EN_MEMORIA:
                 self.ubicadas.pop(next(iter(self.ubicadas)))
-            self.ubicadas[numero] = apply_image_adjustments(original, self.ajuste)
+            self.ubicadas[numero] = ubicar(original, numero, self.ajuste)
         return self.ubicadas[numero]
     
     def adelantar(self, numeros):

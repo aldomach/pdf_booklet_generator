@@ -5,7 +5,8 @@ import unittest
 from tests.ayudas import carpeta_temporal, leer_pliegos, pagina_marcada
 from config import PageNumberingConfig
 from core import pdf_to_images
-from core.booklet_builder import CLASES, PAGINAS_POR_HOJA
+from core.booklet_builder import CLASES, PAGINAS_POR_HOJA, OpcionesLibro, comparar_patrones, contar_hojas
+from core.image_utils import contar_paginas_pdf
 
 
 def lados_esperados(total, firma):
@@ -43,9 +44,29 @@ class TestImposicion(unittest.TestCase):
     
     def test_a7(self):
         self.comprobar("A7", 16, (4, 10, 16, 27))
+        self.comprobar("A7", 32, (10, 20, 32, 45))
     
     def test_a8(self):
         self.comprobar("A8", 32, (4, 10, 21, 32, 45))
+
+
+class TestPatrones(unittest.TestCase):
+    def test_comparar(self):
+        opciones = OpcionesLibro("A5", 32)
+        resumen = comparar_patrones(50, opciones, [4, 16, 24, 32])
+        self.assertEqual([f["cuadernillos"] for f in resumen], [13, 4, 3, 2])
+        self.assertEqual([f["ultimo"] for f in resumen], [4, 4, 4, 20])
+        self.assertTrue(all(f["hojas"] == 13 and f["blancas"] == 2 for f in resumen))
+        self.assertEqual([f["recomendado"] for f in resumen], [False, False, False, True])
+    
+    def test_las_hojas_contadas_son_las_que_salen(self):
+        for formato, firma in (("A5", 8), ("A6", 24), ("A7", 32), ("A8", 32)):
+            for paginas in (4, 20, 44):
+                salida = os.path.join(carpeta_temporal(self), "h.pdf")
+                CLASES[formato].crear_pdf(
+                    None, salida, firma, True, True, False, PageNumberingConfig(), [pagina_marcada(1)] * paginas
+                )
+                self.assertEqual(contar_paginas_pdf(salida), 2 * contar_hojas(paginas, formato, firma))
 
 
 if __name__ == "__main__":

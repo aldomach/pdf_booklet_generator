@@ -15,13 +15,16 @@ from PySide6.QtCore import QUrl, Qt, QSettings, QTimer
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
 from config.project_config import ArchivoIncompatible, buscar_archivo
 from core.booklet_builder import (
-    CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, contar_paginas, guardar_libro, preparar_paginas
+    CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, comparar_patrones, contar_paginas, guardar_libro, preparar_paginas
 )
 from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
-from core.pdf_loader import PaginaPdf
+from core.page_ranges import escribir_rangos
+from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara
 from ui.background import Trabajos
 from ui.page_source import ColaVisible, FuentePaginas
+from ui.dialogs.pattern_dialog import PatternDialog
+from ui.dialogs.modules_dialog import ModulesDialog, elegir_archivo_a_insertar, paginas_de_modulo
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
 from ui.widgets.image_adjust_panel import SIN_AJUSTES
 from ui.widgets import (
@@ -51,6 +54,7 @@ class MainWindow(QMainWindow):
         # Configuración de ajustes (Rotación, Scale, Flip)
         self.adjustment_config = dict(SIN_AJUSTES)
         self.ruta_proyecto = None
+        self.archivos_extra = []  # De donde se insertan páginas (ver pdf_loader.Documento)
         self.total_paginas_final = 0
         self.tapas_recordadas = {}
         self.trabajos = Trabajos(self)
@@ -82,6 +86,7 @@ class MainWindow(QMainWindow):
         self.booklet_section = BookletSection()
         self.booklet_section.options_changed.connect(self.on_booklet_options_changed)
         self.booklet_section.help_requested.connect(self.show_booklet_help)
+        self.booklet_section.comparar_requested.connect(self.comparar_patrones)
         grid_layout.addWidget(self.booklet_section, 0, 1)
         
         # FILA 1
@@ -123,6 +128,7 @@ class MainWindow(QMainWindow):
         self.preview_section.set_calidad(self.calidad)
         self.preview_section.calidad_changed.connect(self.on_calidad_changed)
         self.preview_section.page_exclusion_requested.connect(self.on_exclusion_from_preview)
+        self.preview_section.viewer.insercion_pedida.connect(self.on_insercion_desde_vista)
         self.preview_section.sheet_preview_requested.connect(self.on_sheet_preview_requested)
         self.preview_section.page_count_changed.connect(self.on_manual_page_count_changed)
         self.preview_section.sheet_viewer.opciones_cambiadas.connect(self.revisar_vista_hojas)
@@ -252,11 +258,12 @@ class MainWindow(QMainWindow):
             self.fuente.cerrar()
             self.fuente.deleteLater()
         self.fuente = FuentePaginas(
-            self.trabajos, file_path, total_pages, CALIDADES[self.calidad].dpi_paginas,
+            self.trabajos, Documento(file_path, self.archivos_extra), total_pages, CALIDADES[self.calidad].dpi_paginas,
             self.adjustment_config, self
         )
         visor = self.preview_section.viewer
         visor.fuente = self.fuente
+        visor.current_spread = 0
         self.fuente.llego.connect(visor.pagina_llego)
         self.preview_section.sheet_viewer.set_file_status(True, total_pages)
         self.update_preview()
@@ -299,47 +306,25 @@ class MainWindow(QMainWindow):
         self.update_preview()
     
     def on_exclusion_from_preview(self, page_number):
-        """Manejador cuando se excluye una página desde la vista previa"""
-        excluded_pages = set(self.pages_exclusion_config.excluded_pages)
-        
-        if page_number in excluded_pages:
-            excluded_pages.remove(page_number)
-        else:
-            excluded_pages.add(page_number)
-        
-        self.pages_exclusion_config.excluded_pages = sorted(list(excluded_pages))
-        
-        self.pages_exclusion_config.exclusion_text = self._build_exclusion_text(
-            self.pages_exclusion_config.excluded_pages
-        )
-        
-        self.actualizar_contador_paginas()
+        """Excluye una página desde la vista previa"""
+        excluidas = set(self.pages_exclusion_config.excluded_pages) if self.pages_section.is_exclusion_enabled() else set()
+        self.pages_exclusion_config.excluded_pages = sorted(excluidas | {page_number})
+        self.pages_exclusion_config.exclusion_text = escribir_rangos(excluidas | {page_number})
+        self.pages_section.set_exclusion_enabled(True)
         self.update_preview()
     
-    def _build_exclusion_text(self, pages):
-        """Construye el texto de exclusión desde una lista de páginas"""
-        if not pages:
-            return ""
-        
-        ranges = []
-        i = 0
-        
-        while i < len(pages):
-            start = pages[i]
-            end = start
-            
-            while i + 1 < len(pages) and pages[i + 1] == pages[i] + 1:
-                i += 1
-                end = pages[i]
-            
-            if start == end:
-                ranges.append(str(start))
-            else:
-                ranges.append(f"{start}-{end}")
-            
-            i += 1
-        
-        return ", ".join(ranges)
+    def on_insercion_desde_vista(self, pagina, lado, con_archivo):
+        """Inserta páginas en el lugar que se está mirando"""
+        modulo = {"cantidad": 1, "pagina": pagina, "lado": lado, "inversa": False}
+        if con_archivo:
+            modulo["archivo"] = elegir_archivo_a_insertar(self)
+            if not modulo["archivo"]:
+                return
+        if not self.pages_section.is_modules_enabled():
+            self.blank_insertion_config.modules = []  # Estaban apagados: no revivir los de antes
+        self.blank_insertion_config.modules.append(modulo)
+        self.pages_section.set_modules_enabled(True)
+        self.update_preview()
     
     def update_preview(self):
         """Actualiza la vista previa avanzada y los contadores"""
@@ -431,7 +416,6 @@ class MainWindow(QMainWindow):
             "modules": self.blank_insertion_config.modules.copy()
         }
         
-        from ui.dialogs.modules_dialog import ModulesDialog
         dlg = ModulesDialog(config_temp, self, self.total_paginas_original)
         if dlg.exec():
             self.blank_insertion_config.modules = dlg.result.get("modules", [])
@@ -464,6 +448,21 @@ class MainWindow(QMainWindow):
         self.pages_section.update_counters(relleno, agregadas, total)
     
     # Procesamiento de PDF
+    def resolver_modulos(self):
+        """Copia los módulos, con las páginas de cada archivo insertado ya numeradas"""
+        # Sin un PDF abierto solo tienen sentido las blancas
+        modulos = copy.deepcopy([
+            m for m in self.blank_insertion_config.modules if self.fuente or not m.get("archivo")
+        ])
+        for modulo in modulos:
+            archivo = modulo.get("archivo")
+            if archivo:
+                if archivo not in self.archivos_extra:
+                    self.archivos_extra.append(archivo)
+                base = SEPARACION * (self.archivos_extra.index(archivo) + 1)
+                modulo["numeros"] = [base + n for n in paginas_de_modulo(modulo)[0]]
+        return modulos
+    
     def opciones_libro(self):
         """Copia todo lo elegido que influye en el libro, para usarlo en segundo plano"""
         formato = self.booklet_section.get_formato()
@@ -475,7 +474,7 @@ class MainWindow(QMainWindow):
                 else self.booklet_section.get_firma_size()
             ),
             excluidas=list(self.pages_exclusion_config.excluded_pages) if exclusion else [],
-            modulos=copy.deepcopy(self.blank_insertion_config.modules) if modulos else [],
+            modulos=self.resolver_modulos() if modulos else [],
             tapas=copy.deepcopy(self.blank_insertion_config.get_config_dict()) if self.tapas_en_libro() else None,
             numeracion=copy.deepcopy(self.page_numbering_config),
             linea_corte=self.output_section.is_cut_enabled(),
@@ -507,8 +506,9 @@ class MainWindow(QMainWindow):
             return
         
         abrir = seccion.should_open_pdf()
+        opciones = self.opciones_libro()
         argumentos = (
-            self.file_path, dict(self.adjustment_config), self.opciones_libro(),
+            Documento(self.file_path, list(self.archivos_extra)), dict(self.adjustment_config), opciones,
             copy.deepcopy(self.blank_insertion_config.get_config_dict()), salida
         )
         
@@ -677,6 +677,9 @@ class MainWindow(QMainWindow):
             if not encontrado:
                 faltan.append(lugar[clave])
             lugar[clave] = encontrado
+        self.blank_insertion_config.modules = [
+            m for m in self.blank_insertion_config.modules if m.get("archivo", True)
+        ]
         self.update_preview()
         self.set_ruta_proyecto(ruta)
         if faltan:
@@ -684,6 +687,17 @@ class MainWindow(QMainWindow):
                 self, "Faltan archivos", "No se encontraron estos archivos del proyecto:\n" + "\n".join(sorted(set(faltan)))
             )
         self.preview_section.trabajos.avisar(f"✔ Proyecto abierto: {os.path.basename(ruta)}")
+    
+    def comparar_patrones(self):
+        """Muestra cómo queda el libro con cada patrón, y aplica el elegido"""
+        if not self.total_paginas_original:
+            QMessageBox.information(self, "Información", "Primero selecciona un archivo PDF.")
+            return
+        patrones = self.booklet_section.get_patrones()
+        resumen = comparar_patrones(self.total_paginas_original, self.opciones_libro(), [n for _, n in patrones])
+        dlg = PatternDialog([nombre for nombre, _ in patrones], resumen, self.booklet_section.get_pattern_index(), self)
+        if dlg.exec():
+            self.booklet_section.set_pattern_index(dlg.result)
     
     def show_booklet_help(self):
         """Muestra el diálogo de ayuda de formatos de booklet"""
@@ -727,8 +741,10 @@ class MainWindow(QMainWindow):
     
     def on_sheet_preview_requested(self, is_simulated):
         """Prepara la vista de impresión con lo elegido ahora; cada hoja se arma al quedar a la vista"""
+        opciones = self.opciones_libro()
         vista = VistaHojas(
-            self.file_path, dict(self.adjustment_config), self.paginas_base(), self.opciones_libro(),
+            Documento(self.file_path, list(self.archivos_extra)), dict(self.adjustment_config),
+            self.paginas_base(), opciones,
             is_simulated, CALIDADES[self.calidad]
         )
         hojas = ColaVisible(

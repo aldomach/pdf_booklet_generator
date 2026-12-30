@@ -13,6 +13,7 @@ def pdf_to_images(pdf_path, dpi=150):
 
 
 from .image_transform_utils import apply_image_adjustments
+from .pdf_loader import PaginaPdf
 
 
 # Colores para distinguir las líneas en la vista de impresión (el PDF final no los usa)
@@ -151,24 +152,35 @@ def normalizar_modulo(modulo):
     return completo
 
 
+def cantidad_de_modulo(modulo):
+    """Cuántas páginas agrega un módulo"""
+    return len(modulo["numeros"]) if modulo.get("archivo") else normalizar_modulo(modulo)["cantidad"]
+
+
 def apply_module_insertions(pages, modules):
     """
-    Inserta las páginas en blanco que pidió el usuario. Cuentan y llevan número como las demás.
+    Inserta las páginas en blanco, o de otros archivos, que pidió el usuario. Cuentan y llevan
+    número como las demás.
     
     Args:
         pages: Páginas del PDF original, todas: las posiciones se cuentan sobre ellas
-        modules: Módulos de inserción (ver posicion_de_modulo)
+        modules: Módulos de inserción (ver posicion_de_modulo). Los que usan un "archivo" traen
+                 en "numeros" las páginas ya numeradas (ver pdf_loader.Documento)
     """
     size = pages[0].size if pages else (595, 842)
-    blancas = {}
+    agregadas = {}
     for module in modules:
         module = normalizar_modulo(module)
         lugar = posicion_de_modulo(module, len(pages))
-        blancas.setdefault(lugar, []).extend(pagina_blanca(size) for _ in range(module["cantidad"]))
+        if module.get("archivo"):
+            nuevas = [marcar_pagina(PaginaPdf(n, size), "insertada") for n in module["numeros"]]
+        else:
+            nuevas = [pagina_blanca(size) for _ in range(module["cantidad"])]
+        agregadas.setdefault(lugar, []).extend(nuevas)
     
     resultado = []
     for i in range(len(pages) + 1):
-        resultado += blancas.get(i, [])
+        resultado += agregadas.get(i, [])
         resultado += pages[i:i + 1]
     return resultado
 

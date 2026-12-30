@@ -62,6 +62,7 @@ class BlankInsertionConfig:
                 del contratapa_copy["archivo"]
             # La plantilla se guarda, pero sin la ruta de su imagen
             data["lomo"] = copy.deepcopy(self.lomo)
+            data["modules"] = [m for m in data["modules"] if not m.get("archivo")]
             for cara in (tapa_copy, contratapa_copy, data["lomo"]):
                 if cara.get("plantilla"):
                     cara["plantilla"]["imagen"] = None
@@ -79,7 +80,8 @@ class BlankInsertionConfig:
         self.lomo = {**LOMO_INICIAL, **data.get("lomo", {})}
     
     def conservar_archivos(self, otra):
-        """Toma de otra configuración los archivos de tapa que en esta faltan"""
+        """Toma de otra configuración los archivos que en esta faltan"""
+        self.modules += [m for m in otra.modules if m.get("archivo")]
         for cara, anterior in ((self.tapa, otra.tapa), (self.contratapa, otra.contratapa)):
             if not cara.get("archivo") and anterior.get("archivo"):
                 cara["archivo"], cara["page_number"] = anterior["archivo"], anterior["page_number"]
@@ -97,6 +99,7 @@ class BlankInsertionConfig:
         lugares += [
             (cara["plantilla"], "imagen") for cara in (self.tapa, self.contratapa, self.lomo) if cara.get("plantilla")
         ]
+        lugares += [(modulo, "archivo") for modulo in self.modules]
         return [(datos, clave) for datos, clave in lugares if datos.get(clave)]
     
     def tiene_contenido_propio(self):

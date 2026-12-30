@@ -128,6 +128,96 @@ class TestGenerar(PruebaVentana):
         self.assertIsNone(self.ventana.fuente)
 
 
+class TestInsertar(PruebaVentana):
+    def colores(self, imagenes):
+        """Inicial del color del borde de cada página: r(ojo), a(zul) o b(lanco)"""
+        nombres = {(255, 0, 0): "r", (0, 0, 255): "a", (255, 255, 255): "b"}
+        return "".join(nombres[tuple(round(v / 255) * 255 for v in i.convert("RGB").getpixel((9, 9)))] for i in imagenes)
+    
+    def test_paginas_de_otros_archivos(self):
+        """Lo que se inserta sale en el libro, en la vista de hojas y en la del libro"""
+        otro = crear_pdf(self.carpeta, 5, "otro.pdf", rojo=True)
+        foto = self.ruta("foto.png")
+        Image.new("RGB", (210, 297), "blue").save(foto)
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        v.blank_insertion_config.modules = [
+            {"pagina": 2, "lado": "despues", "archivo": otro, "paginas": "2, -1"},
+            {"pagina": 1, "lado": "antes", "archivo": foto}, {"pagina": 6, "cantidad": 1}
+        ]
+        v.pages_section.set_modules_enabled(True)
+        v.adjustment_config["scale"] = 0.5  # Vale para el PDF original, no para lo insertado
+        self.assertEqual(v.total_paginas_final, 12)
+        v.output_section.check_grafica.setChecked(True)
+        self.generar()
+        self.assertEqual(self.avisos[-1][0], "information")
+        from core import pdf_to_images
+        paginas = [p.crop((45, 45, p.width - 45, p.height - 45)) for p in pdf_to_images(self.ruta("libro_grafica.pdf"), dpi=50)]
+        self.assertEqual(self.colores(paginas), "abbrrbbbbbbb")
+        
+        visor = v.preview_section.sheet_viewer
+        visor.rad_real.setChecked(True)
+        v.on_sheet_preview_requested(False)
+        for i in range(3):
+            visor.hojas.obtener(i)
+        esperar(v, lambda: len(visor.hojas.hechos) == 3)
+        libro = pdf_to_images(self.ruta("libro_booklet.pdf"), dpi=72)
+        for i in range(3):
+            self.assertEqual(self.colores(visor.hojas.hechos[i]), self.colores(libro[i * 2:i * 2 + 2]))
+        
+        numero = v.prepare_pages_for_booklet()[0][3].numero
+        esperar(v, lambda: v.fuente.imagen(numero) is not None)
+        self.assertEqual(self.colores([v.fuente.imagen(numero)]), "r")
+    
+    def test_desde_el_visor(self):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        visor = v.preview_section.viewer
+        visor.go_next()
+        self.assertEqual(visor.info_label.text(), "Pág. 2-3 de 8")
+        
+        def elegir(texto):
+            visor.armar_menu_editar()
+            next(a for a in visor.menu_editar.actions() if texto in a.text()).trigger()
+        
+        elegir("en blanco")
+        resumen = [getattr(p, "numero", "-") for p in v.prepare_pages_for_booklet()[0]]
+        self.assertEqual(resumen, [1, 2, "-", 3, 4, 5, 6, "-"])
+        self.assertTrue(v.pages_section.is_modules_enabled())
+        self.assertEqual(visor.current_spread, 1)
+        elegir("Excluir la página 2")
+        self.assertEqual(v.pages_exclusion_config.exclusion_text, "2")
+        self.assertEqual([getattr(p, "numero", "-") for p in v.prepare_pages_for_booklet()[0]][:3], [1, "-", 3])
+        otro = crear_pdf(self.carpeta, 3, "otro.pdf")
+        with self.elegir_para_abrir(otro):
+            elegir("de un archivo")
+        self.assertEqual(v.total_paginas_final, 12)
+    
+    def test_sin_tapas_no_dice_tapa(self):
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        self.assertEqual(v.preview_section.viewer.info_label.text(), "Pág. 1 de 8")
+        v.pages_section.set_covers_enabled(True)
+        self.assertEqual(v.preview_section.viewer.info_label.text(), "Tapa")
+    
+    def test_dialogo(self):
+        from ui.dialogs.modules_dialog import ModulesDialog
+        otro = crear_pdf(self.carpeta, 5, "otro.pdf")
+        dialogo = ModulesDialog({"modules": []}, None, 6)
+        self.assertEqual(len(dialogo.modulos), 1)
+        modulo = dialogo.modulos[0]
+        with self.elegir_para_abrir(otro):
+            modulo.combo_tipo.setCurrentIndex(1)
+        modulo.texto_paginas.setText("1-2, 9")
+        self.assertIn("fuera de rango", modulo.label_resultado.text())
+        self.assertIn("Se agregan 2 páginas", modulo.label_resultado.text())
+        dialogo.agregar_modulo({"archivo": None, "cantidad": 1})
+        dialogo.modulos[1].combo_tipo.blockSignals(True)
+        dialogo.modulos[1].combo_tipo.setCurrentIndex(1)
+        dialogo.accept()
+        self.assertEqual([m["archivo"] for m in dialogo.result["modules"]], [otro])
+
+
 class TestGuardar(PruebaVentana):
     def configurar(self):
         """Cambia todas las opciones de su valor inicial"""

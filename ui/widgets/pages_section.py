@@ -41,7 +41,7 @@ class PagesSection(QGroupBox):
         
         # Fila 2: Insertar Páginas Blancas
         row2 = QHBoxLayout()
-        self.check_modules = QCheckBox("Insertar Páginas Blancas")
+        self.check_modules = QCheckBox("Insertar Páginas")
         self.check_modules.toggled.connect(self.modules_changed.emit)
         row2.addWidget(self.check_modules)
         row2.addStretch()

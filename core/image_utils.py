@@ -62,6 +62,11 @@ def draw_image(canvas, img, x, y, width, height, maintain_aspect_ratio=False, ro
 
 def contar_paginas_pdf(archivo):
     """Cuenta las páginas de un PDF sin convertirlas (es inmediato)"""
+    return _contar_paginas(archivo, os.path.getmtime(archivo))
+
+
+@lru_cache(maxsize=32)
+def _contar_paginas(archivo, _modificado):
     return pdfinfo_from_path(archivo)["Pages"]
 
 

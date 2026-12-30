@@ -5,6 +5,7 @@ import os
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 
+from PIL import Image, ImageOps
 from pdf2image import convert_from_path
 
 from .image_transform_utils import apply_image_adjustments
@@ -29,6 +30,53 @@ def convertir_paginas(archivo, numeros, dpi):
     
     with ThreadPoolExecutor(HILOS) as hilos:
         return {numero: imagen for parte in hilos.map(convertir, tramos) for numero, imagen in parte}
+
+
+# Las páginas de otros archivos se numeran desde acá: archivo k, página p -> SEPARACION * (k + 1) + p
+SEPARACION = 100000
+
+
+class Documento:
+    """
+    El PDF del libro más los archivos de donde se insertan páginas, como si fuera uno solo.
+    
+    'extras' es una lista de rutas que solo crece: así cada página conserva siempre su número.
+    """
+    def __init__(self, archivo, extras=()):
+        self.archivo, self.extras = archivo, extras
+    
+    def convertir(self, numeros, dpi):
+        """Como convertir_paginas, con páginas de cualquiera de los archivos"""
+        por_archivo = {}
+        for numero in numeros:
+            por_archivo.setdefault(numero // SEPARACION, []).append(numero % SEPARACION)
+        imagenes = {}
+        for indice, paginas in por_archivo.items():
+            ruta = self.extras[indice - 1] if indice else self.archivo
+            if ruta.lower().endswith(".pdf"):
+                convertidas = convertir_paginas(ruta, paginas, dpi)
+            else:
+                convertidas = {pagina: abrir_como_pagina(ruta, dpi) for pagina in paginas}
+            imagenes.update({indice * SEPARACION + p: imagen for p, imagen in convertidas.items()})
+        return imagenes
+
+
+def es_del_libro(numero):
+    """True si la página es del PDF original y no de un archivo insertado"""
+    return numero < SEPARACION
+
+
+def ubicar(imagen, numero, ajuste):
+    """Coloca una página; los ajustes de "Ajustar PDF" valen solo para el PDF original"""
+    return apply_image_adjustments(imagen, ajuste if es_del_libro(numero) else None)
+
+
+def abrir_como_pagina(ruta, dpi):
+    """Abre una imagen, no más grande que una A4 a esa calidad"""
+    with Image.open(ruta) as original:
+        imagen = ImageOps.exif_transpose(original)
+        imagen.thumbnail((round(11.7 * dpi), round(11.7 * dpi)))
+        return imagen.copy()
 
 
 class PaginaPdf:
@@ -65,18 +113,20 @@ class ConversorPorBloques:
     """
     BLOQUES_EN_MEMORIA = 5
     
-    def __init__(self, archivo, total, dpi, ajuste):
-        self.archivo, self.total, self.dpi, self.ajuste = archivo, total, dpi, ajuste
+    def __init__(self, documento, total, dpi, ajuste):
+        self.documento, self.total, self.dpi, self.ajuste = documento, total, dpi, ajuste
         self.bloques = OrderedDict()
     
     def __call__(self, numero):
+        if not es_del_libro(numero):
+            return ubicar(self.documento.convertir([numero], self.dpi)[numero], numero, None)
         bloque = (numero - 1) // BLOQUE
         if bloque in self.bloques:
             self.bloques.move_to_end(bloque)
         else:
             primera = bloque * BLOQUE + 1
-            self.bloques[bloque] = convertir_paginas(
-                self.archivo, range(primera, min(self.total, primera + BLOQUE - 1) + 1), self.dpi
+            self.bloques[bloque] = self.documento.convertir(
+                range(primera, min(self.total, primera + BLOQUE - 1) + 1), self.dpi
             )
             if len(self.bloques) > self.BLOQUES_EN_MEMORIA:
                 self.bloques.popitem(last=False)

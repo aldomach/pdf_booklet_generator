@@ -4,12 +4,12 @@ Muestra el booklet final con tapa y contratapa siempre
 """
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, 
-    QSlider, QScrollArea
+    QSlider, QScrollArea, QMenu
 )
 from PySide6.QtCore import Qt, Signal, QPropertyAnimation, QEasingCurve, Property
 from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QTransform
 from PIL import Image
-from core.pdf_loader import PaginaPdf
+from core.pdf_loader import PaginaPdf, es_del_libro
 from core.simulation_utils import pagina_cargando
 from ui.widgets.custom_widgets import ResetSlider, pil_a_pixmap
 
@@ -134,6 +134,7 @@ class AdvancedViewer(QWidget):
     """Visor avanzado con formato libro abierto - Muestra booklet final"""
     
     page_exclusion_requested = Signal(int)  # page_number
+    insercion_pedida = Signal(int, str, bool)  # página del PDF, "antes" o "despues", de un archivo
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -243,6 +244,13 @@ class AdvancedViewer(QWidget):
         
         toolbar_layout.addStretch(1)
         
+        # Editar el libro en el lugar que se está mirando
+        self.btn_editar = QPushButton("Editar acá")
+        self.menu_editar = QMenu(self)
+        self.menu_editar.aboutToShow.connect(self.armar_menu_editar)
+        self.btn_editar.setMenu(self.menu_editar)
+        toolbar_layout.addWidget(self.btn_editar)
+        
         layout.addWidget(toolbar_frame)
         
         # ============================================================
@@ -333,7 +341,8 @@ class AdvancedViewer(QWidget):
             interior_spreads = (interior_pages + 1) // 2
             self.total_spreads = 1 + interior_spreads + 1
         
-        self.current_spread = 0
+        # Quedarse en el lugar que se estaba mirando
+        self.current_spread = min(self.current_spread, self.total_spreads - 1)
         
         # Ajustar altura de páginas según espacio disponible
         self._adjust_page_heights()
@@ -421,6 +430,31 @@ class AdvancedViewer(QWidget):
         
         self.info_label.setText(self._describir_paginas())
         self.update_buttons()
+    
+    def armar_menu_editar(self):
+        """Ofrece insertar entre las páginas que se ven, o excluir una de ellas"""
+        self.menu_editar.clear()
+        paginas = {
+            lado: self.pages[numero - 1].numero
+            for lado, numero in (("despues", self.current_left_page_num), ("antes", self.current_right_page_num))
+            if numero and isinstance(self.pages[numero - 1], PaginaPdf) and es_del_libro(self.pages[numero - 1].numero)
+        }
+        if not paginas:
+            self.menu_editar.addAction("Acá no hay páginas del PDF").setEnabled(False)
+            return
+        # El lugar se indica respecto de una página del PDF: la izquierda, o si no la derecha
+        lado, pagina = next(iter(paginas.items()))
+        for texto, con_archivo in (
+            ("Insertar una página en blanco", False), ("Insertar páginas de un archivo...", True)
+        ):
+            self.menu_editar.addAction(texto).triggered.connect(
+                lambda _, c=con_archivo: self.insercion_pedida.emit(pagina, lado, c)
+            )
+        self.menu_editar.addSeparator()
+        for pagina_pdf in paginas.values():
+            self.menu_editar.addAction(f"Excluir la página {pagina_pdf} del PDF").triggered.connect(
+                lambda _, p=pagina_pdf: self.page_exclusion_requested.emit(p)
+            )
     
     def _describir_paginas(self):
         """Texto con las páginas a la vista, por ejemplo "Pág. 4-5 de 20" o "Tapa" """

@@ -2,7 +2,6 @@
 Diálogo de configuración de exclusión de páginas - ACTUALIZADO con visor básico
 """
 import copy
-import re
 import sys
 import os
 from PySide6.QtWidgets import (
@@ -13,6 +12,7 @@ from PySide6.QtCore import Qt
 
 # Agregar el path del módulo viewers
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
+from core.page_ranges import escribir_rangos, leer_rangos
 from ui.viewers import BasicViewer
 
 
@@ -153,96 +153,6 @@ class PagesExclusionDialog(QDialog):
         
         self.setLayout(main_layout)
     
-    def parse_exclusion_text(self, text, total_pages):
-        """
-        Parsea el texto de exclusión y retorna lista de páginas a excluir
-        
-        Args:
-            text: Texto con la sintaxis de exclusión
-            total_pages: Total de páginas del documento
-            
-        Returns:
-            (excluded_pages, errors) - Lista de páginas y lista de errores
-        """
-        excluded = set()
-        errors = []
-        
-        if not text.strip():
-            return [], []
-        
-        # Separar por comas
-        parts = [p.strip() for p in text.split(',') if p.strip()]
-        
-        for part in parts:
-            try:
-                # Verificar si es un rango (contiene '-' pero no al inicio)
-                if '-' in part and not part.startswith('-'):
-                    # Puede ser rango normal o rango con negativos
-                    range_parts = part.split('-')
-                    
-                    # Caso especial: rangos negativos como "-5:-1"
-                    if part.count('-') >= 2:
-                        # Detectar patrón -N:-M
-                        match = re.match(r'^(-\d+):(-\d+)$', part)
-                        if match:
-                            start = int(match.group(1))
-                            end = int(match.group(2))
-                            
-                            # Convertir negativos a positivos
-                            if start < 0:
-                                start = total_pages + start + 1
-                            if end < 0:
-                                end = total_pages + end + 1
-                            
-                            if start > end:
-                                start, end = end, start
-                            
-                            for page in range(start, end + 1):
-                                if 1 <= page <= total_pages:
-                                    excluded.add(page)
-                        else:
-                            errors.append(f"Formato inválido: '{part}'")
-                    else:
-                        # Rango normal
-                        if len(range_parts) == 2:
-                            start = int(range_parts[0])
-                            end = int(range_parts[1])
-                            
-                            # Convertir negativos
-                            if start < 0:
-                                start = total_pages + start + 1
-                            if end < 0:
-                                end = total_pages + end + 1
-                            
-                            if start > end:
-                                start, end = end, start
-                            
-                            for page in range(start, end + 1):
-                                if 1 <= page <= total_pages:
-                                    excluded.add(page)
-                        else:
-                            errors.append(f"Rango inválido: '{part}'")
-                
-                else:
-                    # Página individual
-                    page = int(part)
-                    
-                    # Convertir negativos
-                    if page < 0:
-                        page = total_pages + page + 1
-                    
-                    if 1 <= page <= total_pages:
-                        excluded.add(page)
-                    else:
-                        errors.append(f"Página fuera de rango: {page}")
-            
-            except ValueError:
-                errors.append(f"Formato inválido: '{part}'")
-            except Exception as e:
-                errors.append(f"Error en '{part}': {str(e)}")
-        
-        return sorted(list(excluded)), errors
-    
     def on_text_changed(self):
         """Actualiza la vista previa cuando cambia el texto"""
         text = self.text_edit.toPlainText()
@@ -253,7 +163,7 @@ class PagesExclusionDialog(QDialog):
             self.basic_viewer.update_excluded_pages([])
             return
         
-        excluded_pages, errors = self.parse_exclusion_text(text, self.total_pages)
+        excluded_pages, errors = leer_rangos(text, self.total_pages)
         
         html = "<style>body { font-family: Arial; font-size: 10pt; }</style>"
         
@@ -280,7 +190,7 @@ class PagesExclusionDialog(QDialog):
         """Maneja el cambio de exclusión desde el visor visual"""
         # Obtener lista actual de exclusiones
         current_text = self.text_edit.toPlainText()
-        current_excluded, _ = self.parse_exclusion_text(current_text, self.total_pages)
+        current_excluded, _ = leer_rangos(current_text, self.total_pages)
         
         # Modificar la lista
         if excluded:
@@ -292,7 +202,7 @@ class PagesExclusionDialog(QDialog):
         
         # Reconstruir el texto
         current_excluded.sort()
-        new_text = self._build_exclusion_text(current_excluded)
+        new_text = escribir_rangos(current_excluded)
         
         # Actualizar el campo de texto (esto disparará on_text_changed)
         self.text_edit.blockSignals(True)
@@ -302,45 +212,10 @@ class PagesExclusionDialog(QDialog):
         # Actualizar manualmente la vista previa
         self.on_text_changed()
     
-    def _build_exclusion_text(self, pages):
-        """
-        Construye el texto de exclusión desde una lista de páginas
-        
-        Args:
-            pages: Lista ordenada de números de página
-            
-        Returns:
-            String con formato de rangos optimizado
-        """
-        if not pages:
-            return ""
-        
-        ranges = []
-        i = 0
-        
-        while i < len(pages):
-            start = pages[i]
-            end = start
-            
-            # Buscar rango consecutivo
-            while i + 1 < len(pages) and pages[i + 1] == pages[i] + 1:
-                i += 1
-                end = pages[i]
-            
-            # Agregar rango o página individual
-            if start == end:
-                ranges.append(str(start))
-            else:
-                ranges.append(f"{start}-{end}")
-            
-            i += 1
-        
-        return ", ".join(ranges)
-    
     def accept(self):
         """Guarda la configuración y acepta"""
         text = self.text_edit.toPlainText().strip()
-        excluded_pages, _ = self.parse_exclusion_text(text, self.total_pages)
+        excluded_pages, _ = leer_rangos(text, self.total_pages)
         
         self.config["exclusion_text"] = text
         self.config["excluded_pages"] = excluded_pages

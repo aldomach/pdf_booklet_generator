@@ -21,15 +21,16 @@ class BookletA7:
         return max(4, (total_paginas + 3) // 4 * 4)
 
     @staticmethod
-    def pagina_en_posicion(posicion, total):
+    def pagina_en_posicion(posicion, total, hoja=0):
         """
-        Traduce una posición de la firma de 16 (base 0) a la página de una firma de 'total'
-        páginas. Retorna None si esa pieza queda vacía. Se llenan primero las piezas de afuera.
+        Traduce una posición de la hoja (0 a 15) a la página de una firma de 'total' páginas.
+        La firma puede ocupar varias hojas: la primera lleva las piezas de afuera. Retorna None
+        si esa pieza queda vacía.
         """
-        desde_afuera = min(posicion, 15 - posicion)
+        desde_afuera = min(posicion, 15 - posicion) + 8 * hoja
         if desde_afuera >= total // 2:
             return None
-        return posicion if posicion < 8 else total - 1 - desde_afuera
+        return desde_afuera if posicion < 8 else total - 1 - desde_afuera
 
     @staticmethod
     def dibujar_lineas(c, dibujar_linea_corte, dibujar_linea_doblar, colores_lineas):
@@ -93,11 +94,14 @@ class BookletA7:
         
         total_numerables = total_real_pages - numbering_config.omit_first - (numbering_config.omit_last - paginas_ajuste)
         
-        # Firmas de 16 páginas; la última puede ser más corta
-        for offset in range(0, total_final, 16):
-            if solo_hoja not in (None, offset // 16):
+        # La última firma puede ser más corta
+        hojas = [
+            (offset, min(base, total_final - offset), hoja) for offset in range(0, total_final, base)
+            for hoja in range(-(-min(base, total_final - offset) // 16))
+        ]
+        for indice, (offset, tam_firma, hoja) in enumerate(hojas):
+            if solo_hoja not in (None, indice):
                 continue
-            tam_firma = min(16, total_final - offset)
             
             # --- FRONT SIDE ---
             # Mapping: (Index 0-15) -> (Row 0-3, Col 0-1, Rot)
@@ -116,7 +120,7 @@ class BookletA7:
             ]
             
             for p_idx, r, col, rot in front_map:
-                pagina = BookletA7.pagina_en_posicion(p_idx, tam_firma)
+                pagina = BookletA7.pagina_en_posicion(p_idx, tam_firma, hoja)
                 if pagina is not None:
                     abs_idx = offset + pagina
                     img = pages[abs_idx]
@@ -147,7 +151,7 @@ class BookletA7:
             ]
             
             for p_idx, r, col, rot in back_map:
-                pagina = BookletA7.pagina_en_posicion(p_idx, tam_firma)
+                pagina = BookletA7.pagina_en_posicion(p_idx, tam_firma, hoja)
                 if pagina is not None:
                     abs_idx = offset + pagina
                     img = pages[abs_idx]
