@@ -39,29 +39,39 @@ def anchos_lomo(paginas, gramaje=80, carton=2.0):
     return round(hojas, 1), round(hojas + 2 * carton + HOLGURA_TAPA_DURA, 1)
 
 
-def hojas_posibles(formato, ancho_lomo):
-    """Hojas de HOJAS donde entra el pliego, de menor a mayor. Sin lomo, ancho_lomo es 0"""
+def hojas_posibles(formato, ancho_lomo, borde=0):
+    """
+    Hojas de HOJAS donde entra el pliego, de menor a mayor.
+    
+    Args:
+        ancho_lomo: En mm; 0 si no lleva
+        borde: Lo que se dobla hacia adentro en una tapa dura, en mm
+    """
     escala = ESCALA_FORMATO[formato]
-    ancho = A4[0] * escala * 2 + ancho_lomo * mm
-    alto = A4[1] * escala
+    ancho = A4[0] * escala * 2 + (ancho_lomo + 2 * borde) * mm
+    alto = A4[1] * escala + 2 * borde * mm
     return [
         hoja for hoja in HOJAS
         if ancho + 2 * MARGEN_LATERAL <= hoja[2][0] and alto + 2 * MARGEN_VERTICAL <= hoja[2][1]
     ]
 
 
-def elegir_hoja(formato, ancho_lomo, preferida="auto"):
+def elegir_hoja(formato, ancho_lomo, preferida="auto", borde=0):
     """
     Retorna (clave, nombre, (ancho, alto)) de la hoja preferida o, si es "auto" o el pliego no
-    entra en ella, de la más chica donde entre
+    entra en ella, de la más chica donde entre. Lanza ValueError si no entra en ninguna
     """
-    posibles = hojas_posibles(formato, ancho_lomo)
+    posibles = hojas_posibles(formato, ancho_lomo, borde)
+    if not posibles:
+        raise ValueError("El pliego no entra en una hoja A3. Achicá el lomo o el borde para doblar.")
     return next((hoja for hoja in posibles if hoja[0] == preferida), posibles[0])
 
 
-def opciones_de_hoja(formato, ancho_lomo):
+def opciones_de_hoja(formato, ancho_lomo, borde=0):
     """Lista de (clave, nombre) para elegir la hoja, con la automática primero"""
-    posibles = hojas_posibles(formato, ancho_lomo)
+    posibles = hojas_posibles(formato, ancho_lomo, borde)
+    if not posibles:
+        return [("auto", "No entra en A3")]
     return [("auto", f"Automática: {posibles[0][1]}")] + [hoja[:2] for hoja in posibles]
 
 
@@ -76,27 +86,63 @@ def crear_pliego_tapa(config, formato, output_pdf):
     
     Args:
         config: Diccionario con "tapa", "contratapa" y "lomo". Usa el contenido de las caras
-                aunque no se agreguen al cuadernillo. lomo["hoja"] es la hoja preferida
+                aunque no se agreguen al cuadernillo. lomo["hoja"] es la hoja preferida y
+                lomo["borde"], los mm que se doblan hacia adentro en una tapa dura
         
     Returns:
         El nombre de la hoja usada
     """
     escala = ESCALA_FORMATO[formato]
     alto, ancho_cara = A4[1] * escala, A4[0] * escala
-    lomo_mm = ancho_lomo_activo(config)
-    ancho_lomo = lomo_mm * mm
+    lomo_mm, borde_mm = ancho_lomo_activo(config), config["lomo"].get("borde", 0)
+    ancho_lomo, borde = lomo_mm * mm, borde_mm * mm
     ancho = ancho_cara * 2 + ancho_lomo
     
-    _, nombre, hoja = elegir_hoja(formato, lomo_mm, config["lomo"].get("hoja", "auto"))
+    _, nombre, hoja = elegir_hoja(formato, lomo_mm, config["lomo"].get("hoja", "auto"), borde_mm)
     c = canvas.Canvas(output_pdf, pagesize=hoja)
     x, y = (hoja[0] - ancho) / 2, (hoja[1] - alto) / 2
-    draw_image(c, crear_cara(config["contratapa"], "contratapa"), x, y, ancho_cara, alto)
+    
+    partes = [(crear_cara(config["contratapa"], "contratapa"), ancho_cara)]
     if lomo_mm:
-        draw_image(c, _imagen_lomo(config, escala), x + ancho_cara, y, ancho_lomo, alto)
-    draw_image(c, crear_cara(config["tapa"], "tapa"), x + ancho_cara + ancho_lomo, y, ancho_cara, alto)
-    _dibujar_marcas(c, x, y, ancho, alto, {ancho_cara, ancho_cara + ancho_lomo})
+        partes.append((_imagen_lomo(config, escala), ancho_lomo))
+    partes.append((crear_cara(config["tapa"], "tapa"), ancho_cara))
+    desde = x
+    for i, (imagen, ancho_parte) in enumerate(partes):
+        dibujar_con_borde(
+            c, imagen, desde, y, ancho_parte, alto,
+            izquierda=borde if i == 0 else 0, derecha=borde if i == len(partes) - 1 else 0, arriba=borde, abajo=borde
+        )
+        desde += ancho_parte
+    
+    dobleces = {borde + ancho_cara, borde + ancho_cara + ancho_lomo}
+    if borde:
+        dobleces |= {borde, borde + ancho}
+    dibujar_marcas(
+        c, x - borde, y - borde, ancho + 2 * borde, alto + 2 * borde, dobleces, {borde, borde + alto} if borde else ()
+    )
     c.save()
     return nombre
+
+
+def dibujar_con_borde(c, imagen, x, y, ancho, alto, izquierda=0, derecha=0, arriba=0, abajo=0):
+    """
+    Dibuja una imagen y prolonga hacia afuera los colores de su borde, para que al doblar o
+    cortar apenas corrido no se vea el papel blanco.
+    """
+    w, h = imagen.size
+    draw_image(c, imagen, x, y, ancho, alto)
+    for recorte, px, py, pw, ph in (
+        ((0, 0, 1, h), x - izquierda, y, izquierda, alto),
+        ((w - 1, 0, w, h), x + ancho, y, derecha, alto),
+        ((0, 0, w, 1), x, y + alto, ancho, arriba),
+        ((0, h - 1, w, h), x, y - abajo, ancho, abajo),
+        ((0, 0, 1, 1), x - izquierda, y + alto, izquierda, arriba),
+        ((w - 1, 0, w, 1), x + ancho, y + alto, derecha, arriba),
+        ((0, h - 1, 1, h), x - izquierda, y - abajo, izquierda, abajo),
+        ((w - 1, h - 1, w, h), x + ancho, y - abajo, derecha, abajo)
+    ):
+        if pw and ph:
+            draw_image(c, imagen.crop(recorte), px, py, pw, ph)
 
 
 def agregar_hoja_lomo(pdf, config, formato):
@@ -125,7 +171,7 @@ def agregar_hoja_lomo(pdf, config, formato):
         c = canvas.Canvas(paquete, pagesize=hoja)
         x, y = (hoja[0] - ancho) / 2, (hoja[1] - alto) / 2
         draw_image(c, imagen, x, y, ancho, alto)
-        _dibujar_marcas(c, x, y, ancho, alto)
+        dibujar_marcas(c, x, y, ancho, alto)
         c.showPage()
         c.showPage()
         c.save()
@@ -145,22 +191,27 @@ def _imagen_lomo(config, escala):
     return generar_lomo(datos, config["lomo"]["ancho"] / escala, config["lomo"].get("sentido", "sube"))
 
 
-def _dibujar_marcas(c, x, y, ancho, alto, dobleces=()):
-    """Marcas por fuera del dibujo: llenas para cortar, punteadas para doblar (desde x)"""
-    aire = 1 * mm
+def dibujar_marcas(c, x, y, ancho, alto, dobleces=(), dobleces_acostados=(), separacion=1 * mm):
+    """Marcas por fuera del dibujo: llenas para cortar, punteadas para doblar (desde x o desde y)"""
+    aire = separacion
     largo, alto_marca = min(4 * mm, x - aire), min(4 * mm, y - aire)
     
     def vertical(px):
         c.line(px, y - aire, px, y - aire - alto_marca)
         c.line(px, y + alto + aire, px, y + alto + aire + alto_marca)
     
+    def horizontal(py):
+        c.line(x - aire, py, x - aire - largo, py)
+        c.line(x + ancho + aire, py, x + ancho + aire + largo, py)
+    
     c.setLineWidth(0.4)
     for px in (x, x + ancho):
         vertical(px)
     for py in (y, y + alto):
-        c.line(x - aire, py, x - aire - largo, py)
-        c.line(x + ancho + aire, py, x + ancho + aire + largo, py)
+        horizontal(py)
     c.setDash(1, 1.5)
     for doblez in dobleces:
         vertical(x + doblez)
+    for doblez in dobleces_acostados:
+        horizontal(y + doblez)
     c.setDash()

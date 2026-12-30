@@ -1,7 +1,7 @@
 """
 Widget para la sección de creación de PDF
 """
-from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QCheckBox, QPushButton, QLabel, QComboBox, QWidget
+from PySide6.QtWidgets import QGroupBox, QVBoxLayout, QHBoxLayout, QCheckBox, QPushButton, QLabel, QComboBox, QSpinBox, QWidget
 from PySide6.QtCore import Signal
 
 
@@ -45,16 +45,19 @@ class OutputSection(QGroupBox):
         layout.addLayout(row_lines)
         
         # Fila 2: Checkbox Anverso/Reverso
-        self.anverso_reverso_checkbox = QCheckBox("Anverso y Reverso por separado")
+        self.anverso_reverso_checkbox = QCheckBox("Anverso y reverso por separado")
         self.anverso_reverso_checkbox.setChecked(False)
         self.anverso_reverso_checkbox.toggled.connect(self.on_anverso_reverso_toggled)
-        layout.addWidget(self.anverso_reverso_checkbox)
+        fila_caras = QHBoxLayout()
+        fila_caras.addWidget(self.anverso_reverso_checkbox)
         
         # Fila 3: Checkbox Reverso Inverso
-        self.reverso_inverso_checkbox = QCheckBox("Reverso en orden inversa")
+        self.reverso_inverso_checkbox = QCheckBox("Reverso en orden inverso")
         self.reverso_inverso_checkbox.setChecked(True)  # Solo cuenta si se separan las caras
         self.reverso_inverso_checkbox.setEnabled(False)
-        layout.addWidget(self.reverso_inverso_checkbox)
+        fila_caras.addWidget(self.reverso_inverso_checkbox)
+        fila_caras.addStretch()
+        layout.addLayout(fila_caras)
         
         # Tapas: dónde se guardan. Las filas se muestran solo cuando hacen falta
         self.fila_tapas = QWidget()
@@ -83,6 +86,32 @@ class OutputSection(QGroupBox):
         )
         row_hoja.addWidget(self.combo_hoja, 1)
         layout.addWidget(self.fila_hoja)
+        # PDF para gráfica
+        fila_grafica = QHBoxLayout()
+        self.check_grafica = QCheckBox("Además, PDF para gráfica")
+        self.check_grafica.setToolTip(
+            "Las páginas sueltas y en orden, a tamaño final, con sangrado y marcas de corte"
+        )
+        fila_grafica.addWidget(self.check_grafica)
+        fila_grafica.addStretch()
+        self.medidas_grafica = QWidget()
+        fila_medidas = QHBoxLayout(self.medidas_grafica)
+        fila_medidas.setContentsMargins(0, 0, 0, 0)
+        self.spin_sangrado, self.spin_margen = QSpinBox(), QSpinBox()
+        for nombre, spin, valor, maximo, ayuda in (
+            ("Sangrado:", self.spin_sangrado, 3, 10, "Cuánto sigue el dibujo más allá del corte"),
+            ("Margen:", self.spin_margen, 0, 20, "Margen de seguridad: aleja el texto del corte. No achica las tapas")
+        ):
+            spin.setRange(0, maximo)
+            spin.setValue(valor)
+            spin.setSuffix(" mm")
+            spin.setToolTip(ayuda)
+            fila_medidas.addWidget(QLabel(nombre))
+            fila_medidas.addWidget(spin)
+        self.medidas_grafica.hide()
+        self.check_grafica.toggled.connect(self.medidas_grafica.setVisible)
+        fila_grafica.addWidget(self.medidas_grafica)
+        layout.addLayout(fila_grafica)
         self.hay_tapas = self.hay_lomo = False
         self._mostrar_filas_tapas()
         
@@ -143,7 +172,11 @@ class OutputSection(QGroupBox):
             "separar_caras": self.is_split_enabled(),
             "reverso_al_reves": self.reverso_inverso_checkbox.isChecked(),
             "abrir_pdf": self.should_open_pdf(),
-            "salida_tapas": self.get_opciones_tapas()
+            "salida_tapas": self.get_opciones_tapas(),
+            "grafica": {
+                "crear": self.check_grafica.isChecked(),
+                "sangrado": self.spin_sangrado.value(), "margen": self.spin_margen.value()
+            }
         }
     
     def set_opciones(self, opciones):
@@ -155,6 +188,14 @@ class OutputSection(QGroupBox):
         self.reverso_inverso_checkbox.setChecked(opciones.get("reverso_al_reves", True))
         self.set_open_pdf(opciones.get("abrir_pdf", True))
         self.set_opciones_tapas(opciones.get("salida_tapas", {}))
+        grafica = opciones.get("grafica", {})
+        self.check_grafica.setChecked(grafica.get("crear", False))
+        self.spin_sangrado.setValue(grafica.get("sangrado", 3))
+        self.spin_margen.setValue(grafica.get("margen", 0))
+    
+    def get_grafica(self):
+        """Retorna (sangrado, margen) en mm, o None si no se quiere el PDF para gráfica"""
+        return (self.spin_sangrado.value(), self.spin_margen.value()) if self.check_grafica.isChecked() else None
     
     # Métodos de tapas
     def on_tapas_changed(self):

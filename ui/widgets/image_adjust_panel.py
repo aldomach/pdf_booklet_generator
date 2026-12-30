@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal
 
+from core.image_transform_utils import escala_para
 from .custom_widgets import ResetSlider
 
 SIN_AJUSTES = {'rotation': 0, 'flip_h': False, 'flip_v': False, 'scale': 1.0, 'x': 0, 'y': 0}
@@ -19,6 +20,8 @@ class ImageAdjustPanel(QWidget):
     def __init__(self, config=None, parent=None):
         super().__init__(parent)
         self.config = {**SIN_AJUSTES, **(config or {})}
+        # Función que retorna (ancho, alto, ancho y alto del marco, cubrir) de la imagen, o None
+        self.medidas = lambda: None
         self.init_ui()
         self._mostrar_config()
     
@@ -73,6 +76,22 @@ class ImageAdjustPanel(QWidget):
             self.posicion[eje] = numero
         layout.addLayout(posicion, 3, 1, 1, 2)
         
+        layout.addWidget(QLabel("Ajustar:"), 4, 0)
+        modos = QHBoxLayout()
+        self.botones_modo = {}
+        for modo, nombre, ayuda in (
+            ("encajar", "Encajar", "La imagen entra completa"),
+            ("cubrir", "Cubrir", "La imagen llena la página; lo que sobra se recorta"),
+            ("ancho", "Al ancho", "Ocupa todo el ancho"), ("alto", "Al alto", "Ocupa todo el alto")
+        ):
+            boton = QPushButton(nombre)
+            boton.setToolTip(ayuda)
+            boton.setMinimumWidth(40)
+            boton.clicked.connect(lambda _, m=modo: self.ajustar(m))
+            modos.addWidget(boton)
+            self.botones_modo[modo] = boton
+        layout.addLayout(modos, 4, 1, 1, 2)
+        
         botones = QHBoxLayout()
         self.btn_centrar = QPushButton("Centrar")
         self.btn_centrar.clicked.connect(lambda: self.mover(0, 0))
@@ -80,7 +99,7 @@ class ImageAdjustPanel(QWidget):
         self.btn_restablecer = QPushButton("Restablecer todo")
         self.btn_restablecer.clicked.connect(self.restablecer)
         botones.addWidget(self.btn_restablecer)
-        layout.addLayout(botones, 4, 1, 1, 2)
+        layout.addLayout(botones, 5, 1, 1, 2)
         layout.setColumnStretch(1, 1)
     
     def set_config(self, config):
@@ -94,6 +113,15 @@ class ImageAdjustPanel(QWidget):
         self.config['y'] = round(max(-100, min(100, y)), 1)
         self._mostrar_config()
         self.cambiado.emit()
+    
+    def ajustar(self, modo):
+        """Centra la imagen y le da el tamaño del modo elegido (ver escala_para)"""
+        medidas = self.medidas()
+        if medidas:
+            *tamanos, cubrir = medidas
+            escala = escala_para(modo, *tamanos, giro=self.config['rotation'], cubrir=cubrir)
+            self.config['scale'] = max(0.1, min(5, escala))
+            self.mover(0, 0)
     
     def restablecer(self):
         """Vuelve a los valores iniciales"""

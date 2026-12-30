@@ -93,7 +93,7 @@ class ModulesDialog(QDialog):
         """
         super().__init__(parent)
         self.setWindowTitle("Insertar Páginas Blancas")
-        self.setMinimumSize(760, 400)
+        self.setMinimumSize(860, 400)
         self.original_config = current_config or {}
         self.total_paginas = total_paginas
         self.modulos = []

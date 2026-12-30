@@ -67,7 +67,7 @@ class PDFAdjustmentWidget(QWidget):
         # --- PANEL DERECHO (CONTROLES) ---
         panel_controls = QFrame()
         panel_controls.setFrameShape(QFrame.Shape.StyledPanel)
-        panel_controls.setFixedWidth(340)
+        panel_controls.setFixedWidth(380)
         layout_controls = QVBoxLayout(panel_controls)
         
         lbl_title = QLabel("Ajustes de Página")
@@ -76,6 +76,9 @@ class PDFAdjustmentWidget(QWidget):
         
         self.panel = ImageAdjustPanel(current_config)
         self.panel.cambiado.connect(self.update_view_transform)
+        self.panel.medidas = lambda: (
+            self.image_item.pixmap().width(), self.image_item.pixmap().height(), *self.tamano_marco, False
+        )
         layout_controls.addWidget(self.panel)
         layout_controls.addSpacing(20)
         

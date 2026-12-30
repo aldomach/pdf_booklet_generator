@@ -101,6 +101,16 @@ class TestGenerar(PruebaVentana):
         self.assertFalse(os.path.exists(self.ruta("libro_booklet.pdf")))
         self.assertTrue(all(len(PdfReader(r).pages) == 2 for r in esperados))
     
+    def test_todas_las_salidas_juntas(self):
+        self.ventana.pdf_section.abrir(self.pdf)
+        self.ventana.pages_section.set_covers_enabled(True)
+        self.ventana.output_section.combo_tapas.setCurrentIndex(1)
+        self.ventana.output_section.check_grafica.setChecked(True)
+        self.generar()
+        self.assertEqual(self.avisos[-1][0], "information")
+        paginas = {n: len(PdfReader(self.ruta(f"libro_{n}.pdf")).pages) for n in ("booklet", "tapa", "grafica")}
+        self.assertEqual(paginas, {"booklet": 4, "tapa": 1, "grafica": 8})
+    
     def test_cancelar_no_deja_archivos(self):
         self.ventana.pdf_section.abrir(self.pdf)
         self.ventana.procesar_pdf()

@@ -15,6 +15,7 @@ ESQUEMA = {
     "modules_enabled": bool, "covers_enabled": bool, "exclusion_enabled": bool,
     "separar_caras": bool, "reverso_al_reves": bool, "abrir_pdf": bool,
     "salida_tapas": {"tapas": str, "lomo_al_final": bool},
+    "grafica": {"crear": bool, "sangrado": int, "margen": int},
     "ajuste": {
         "rotation": NUMERO, "flip_h": bool, "flip_v": bool, "scale": NUMERO, "x": NUMERO, "y": NUMERO
     },
@@ -30,7 +31,7 @@ ESQUEMA = {
 
 NOMBRES = {
     "tipo": "tipo de libro", "patron": "patrón", "salida_tapas": "dónde se guardan las tapas",
-    "ajuste": "ajustes de página", "blank_insertion": "páginas blancas y tapas", "numbering": "numeración",
+    "grafica": "PDF para gráfica", "ajuste": "ajustes de página", "blank_insertion": "páginas blancas y tapas", "numbering": "numeración",
     "pages_exclusion": "páginas excluidas", "archivo": "archivo PDF"
 }
 

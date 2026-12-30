@@ -20,9 +20,6 @@ class BookletSection(QGroupBox):
         """Inicializa la interfaz"""
         layout = QVBoxLayout()
         
-        # Fila de título con botón de ayuda
-        title_row = QHBoxLayout()
-        title_row.addStretch()
         help_button = QPushButton("Ayuda")
         help_button.setMaximumWidth(60)
         help_button.setMaximumHeight(25)
@@ -40,9 +37,6 @@ class BookletSection(QGroupBox):
             }
         """)
         help_button.clicked.connect(self.help_requested.emit)
-        title_row.addWidget(help_button)
-        layout.addLayout(title_row)
-        
         # Fila Tipo: etiqueta a la izquierda del combo
         row_type = QHBoxLayout()
         self.type_label = QLabel("Tipo:")
@@ -57,7 +51,8 @@ class BookletSection(QGroupBox):
             "Mini (A8) (5,2 × 7,4 cm)"
         ])
         self.type_combo.currentIndexChanged.connect(self.on_type_changed)
-        row_type.addWidget(self.type_combo)
+        row_type.addWidget(self.type_combo, 1)
+        row_type.addWidget(help_button)
         
         layout.addLayout(row_type)
         
@@ -69,7 +64,7 @@ class BookletSection(QGroupBox):
         
         self.pattern_combo = QComboBox()
         self.pattern_combo.currentIndexChanged.connect(self.on_pattern_changed)
-        row_pattern.addWidget(self.pattern_combo)
+        row_pattern.addWidget(self.pattern_combo, 1)
         
         layout.addLayout(row_pattern)
         

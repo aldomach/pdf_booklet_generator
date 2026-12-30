@@ -1,0 +1,151 @@
+"""Tapas: plantillas, ajustes, pliego, lomo y salida para gráfica"""
+import json
+import os
+import shutil
+import unittest
+
+from tests.ayudas import carpeta_temporal
+from PIL import Image, ImageChops, ImageStat
+from PyPDF2 import PdfReader
+from config import PageNumberingConfig
+from config.blank_insertion import BlankInsertionConfig
+from core import cover_templates, pdf_to_images
+from core.cover_sheet import ESCALA_FORMATO, agregar_hoja_lomo, anchos_lomo, crear_pliego_tapa, hojas_posibles
+from core.image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments, escala_para
+from core.print_shop import crear_pdf_grafica
+from core.pdf_utils import marcar_pagina
+
+PUNTOS_POR_MM = 72 / 25.4
+
+
+def es(color, imagen, x, y):
+    return max(abs(a - b) for a, b in zip(imagen.getpixel((int(x), int(y))), color)) < 40
+
+
+class TestAjustes(unittest.TestCase):
+    def test_siempre_queda_una_pagina(self):
+        for tamano in ((600, 600), (900, 300), (300, 900), (420, 594)):
+            for ajuste in ({}, {"rotation": 30}, {"scale": 0.4}, {"scale": 3, "x": 20}, {"rotation": 90, "flip_h": True}):
+                pagina = apply_image_adjustments(Image.new("RGB", tamano, "red"), ajuste)
+                self.assertAlmostEqual(pagina.height / pagina.width, PROPORCION_PAGINA, delta=0.02)
+    
+    def test_modos(self):
+        """Encajar no recorta, cubrir no deja blanco, y al ancho o al alto llegan a los dos lados"""
+        rojo, blanco = (255, 0, 0), (255, 255, 255)
+        for tamano in ((600, 600), (900, 500), (300, 900)):
+            for giro in (0, 90):
+                for modo in ("encajar", "cubrir", "ancho", "alto"):
+                    with self.subTest(tamano=tamano, giro=giro, modo=modo):
+                        escala = escala_para(modo, *tamano, 210, 297, giro)
+                        p = apply_image_adjustments(Image.new("RGB", tamano, "red"), {"scale": escala, "rotation": giro})
+                        w, h = p.size
+                        lados = [es(rojo, p, 2, h / 2) and es(rojo, p, w - 3, h / 2), es(rojo, p, w / 2, 2) and es(rojo, p, w / 2, h - 3)]
+                        if modo == "encajar":
+                            self.assertEqual(sorted(lados), [False, True])
+                        elif modo == "cubrir":
+                            self.assertEqual(lados + [es(rojo, p, 2, 2)], [True] * 3)
+                        else:
+                            self.assertTrue(lados[0 if modo == "ancho" else 1])
+    
+    def test_transparencia_y_giro_sobre_blanco(self):
+        self.assertEqual(apply_image_adjustments(Image.new("RGBA", (50, 71))).getpixel((25, 30)), (255, 255, 255))
+        girada = apply_image_adjustments(Image.new("RGB", (420, 594), "red"), {"rotation": 20})
+        self.assertEqual(girada.getpixel((2, 2)), (255, 255, 255))
+
+
+class TestPlantillas(unittest.TestCase):
+    def test_incluidas(self):
+        self.assertEqual(cover_templates.ERRORES_PLANTILLAS, [])
+        for clave in ("clasica", "imagen", "minimal"):
+            datos = {"plantilla": clave, "titulo": "Título", "texto_contratapa": "Texto"}
+            for cara in ("tapa", "contratapa"):
+                imagen = cover_templates.generar_cara(datos, cara)
+                self.assertEqual(imagen.size, (1654, 2339))
+                self.assertIsNotNone(ImageChops.difference(imagen, cover_templates.generar_cara({"plantilla": clave}, cara)).getbbox())
+    
+    def test_agregar_y_con_errores(self):
+        carpeta, original = carpeta_temporal(self), cover_templates.CARPETA_PLANTILLAS
+        self.addCleanup(cover_templates.cargar_plantillas)
+        self.addCleanup(setattr, cover_templates, "CARPETA_PLANTILLAS", original)
+        plantilla = json.load(open(os.path.join(original, "minimal.json"), encoding="utf-8"))
+        json.dump({**plantilla, "nombre": "Mía", "orden": 0}, open(os.path.join(carpeta, "mia.json"), "w"))
+        json.dump({**plantilla, "tapa": [{"tipo": "raro"}]}, open(os.path.join(carpeta, "rara.json"), "w"))
+        open(os.path.join(carpeta, "rota.json"), "w").write("{")
+        shutil.copy(os.path.join(original, "clasica.json"), carpeta)
+        cover_templates.CARPETA_PLANTILLAS = carpeta
+        cover_templates.cargar_plantillas()
+        self.assertEqual(list(cover_templates.PLANTILLAS), ["mia", "clasica"])
+        self.assertEqual(len(cover_templates.ERRORES_PLANTILLAS), 2)
+
+
+class TestPliego(unittest.TestCase):
+    def setUp(self):
+        self.carpeta = carpeta_temporal(self)
+        self.config = BlankInsertionConfig().get_config_dict()
+        for cara, color in (("tapa", "red"), ("contratapa", "blue")):
+            self.config[cara]["archivo"] = os.path.join(self.carpeta, cara + ".png")
+            Image.new("RGB", (210, 297), color).save(self.config[cara]["archivo"])
+        self.config["lomo"].update(agregar=True, ancho=10.0, plantilla={"color_fondo": "#00ff00"})
+        self.salida = os.path.join(self.carpeta, "pliego.pdf")
+    
+    def test_medidas_reales(self):
+        for formato, escala in ESCALA_FORMATO.items():
+            for borde in (0, 15):
+                with self.subTest(formato=formato, borde=borde):
+                    self.config["lomo"]["borde"] = borde
+                    crear_pliego_tapa(self.config, formato, self.salida)
+                    hoja = pdf_to_images(self.salida, dpi=100)[0].convert("RGB")
+                    medio = [hoja.getpixel((x, hoja.height // 2)) for x in range(hoja.width)]
+                    anchos = [
+                        sum(1 for p in medio if max(abs(a - b) for a, b in zip(p, color)) < 90) * 25.4 / 100
+                        for color in ((0, 0, 255), (0, 255, 0), (255, 0, 0))
+                    ]
+                    for medido, esperado in zip(anchos, (210 * escala + borde, 10, 210 * escala + borde)):
+                        self.assertAlmostEqual(medido, esperado, delta=0.8)
+                    columna = [hoja.getpixel((int(hoja.width * 0.5 + 12 * 100 / 25.4), y)) for y in range(hoja.height)]
+                    alto = sum(1 for p in columna if p[0] > 160 and p[1] < 90) * 25.4 / 100
+                    self.assertAlmostEqual(alto, 297 * escala + 2 * borde, delta=0.8)
+    
+    def test_hojas(self):
+        claves = lambda *a: [hoja[0] for hoja in hojas_posibles(*a)]
+        self.assertEqual(claves("A5", 5), ["oficio", "a3"])
+        self.assertEqual(claves("A6", 5), ["a4", "oficio", "a3"])
+        self.assertEqual(claves("A5", 5, 15), ["a3"])
+        self.config["lomo"].update(ancho=60, borde=30)
+        with self.assertRaises(ValueError):
+            crear_pliego_tapa(self.config, "A5", self.salida)
+    
+    def test_ancho_del_lomo(self):
+        self.assertEqual(anchos_lomo(200), (10.0, 15.0))
+        self.assertEqual(anchos_lomo(200, 120, 1.5), (14.0, 18.0))
+    
+    def test_hoja_del_lomo(self):
+        from tests.ayudas import crear_pdf
+        libro = crear_pdf(self.carpeta, 4)
+        agregar_hoja_lomo(libro, self.config, "A6")
+        self.assertEqual(len(PdfReader(libro).pages), 6)
+        self.assertIsNone(ImageChops.invert(pdf_to_images(libro, dpi=30)[-1].convert("RGB")).getbbox())
+
+
+class TestGrafica(unittest.TestCase):
+    def test_medidas_sangrado_y_margen(self):
+        salida = os.path.join(carpeta_temporal(self), "g.pdf")
+        paginas = [marcar_pagina(Image.new("RGB", (210, 297), "red"), "tapa")]
+        paginas += [Image.new("RGB", (210, 297), "red") for _ in range(3)]
+        for sangrado, margen in ((3, 0), (5, 8)):
+            crear_pdf_grafica(paginas, 4, PageNumberingConfig(), "A5", salida, sangrado, margen)
+            hojas = PdfReader(salida).pages
+            self.assertEqual(len(hojas), 4)
+            corte, dibujo = hojas[0].trimbox, hojas[0].bleedbox
+            self.assertAlmostEqual(float(corte.width) / PUNTOS_POR_MM, 148.5, delta=0.1)
+            self.assertAlmostEqual(float(corte.height) / PUNTOS_POR_MM, 210, delta=0.1)
+            self.assertAlmostEqual(float(corte.left - dibujo.left) / PUNTOS_POR_MM, sangrado, delta=0.1)
+            imagenes = [p.convert("RGB") for p in pdf_to_images(salida, dpi=100)]
+            por_mm = 100 / 25.4
+            for imagen, lejos in ((imagenes[0], sangrado), (imagenes[1], -margen if margen else sangrado)):
+                rojos = sum(1 for x in range(imagen.width) if es((255, 0, 0), imagen, x, imagen.height / 2))
+                self.assertAlmostEqual(rojos / por_mm, 148.5 + 2 * lejos, delta=1)
+
+
+if __name__ == "__main__":
+    unittest.main()

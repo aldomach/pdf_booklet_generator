@@ -36,8 +36,9 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Generador de Booklet PDF")
-        self.resize(900, 900)
-        self.setMinimumSize(900, 900)
+        # Alta, para que la vista previa se vea bien, pero sin pasarse de la pantalla. El mínimo lo
+        # pone el contenido.
+        self.resize(900, max(600, min(900, self.screen().availableGeometry().height() - 60)))
         
         # Estado de la aplicación
         self.file_path = ""
@@ -164,12 +165,6 @@ class MainWindow(QMainWindow):
             entrada.triggered.connect(funcion)
             menu_archivo.addAction(entrada)
         
-        menu_ayuda = menu_bar.addMenu("Ayuda")
-        
-        accion_acerca = QAction("Acerca de", self)
-        accion_acerca.triggered.connect(self.mostrar_acerca_de)
-        menu_ayuda.addAction(accion_acerca)
-
         # Menú Ver
         menu_ver = menu_bar.addMenu("Ver")
         
@@ -185,6 +180,12 @@ class MainWindow(QMainWindow):
         
         menu_ver.addSeparator()
         self.crear_menu_tema(menu_ver)
+        
+        menu_ayuda = menu_bar.addMenu("Ayuda")
+        
+        accion_acerca = QAction("Acerca de", self)
+        accion_acerca.triggered.connect(self.mostrar_acerca_de)
+        menu_ayuda.addAction(accion_acerca)
     
     def crear_menu_tema(self, menu_ver):
         """Agrega las opciones de tema y aplica el elegido en la sesión anterior"""
@@ -369,7 +370,9 @@ class MainWindow(QMainWindow):
         config = self.blank_insertion_config.get_config_dict()
         self.output_section.actualizar_tapas(
             self.pages_section.is_covers_enabled(), config["lomo"]["agregar"],
-            opciones_de_hoja(self.booklet_section.get_formato(), ancho_lomo_activo(config)),
+            opciones_de_hoja(
+                self.booklet_section.get_formato(), ancho_lomo_activo(config), config["lomo"]["borde"]
+            ),
             config["lomo"]["hoja"]
         )
     
@@ -497,7 +500,8 @@ class MainWindow(QMainWindow):
         salida = SalidaLibro(
             libro=os.path.splitext(self.file_path)[0] + "_booklet.pdf",
             pliego=seccion.son_tapas_aparte(), lomo_al_final=seccion.va_lomo_al_final(),
-            separar=seccion.is_split_enabled(), reverso_al_reves=seccion.is_reverse_order_enabled()
+            separar=seccion.is_split_enabled(), reverso_al_reves=seccion.is_reverse_order_enabled(),
+            grafica=seccion.get_grafica()
         )
         if not sobrescribir and not self.elegir_salida(salida):
             return

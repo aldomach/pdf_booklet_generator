@@ -143,6 +143,7 @@ class BlankInsertionDialog(QDialog):
         self.grupo_ajuste = QGroupBox("Ajuste de la imagen")
         self.ajuste = ImageAdjustPanel()
         self.ajuste.cambiado.connect(self.on_ajuste_cambiado)
+        self.ajuste.medidas = self.medidas_imagen
         QVBoxLayout(self.grupo_ajuste).addWidget(self.ajuste)
         layout_contenido.addWidget(self.grupo_ajuste)
 
@@ -176,7 +177,17 @@ class BlankInsertionDialog(QDialog):
         self.combo_hoja.setToolTip("Una hoja más grande deja borde para doblar y pegar")
         self.combo_hoja.currentIndexChanged.connect(self.on_hoja_elegida)
         fila_pliego.addWidget(self.combo_hoja)
-        self.btn_pliego = QPushButton("Guardar pliego de tapa (PDF)...")
+        fila_pliego.addWidget(QLabel("Borde para doblar:"))
+        self.spin_borde = QSpinBox()
+        self.spin_borde.setRange(0, 30)
+        self.spin_borde.setSuffix(" mm")
+        self.spin_borde.setToolTip(
+            "Para forrar una tapa dura: el diseño sigue más allá del borde (lo común es 15 mm)"
+        )
+        self.spin_borde.setValue(self.caras["lomo"]["borde"])
+        self.spin_borde.valueChanged.connect(self.on_borde_cambiado)
+        fila_pliego.addWidget(self.spin_borde)
+        self.btn_pliego = QPushButton("Guardar pliego (PDF)...")
         self.btn_pliego.setToolTip("Contratapa, lomo y tapa en una sola hoja, a tamaño real y con marcas de corte")
         self.btn_pliego.clicked.connect(self.guardar_pliego)
         fila_pliego.addWidget(self.btn_pliego)
@@ -427,6 +438,19 @@ class BlankInsertionDialog(QDialog):
             return QRectF(*elemento["caja"])
         return None
 
+    def medidas_imagen(self):
+        """Tamaño de la imagen y de su marco, para los botones Encajar, Cubrir, etc."""
+        marco = self.marco_imagen()
+        if marco is None:
+            return None
+        if self.caras[self.cara]["origen"] == "archivo":
+            ancho, alto, cubrir = *self._pagina(self.cara).size, False
+        else:
+            imagen = abrir_imagen(self.datos["imagen"])
+            ancho, alto = imagen.width(), imagen.height()
+            cubrir = elemento_imagen(self.datos, self.cara).get("modo") == "cubrir"
+        return ancho, alto, marco.width(), marco.height(), cubrir
+
     # Cambios del usuario
     def guardar(self, clave, valor):
         """Guarda un valor de la cara elegida"""
@@ -460,6 +484,18 @@ class BlankInsertionDialog(QDialog):
         else:
             self.caras[self.cara]["adjustment"] = ajuste
         self.timer.start()
+
+    def on_borde_cambiado(self, borde):
+        self.caras["lomo"]["borde"] = borde
+        self.actualizar_hojas()
+
+    def actualizar_hojas(self):
+        """Ofrece las hojas donde entra el pliego"""
+        lomo = self.caras["lomo"]
+        llenar_combo_hojas(
+            self.combo_hoja,
+            opciones_de_hoja(self.formato, ancho_lomo_activo(self.caras), lomo["borde"]), lomo["hoja"]
+        )
 
     def on_hoja_elegida(self):
         self.caras["lomo"]["hoja"] = self.combo_hoja.currentData()
@@ -557,9 +593,7 @@ class BlankInsertionDialog(QDialog):
             caras[cara] = {"imagen": pixmap, "sobrante": sobrante, "activa": config["agregar"]}
 
         lomo = self.caras["lomo"]
-        llenar_combo_hojas(
-            self.combo_hoja, opciones_de_hoja(self.formato, ancho_lomo_activo(self.caras)), lomo["hoja"]
-        )
+        self.actualizar_hojas()
         if lomo["agregar"]:
             ancho = lomo["ancho"] / ESCALA_FORMATO[self.formato]
             imagen, tamano, entra = componer_lomo(self.datos, ancho, lomo["sentido"])

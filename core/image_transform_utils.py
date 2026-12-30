@@ -38,6 +38,22 @@ def ubicar_imagen(ancho, alto, marco_ancho, marco_alto, config, cubrir=False):
     return escala, marco_ancho * config.get('x', 0) / 100, marco_alto * config.get('y', 0) / 100
 
 
+def escala_para(modo, ancho, alto, marco_ancho, marco_alto, giro=0, cubrir=False):
+    """
+    Escala que hace falta para que la imagen girada ocupe el marco según el modo.
+    
+    Args:
+        modo: "encajar" (entra completa), "cubrir" (llena el marco), "ancho" o "alto"
+        cubrir: Qué significa la escala 1 en ese marco (ver ubicar_imagen)
+    """
+    ocupa_ancho, ocupa_alto = tamano_girado(ancho, alto, giro)
+    por_ancho, por_alto = marco_ancho / ocupa_ancho, marco_alto / ocupa_alto
+    buscada = {
+        "encajar": min(por_ancho, por_alto), "cubrir": max(por_ancho, por_alto), "ancho": por_ancho, "alto": por_alto
+    }[modo]
+    return buscada / (max if cubrir else min)(por_ancho, por_alto)
+
+
 def aplanar(image):
     """Convierte a RGB; lo transparente queda blanco, como el papel"""
     if image.mode == "RGB":

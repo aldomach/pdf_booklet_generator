@@ -16,6 +16,7 @@ from .booklet_a5 import BookletA5
 from .booklet_a7 import BookletA7
 from .booklet_a8 import BookletA8
 from .cover_sheet import agregar_hoja_lomo, crear_pliego_tapa
+from .print_shop import crear_pdf_grafica
 from .image_transform_utils import apply_image_adjustments
 from .image_utils import contar_paginas_pdf
 from .pdf_loader import ConversorPorBloques, PaginaPdf, PaginasBajoDemanda, convertir_paginas
@@ -109,16 +110,21 @@ def contar_paginas(total_pdf, opciones):
     return agregadas, total - reales, total
 
 
-def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_hoja=None):
-    """Impone las páginas y las guarda en un PDF: todas las hojas, o solo una (desde 0)"""
+def preparar_numeracion(opciones):
+    """Copia la numeración, sumando a lo que se omite las tapas y sus blancas"""
     numeracion = copy.deepcopy(opciones.numeracion)
     if opciones.tapas:
         primeras, ultimas = calculate_numbering_range(opciones.tapas["tapa"], opciones.tapas["contratapa"])
         numeracion.omit_first += primeras
         numeracion.omit_last += ultimas
+    return numeracion
+
+
+def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_hoja=None):
+    """Impone las páginas y las guarda en un PDF: todas las hojas, o solo una (desde 0)"""
     CLASES[opciones.formato].crear_pdf(
         None, salida, opciones.firma, opciones.linea_corte, opciones.linea_doblez, opciones.bordes,
-        numeracion, paginas, total_real_pages=reales, colores_lineas=colores_lineas,
+        preparar_numeracion(opciones), paginas, total_real_pages=reales, colores_lineas=colores_lineas,
         solo_hoja=solo_hoja
     )
 
@@ -183,17 +189,22 @@ class VistaHojas:
 
 
 def crear_libro(archivo, ajuste, opciones, salida, avance):
-    """Genera el PDF final, convirtiendo cada página del original cuando le toca"""
+    """Genera el libro y, si se pidió, la versión para gráfica (ver SalidaLibro)"""
     total = contar_paginas_pdf(archivo)
     paginas, reales = preparar_paginas([PaginaPdf(i) for i in range(1, total + 1)], opciones)
     convertir = ConversorPorBloques(archivo, total, 150, ajuste)
-    dibujadas = itertools.count(1)
+    dibujadas, a_dibujar = itertools.count(1), len(paginas) * (2 if salida.grafica else 1)
     
     def conseguir(pagina, _indice):
-        avance(min(next(dibujadas), len(paginas)), len(paginas))
+        avance(min(next(dibujadas), a_dibujar), a_dibujar)
         return convertir(pagina.numero) if isinstance(pagina, PaginaPdf) else pagina
     
-    dibujar_hojas(PaginasBajoDemanda(paginas, conseguir), reales, opciones, salida)
+    paginas = PaginasBajoDemanda(paginas, conseguir)
+    dibujar_hojas(paginas, reales, opciones, salida.libro)
+    if salida.grafica:
+        crear_pdf_grafica(
+            paginas, reales, preparar_numeracion(opciones), opciones.formato, salida.ruta_grafica, *salida.grafica
+        )
 
 
 def separar_caras(pdf, anverso, reverso, reverso_al_reves):
@@ -221,6 +232,7 @@ class SalidaLibro:
     lomo_al_final: bool = False
     separar: bool = False
     reverso_al_reves: bool = False
+    grafica: tuple = None  # (sangrado, margen) en mm, para crear también el PDF para gráfica
     
     def _junto_al_libro(self, final):
         base = os.path.splitext(self.libro)[0]
@@ -231,12 +243,19 @@ class SalidaLibro:
         return self._junto_al_libro("_tapa.pdf")
     
     @property
+    def ruta_grafica(self):
+        return self._junto_al_libro("_grafica.pdf")
+    
+    @property
     def rutas_caras(self):
         return self._junto_al_libro("_anverso.pdf"), self._junto_al_libro("_reverso.pdf")
     
     def archivos(self):
         """Todos los que van a quedar guardados, primero el libro"""
-        return [*(self.rutas_caras if self.separar else [self.libro]), *([self.ruta_pliego] if self.pliego else [])]
+        return [
+            *(self.rutas_caras if self.separar else [self.libro]),
+            *([self.ruta_pliego] if self.pliego else []), *([self.ruta_grafica] if self.grafica else [])
+        ]
 
 
 def guardar_libro(archivo, ajuste, opciones, config_tapas, salida, avance):
@@ -251,17 +270,17 @@ def guardar_libro(archivo, ajuste, opciones, config_tapas, salida, avance):
     """
     nombre = os.path.basename
     libro = salida.libro
-    crear_libro(archivo, ajuste, opciones, libro, avance)
+    crear_libro(archivo, ajuste, opciones, salida, avance)
     avance(0, 0)
     
-    aviso = ""
+    aviso = f"\nPara gráfica: {nombre(salida.ruta_grafica)}" if salida.grafica else ""
     if salida.lomo_al_final:
         agregar_hoja_lomo(libro, config_tapas, opciones.formato)
-        aviso = "\nEl lomo está en la última hoja."
+        aviso += "\nEl lomo está en la última hoja."
     if salida.pliego:
         pliego = salida.ruta_pliego
         hoja = crear_pliego_tapa(config_tapas, opciones.formato, pliego)
-        aviso = (
+        aviso += (
             f"\nPliego de tapa: {nombre(pliego)}\n"
             f"Imprimilo en hoja {hoja}, horizontal, al 100 % (sin ajustar a la página)."
         )

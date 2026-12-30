@@ -156,7 +156,7 @@ class AdvancedViewer(QWidget):
         # BARRA DE HERRAMIENTAS - DIMENSIONES FIJAS
         # ============================================================
         toolbar_frame = QFrame()
-        toolbar_frame.setFixedHeight(85)  # Altura fija para evitar reorganización
+        toolbar_frame.setFixedHeight(45)  # Altura fija para evitar reorganización
         toolbar_frame.setStyleSheet("background-color: palette(window); border: 1px solid palette(mid);")
         
         toolbar_layout = QHBoxLayout(toolbar_frame)
