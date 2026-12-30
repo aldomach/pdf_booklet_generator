@@ -20,7 +20,7 @@ from core.booklet_builder import (
 from core.cover_sheet import ancho_lomo_activo, opciones_de_hoja
 from core.page_ranges import escribir_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
-from core.pdf_utils import crear_cara
+from core.pdf_utils import crear_cara, reemplazar_entre_restantes
 from ui.background import Trabajos
 from ui.page_source import ColaVisible, FuentePaginas
 from ui.dialogs.pattern_dialog import PatternDialog
@@ -129,6 +129,7 @@ class MainWindow(QMainWindow):
         self.preview_section.calidad_changed.connect(self.on_calidad_changed)
         self.preview_section.page_exclusion_requested.connect(self.on_exclusion_from_preview)
         self.preview_section.viewer.insercion_pedida.connect(self.on_insercion_desde_vista)
+        self.preview_section.viewer.reemplazo_pedido.connect(self.on_reemplazo_desde_vista)
         self.preview_section.sheet_preview_requested.connect(self.on_sheet_preview_requested)
         self.preview_section.page_count_changed.connect(self.on_manual_page_count_changed)
         self.preview_section.sheet_viewer.opciones_cambiadas.connect(self.revisar_vista_hojas)
@@ -305,16 +306,39 @@ class MainWindow(QMainWindow):
         self.actualizar_contador_paginas()
         self.update_preview()
     
+    def excluidas(self):
+        """Páginas del PDF que se excluyen, o ninguna si la exclusión está apagada"""
+        if not self.pages_section.is_exclusion_enabled():
+            return []
+        return list(self.pages_exclusion_config.excluded_pages)
+    
     def on_exclusion_from_preview(self, page_number):
         """Excluye una página desde la vista previa"""
-        excluidas = set(self.pages_exclusion_config.excluded_pages) if self.pages_section.is_exclusion_enabled() else set()
-        self.pages_exclusion_config.excluded_pages = sorted(excluidas | {page_number})
-        self.pages_exclusion_config.exclusion_text = escribir_rangos(excluidas | {page_number})
+        excluidas = sorted({*self.excluidas(), page_number})
+        self.pages_exclusion_config.excluded_pages = excluidas
+        self.pages_exclusion_config.exclusion_text = escribir_rangos(excluidas)
         self.pages_section.set_exclusion_enabled(True)
         self.update_preview()
     
+    def on_reemplazo_desde_vista(self, pagina):
+        """Cambia una página del PDF por una en blanco"""
+        config = self.blank_insertion_config
+        if config.modulos_sobre == "restantes":
+            quedan = [n for n in range(1, self.total_paginas_original + 1) if n not in self.excluidas()]
+            anteriores = config.modules if self.pages_section.is_modules_enabled() else []
+            config.modules = reemplazar_entre_restantes(anteriores, quedan.index(pagina), len(quedan))
+            self.pages_section.set_modules_enabled(True)
+            self.on_exclusion_from_preview(pagina)
+        else:
+            self.on_exclusion_from_preview(pagina)
+            self.on_insercion_desde_vista(pagina, "antes", False)
+    
     def on_insercion_desde_vista(self, pagina, lado, con_archivo):
         """Inserta páginas en el lugar que se está mirando"""
+        if self.blank_insertion_config.modulos_sobre == "restantes":
+            # Pasar de la página del PDF a su lugar entre las que quedan
+            anteriores = [n for n in range(1, pagina + (lado == "despues")) if n not in self.excluidas()]
+            pagina, lado = (len(anteriores), "despues") if anteriores else (1, "antes")
         modulo = {"cantidad": 1, "pagina": pagina, "lado": lado, "inversa": False}
         if con_archivo:
             modulo["archivo"] = elegir_archivo_a_insertar(self)
@@ -412,14 +436,13 @@ class MainWindow(QMainWindow):
     
     def abrir_config_modulos(self):
         """Abre el diálogo de configuración de módulos"""
-        config_temp = {
-            "modules": self.blank_insertion_config.modules.copy()
-        }
-        
-        dlg = ModulesDialog(config_temp, self, self.total_paginas_original)
+        config = self.blank_insertion_config
+        dlg = ModulesDialog(
+            {"modules": config.modules, "modulos_sobre": config.modulos_sobre}, self, self.total_paginas_original,
+            self.excluidas()
+        )
         if dlg.exec():
-            self.blank_insertion_config.modules = dlg.result.get("modules", [])
-            self.actualizar_contador_paginas()
+            config.modules, config.modulos_sobre = dlg.result["modules"], dlg.result["modulos_sobre"]
             self.update_preview()
     
     def abrir_config_tapas(self):
@@ -466,15 +489,16 @@ class MainWindow(QMainWindow):
     def opciones_libro(self):
         """Copia todo lo elegido que influye en el libro, para usarlo en segundo plano"""
         formato = self.booklet_section.get_formato()
-        exclusion, modulos = self.pages_section.is_exclusion_enabled(), self.pages_section.is_modules_enabled()
+        modulos = self.pages_section.is_modules_enabled()
         return OpcionesLibro(
             formato=formato,
             firma=(
                 self.booklet_section.get_candidato() if formato == "A5"
                 else self.booklet_section.get_firma_size()
             ),
-            excluidas=list(self.pages_exclusion_config.excluded_pages) if exclusion else [],
+            excluidas=self.excluidas(),
             modulos=self.resolver_modulos() if modulos else [],
+            modulos_tras_excluir=self.blank_insertion_config.modulos_sobre == "restantes",
             tapas=copy.deepcopy(self.blank_insertion_config.get_config_dict()) if self.tapas_en_libro() else None,
             numeracion=copy.deepcopy(self.page_numbering_config),
             linea_corte=self.output_section.is_cut_enabled(),
@@ -770,7 +794,8 @@ class MainWindow(QMainWindow):
             self.output_section.is_cut_enabled(), self.output_section.is_fold_enabled(),
             self.output_section.border_checkbox.isChecked(),
             self.pages_section.is_exclusion_enabled() and self.pages_exclusion_config.excluded_pages,
-            self.pages_section.is_modules_enabled() and self.blank_insertion_config.modules,
+            self.pages_section.is_modules_enabled()
+            and [self.blank_insertion_config.modules, self.blank_insertion_config.modulos_sobre],
             self.tapas_en_libro()
             and [self.blank_insertion_config.tapa, self.blank_insertion_config.contratapa],
             self.page_numbering_config.enabled and self.page_numbering_config.to_dict()

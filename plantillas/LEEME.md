@@ -7,6 +7,8 @@ Cada archivo `.json` de esta carpeta es una plantilla. Para agregar una, copiá 
 - **tapa** y **contratapa:** lista de elementos, dibujados de atrás hacia adelante.
 - **lomo:** igual, pero acostado (ver abajo). Si falta, la app arma uno simple con título y autor.
 
+Un mismo dato puede tener lugar en varias caras: el usuario elige en cuáles va con las casillas de "Datos del libro". Si una plantilla no le da lugar en una cara, esa casilla aparece apagada. Al principio, el título y el autor van en tapa y lomo; el texto, los créditos y los códigos, en la contratapa; y la imagen, en todas las que la usen.
+
 Las medidas están en milímetros sobre una A4 (210 × 297). `caja` es `[izquierda, arriba, ancho, alto]`.
 
 | tipo | Opciones |
@@ -29,4 +31,4 @@ Las medidas están en milímetros sobre una A4 (210 × 297). `caja` es `[izquier
 
 Se diseña acostado, como una tira de 297 mm de largo que se lee de izquierda a derecha; la app lo gira. Como el grosor cambia con cada libro, en `caja` el segundo y el cuarto número son **porcentajes del grosor**: `[inicio en mm, arriba en %, largo en mm, alto en %]`.
 
-El texto va en un solo renglón y se achica para entrar. Si el lomo es demasiado angosto, no se dibuja. Acá solo se usan `rectangulo` y `texto`.
+El texto va en un solo renglón y se achica para entrar. Si el lomo es demasiado angosto, no se dibuja. Acá se usan `rectangulo`, `texto` e `imagen` (queda derecha con el libro parado).

@@ -84,8 +84,13 @@ def draw_page_number(canvas, page_number, total_pages, config, offset_x=0, offse
         offset_x, offset_y, w, h: Celda donde está dibujada la página
         giro: Grados (antihorario) que se giró la página en su celda: 0, 90 o -90
     """
-    if not config.enabled:
+    lugar = page_number + config.omit_first
+    if not config.enabled or lugar in config.saltear:
         return
+    # Las páginas sin número tampoco cuentan
+    en_rango = [n for n in config.saltear if config.omit_first < n <= config.omit_first + total_pages]
+    page_number -= sum(1 for n in en_rango if n < lugar)
+    total_pages -= len(en_rango)
     
     # Desplazar también el total para que {COUNT} sea el último número impreso (ej: 5/14 ... 14/14)
     desplazamiento = config.start_number - 1
@@ -143,13 +148,38 @@ def normalizar_modulo(modulo):
     Completa un módulo guardado. Las versiones anteriores usaban "despues_de", y 0 era "antes de
     la primera" (o después de la última, si era inversa).
     """
-    completo = {"cantidad": 1, "pagina": 1, "lado": "despues", "inversa": False, **modulo}
+    completo = {"cantidad": 1, "pagina": 1, "lado": "despues", "inversa": False, "con_numero": True, **modulo}
     if "despues_de" in completo:
         pagina = completo.pop("despues_de")
         completo["pagina"] = max(1, pagina)
         if pagina == 0:
             completo["lado"] = "despues" if completo["inversa"] else "antes"
     return completo
+
+
+def reemplazar_entre_restantes(modulos, lugar, total):
+    """
+    Pone una blanca donde estaba una página que se acaba de excluir, cuando las posiciones se
+    cuentan sobre lo que queda. Corrige los demás módulos para que no se muevan.
+    
+    Args:
+        lugar: Cuántas páginas quedan antes de la excluida
+        total: Páginas que había antes de excluirla
+    """
+    def ubicar(modulo, donde):
+        if posicion_de_modulo(modulo, total - 1) == donde:
+            return modulo
+        pagina, lado = (donde, "despues") if donde else (1, "antes")
+        return {**modulo, "pagina": pagina, "lado": lado, "inversa": False}
+    
+    antes, despues = [], []
+    for modulo in map(normalizar_modulo, modulos):
+        donde = posicion_de_modulo(modulo, total)
+        if donde > lugar:
+            despues.append(ubicar(modulo, donde - 1))
+        else:
+            antes.append(ubicar(modulo, donde))
+    return antes + [ubicar(normalizar_modulo({}), lugar)] + despues
 
 
 def cantidad_de_modulo(modulo):
@@ -160,10 +190,10 @@ def cantidad_de_modulo(modulo):
 def apply_module_insertions(pages, modules):
     """
     Inserta las páginas en blanco, o de otros archivos, que pidió el usuario. Cuentan y llevan
-    número como las demás.
+    número como las demás, salvo que el módulo diga que no.
     
     Args:
-        pages: Páginas del PDF original, todas: las posiciones se cuentan sobre ellas
+        pages: Páginas sobre las que se cuentan las posiciones
         modules: Módulos de inserción (ver posicion_de_modulo). Los que usan un "archivo" traen
                  en "numeros" las páginas ya numeradas (ver pdf_loader.Documento)
     """
@@ -176,6 +206,8 @@ def apply_module_insertions(pages, modules):
             nuevas = [marcar_pagina(PaginaPdf(n, size), "insertada") for n in module["numeros"]]
         else:
             nuevas = [pagina_blanca(size) for _ in range(module["cantidad"])]
+        for pagina in nuevas:
+            pagina.info["sin_numero"] = not module["con_numero"]
         agregadas.setdefault(lugar, []).extend(nuevas)
     
     resultado = []

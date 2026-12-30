@@ -5,7 +5,7 @@ import copy
 import logging
 import os
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox, QLabel, QLineEdit, QPlainTextEdit,
+    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QPlainTextEdit,
     QPushButton, QCheckBox, QRadioButton, QComboBox, QFontComboBox, QSpinBox, QColorDialog,
     QDialogButtonBox, QDoubleSpinBox, QFileDialog, QMessageBox, QScrollArea, QTabBar, QWidget, QFrame
 )
@@ -15,10 +15,12 @@ from PIL import Image
 
 from config.blank_insertion import LOMO_INICIAL, usa_plantilla
 from core.barcodes import normalizar_isbn
-from core.cover_sheet import ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
+from core.cover_sheet import (
+    ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
+)
 from core.cover_templates import (
     MEDIDA_CARA, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
-    completar_datos,    componer_cara, componer_lomo, elemento_imagen, transformacion_imagen
+    completar_datos,    componer_cara, componer_lomo, elemento_imagen, lugares_posibles, transformacion_imagen
 )
 from core.image_transform_utils import apply_image_adjustments
 from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf
@@ -28,7 +30,7 @@ from ui.widgets.image_adjust_panel import ImageAdjustPanel
 from ui.widgets.output_section import llenar_combo_hojas
 
 CARAS = ("tapa", "contratapa")
-PESTANAS = (*CARAS, "lomo")
+PESTANAS = ("libro", *CARAS, "lomo")
 
 # Claves de la configuración que cambian de nombre según la cara
 BLANCOS = {
@@ -36,12 +38,13 @@ BLANCOS = {
     "contratapa": ("pagina_blanco_antes", "cantidad_blancos_antes", "Agregar página/s en blanco antes")
 }
 
-# Campos de la plantilla que se editan en cada cara
-CAMPOS_DE_CARA = {
-    "tapa": ("titulo", "subtitulo", "autor", "coleccion"),
-    "contratapa": ("texto_contratapa", "creditos", "tamano_texto", "qr", "isbn"),
-    "lomo": ("titulo", "autor")
-}
+# Datos del libro: (clave, etiqueta, ejemplo, alto o None si es de un renglón)
+CAMPOS_LIBRO = (
+    ("titulo", "Título", "", None), ("subtitulo", "Subtítulo", "", None), ("autor", "Autor", "", None),
+    ("coleccion", "Colección", "opcional: colección, sello o edición", None),
+    ("texto_contratapa", "Sinopsis", "", 90), ("creditos", "Créditos", "", 46),
+    ("qr", "Código QR", "opcional: dirección web o texto", None), ("isbn", "ISBN", "opcional: 10 o 13 dígitos", None)
+)
 
 TEXTO_LEGIBLE_PT = 6
 
@@ -53,7 +56,7 @@ class BlankInsertionDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Tapa y contratapa")
         self.setMinimumSize(900, 600)
-        self.resize(1150, 740)
+        self.resize(1200, 760)
 
         cargar_plantillas()  # Para tomar las que se agregaron con la app abierta
         self.formato = formato
@@ -82,7 +85,7 @@ class BlankInsertionDialog(QDialog):
         # Cantidad de páginas de cada archivo (0 si no hay o no se puede abrir)
         self.imagenes = {}
         self.paginas = {cara: self.abrir_archivo(cara) for cara in CARAS}
-        self.cara = "tapa"
+        self.cara = self.pestana = "tapa"
         self.mostrando = False  # True mientras se cargan los controles, para ignorar sus señales
         self.inicio_arrastre = None
 
@@ -117,10 +120,11 @@ class BlankInsertionDialog(QDialog):
         derecha = QVBoxLayout()
         self.tabs = QTabBar()
         self.tabs.setExpanding(True)
+        self.tabs.addTab("Datos del libro")
         self.tabs.addTab("Tapa")
         self.tabs.addTab("Contratapa")
         self.tabs.addTab("Lomo")
-        self.tabs.currentChanged.connect(lambda i: self.elegir_cara(PESTANAS[i]))
+        self.tabs.currentChanged.connect(lambda i: self.elegir_pestana(PESTANAS[i]))
         derecha.addWidget(self.tabs)
 
         panel = QWidget()
@@ -139,7 +143,9 @@ class BlankInsertionDialog(QDialog):
         layout_contenido.addWidget(self.radio_plantilla)
         layout_contenido.addWidget(self.crear_grupo_lomo())
         layout_contenido.addWidget(self.crear_grupo_archivo())
-        layout_contenido.addWidget(self.crear_grupo_plantilla())
+        self.btn_ir_a_datos = QPushButton("Completar los datos del libro...")
+        self.btn_ir_a_datos.clicked.connect(lambda: self.elegir_pestana("libro"))
+        layout_contenido.addWidget(self.btn_ir_a_datos)
 
         self.grupo_ajuste = QGroupBox("Ajuste de la imagen")
         self.ajuste = ImageAdjustPanel()
@@ -158,6 +164,7 @@ class BlankInsertionDialog(QDialog):
         fila_blancos.addWidget(self.spin_blancos)
         layout_contenido.addLayout(fila_blancos)
         layout.addWidget(self.contenido)
+        layout.addWidget(self.crear_grupo_plantilla())
         layout.addStretch()
 
         scroll = QScrollArea()
@@ -165,7 +172,7 @@ class BlankInsertionDialog(QDialog):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(panel)
-        scroll.setFixedWidth(420)
+        scroll.setFixedWidth(480)
         derecha.addWidget(scroll, 1)
         columnas.addLayout(derecha)
         main_layout.addLayout(columnas, 1)
@@ -268,37 +275,53 @@ class BlankInsertionDialog(QDialog):
         return self.grupo_archivo
 
     def crear_grupo_plantilla(self):
-        """Controles de la plantilla. Los textos que se ven dependen de la cara elegida"""
-        self.grupo_plantilla = QGroupBox("Plantilla")
-        self.form_plantilla = form = QFormLayout(self.grupo_plantilla)
-
+        """Datos del libro: se cargan una sola vez, y con las casillas se elige en qué caras van"""
+        self.grupo_plantilla = QWidget()
+        layout = QVBoxLayout(self.grupo_plantilla)
+        layout.setContentsMargins(0, 0, 0, 0)
+        
         self.combo_plantilla = QComboBox()
         for clave, plantilla in PLANTILLAS.items():
             self.combo_plantilla.addItem(plantilla["nombre"], clave)
         self.combo_plantilla.setCurrentIndex(self.combo_plantilla.findData(self.datos["plantilla"]))
         self.combo_plantilla.currentIndexChanged.connect(self.on_plantilla_cambiada)
-        form.addRow("Diseño:", self.combo_plantilla)
-
-        self.campos = {}
-        for clave, etiqueta, ejemplo in (
-            ("titulo", "Título:", ""), ("subtitulo", "Subtítulo:", ""), ("autor", "Autor:", ""),
-            ("coleccion", "Colección:", "opcional: colección, sello o edición"),
-            ("qr", "Código QR:", "opcional: una dirección web o un texto"),
-            ("isbn", "ISBN:", "opcional: 10 o 13 dígitos")
-        ):
-            campo = QLineEdit(self.datos[clave])
+        fila = QHBoxLayout()
+        fila.addWidget(QLabel("Diseño:"))
+        fila.addWidget(self.combo_plantilla, 1)
+        layout.addLayout(fila)
+        
+        grupo = QGroupBox("Datos y dónde van")
+        grilla = QGridLayout(grupo)
+        grilla.setColumnStretch(1, 1)
+        for columna, nombre in enumerate(("Tapa", "Contra", "Lomo"), 2):
+            grilla.addWidget(QLabel(nombre), 0, columna, Qt.AlignmentFlag.AlignCenter)
+        
+        self.campos, self.casillas = {}, {}
+        for fila, (clave, etiqueta, ejemplo, alto) in enumerate(CAMPOS_LIBRO, 1):
+            if alto:
+                campo = QPlainTextEdit(self.datos[clave])
+                campo.setFixedHeight(alto)
+                campo.setTabChangesFocus(True)
+                campo.textChanged.connect(lambda c=clave, w=campo: self.guardar_dato(c, w.toPlainText()))
+            else:
+                campo = QLineEdit(self.datos[clave])
+                campo.textChanged.connect(lambda v, c=clave: self.guardar_dato(c, v))
             campo.setPlaceholderText(ejemplo)
-            campo.textChanged.connect(lambda v, c=clave: self.guardar_dato(c, v))
             self.campos[clave] = campo
-            form.addRow(etiqueta, campo)
-        for clave, etiqueta, alto in (("texto_contratapa", "Texto:", 100), ("creditos", "Créditos:", 50)):
-            campo = QPlainTextEdit(self.datos[clave])
-            campo.setFixedHeight(alto)
-            campo.setTabChangesFocus(True)
-            campo.textChanged.connect(lambda c=clave, w=campo: self.guardar_dato(c, w.toPlainText()))
-            self.campos[clave] = campo
-            form.addRow(etiqueta, campo)
-
+            self._agregar_dato(grilla, fila, clave, etiqueta, campo)
+        
+        fila_imagen = QHBoxLayout()
+        self.btn_imagen = QPushButton()
+        self.btn_imagen.clicked.connect(self.seleccionar_imagen)
+        fila_imagen.addWidget(self.btn_imagen, 1)
+        self.btn_quitar_imagen = QPushButton("Quitar")
+        self.btn_quitar_imagen.clicked.connect(lambda: self.set_imagen(None))
+        fila_imagen.addWidget(self.btn_quitar_imagen)
+        self._agregar_dato(grilla, len(CAMPOS_LIBRO) + 1, "imagen", "Imagen", fila_imagen)
+        layout.addWidget(grupo)
+        
+        grupo = QGroupBox("Letras y colores")
+        form = QFormLayout(grupo)
         spin = QSpinBox()
         spin.setRange(8, 60)
         spin.setSuffix(" pt")
@@ -306,16 +329,7 @@ class BlankInsertionDialog(QDialog):
         spin.setValue(self.datos["tamano_texto"])
         spin.valueChanged.connect(lambda v: self.guardar_dato("tamano_texto", v))
         self.campos["tamano_texto"] = spin
-        form.addRow("Tamaño:", spin)
-
-        self.fila_imagen = fila_imagen = QHBoxLayout()
-        self.btn_imagen = QPushButton()
-        self.btn_imagen.clicked.connect(self.seleccionar_imagen)
-        fila_imagen.addWidget(self.btn_imagen, 1)
-        self.btn_quitar_imagen = QPushButton("Quitar")
-        self.btn_quitar_imagen.clicked.connect(lambda: self.set_imagen(None))
-        fila_imagen.addWidget(self.btn_quitar_imagen)
-        form.addRow("Imagen:", fila_imagen)
+        form.addRow("Tamaño sinopsis:", spin)
 
         for clave, etiqueta in (("fuente_titulo", "Letra título:"), ("fuente_texto", "Letra texto:")):
             combo = QFontComboBox()
@@ -336,17 +350,35 @@ class BlankInsertionDialog(QDialog):
         fila_colores.addWidget(self.btn_colores)
         form.addRow("Colores:", fila_colores)
 
-        nota = QLabel("El diseño, la imagen, las letras y los colores son los mismos en tapa, contratapa y lomo.")
-        nota.setWordWrap(True)
-        form.addRow(nota)
+        layout.addWidget(grupo)
         return self.grupo_plantilla
+
+    def _agregar_dato(self, grilla, fila, clave, etiqueta, campo):
+        """Agrega un renglón: etiqueta, control y una casilla por cara"""
+        grilla.addWidget(QLabel(etiqueta), fila, 0)
+        if isinstance(campo, QWidget):
+            grilla.addWidget(campo, fila, 1)
+        else:
+            grilla.addLayout(campo, fila, 1)
+        for columna, cara in enumerate(("tapa", "contratapa", "lomo"), 2):
+            casilla = QCheckBox()
+            casilla.toggled.connect(lambda v, d=clave, c=cara: self.on_lugar_cambiado(d, c, v))
+            grilla.addWidget(casilla, fila, columna, Qt.AlignmentFlag.AlignCenter)
+            self.casillas[clave, cara] = casilla
 
     # Cara elegida
     def elegir_cara(self, cara):
         """Cambia la cara que se está editando"""
         self.cara = cara
+        self.elegir_pestana(cara)
+
+    def elegir_pestana(self, pestana):
+        """Muestra "libro" (los datos) o los controles de una cara"""
+        self.pestana = pestana
+        if pestana != "libro":
+            self.cara = pestana
         self.tabs.blockSignals(True)
-        self.tabs.setCurrentIndex(PESTANAS.index(cara))
+        self.tabs.setCurrentIndex(PESTANAS.index(pestana))
         self.tabs.blockSignals(False)
         self.mostrar_controles()
         self.actualizar_vista()
@@ -370,7 +402,11 @@ class BlankInsertionDialog(QDialog):
             control.setVisible(not es_lomo)
         self.grupo_lomo.setVisible(es_lomo)
         self.grupo_archivo.setVisible(not con_plantilla)
-        self.grupo_plantilla.setVisible(con_plantilla)
+        en_datos = self.pestana == "libro"
+        self.check_agregar.setVisible(not en_datos)
+        self.contenido.setVisible(not en_datos)
+        self.grupo_plantilla.setVisible(en_datos)
+        self.btn_ir_a_datos.setVisible(con_plantilla)
 
         if es_lomo:
             self.spin_lomo.setValue(config["ancho"])
@@ -381,9 +417,12 @@ class BlankInsertionDialog(QDialog):
         else:
             self._mostrar_archivo_y_blancos(config)
 
-        for clave, campo in self.campos.items():
-            self.form_plantilla.setRowVisible(campo, clave in CAMPOS_DE_CARA[self.cara])
-        self.form_plantilla.setRowVisible(self.fila_imagen, not es_lomo)
+        posibles = lugares_posibles(self.datos["plantilla"])
+        for (dato, cara), casilla in self.casillas.items():
+            hay_lugar = cara in posibles[dato]
+            casilla.setChecked(hay_lugar and cara in self.datos["lugares"][dato])
+            casilla.setEnabled(hay_lugar)
+            casilla.setToolTip("" if hay_lugar else "Este diseño no tiene lugar para esto acá")
         imagen = self.datos["imagen"]
         self.btn_imagen.setText(os.path.basename(imagen) if imagen else "Seleccionar...")
         self.btn_quitar_imagen.setEnabled(bool(imagen))
@@ -476,6 +515,14 @@ class BlankInsertionDialog(QDialog):
         self.datos[clave] = valor
         self.timer.start()
 
+    def on_lugar_cambiado(self, dato, cara, va):
+        """Pone o saca un dato de una cara"""
+        if not self.mostrando:
+            otras = [c for c in self.datos["lugares"][dato] if c != cara]
+            self.datos["lugares"] = {**self.datos["lugares"], dato: otras + [cara] if va else otras}
+            self.mostrar_controles()
+            self.timer.start()
+
     def on_origen_cambiado(self, con_plantilla):
         # El archivo y la plantilla se conservan: solo cambia cuál se usa
         self.guardar("origen", "plantilla" if con_plantilla else "archivo")
@@ -513,7 +560,11 @@ class BlankInsertionDialog(QDialog):
         self.caras["lomo"]["hoja"] = self.combo_hoja.currentData()
 
     def on_cara_apretada(self, cara):
-        if cara != self.cara:
+        if cara != self.cara and self.pestana == "libro":
+            self.cara = cara  # Seguir en los datos: solo cambia qué imagen se arrastra
+            self.mostrar_controles()
+            self.actualizar_vista()
+        elif cara != self.cara:
             self.elegir_cara(cara)
         self.inicio_arrastre = (self.ajuste.config["x"], self.ajuste.config["y"])
 
@@ -625,9 +676,14 @@ class BlankInsertionDialog(QDialog):
         if imagen and self.cara != "lomo" and self.caras[self.cara]["origen"] == "plantilla":
             if not abrir_imagen(imagen):
                 avisos.append("⚠ No se pudo abrir la imagen de la plantilla.")
-            elif not elemento_imagen(self.datos, self.cara):
-                avisos.append(f"Este diseño no usa la imagen en la {self.cara}.")
 
+        if self.pestana == "libro":
+            con_archivo = [c for c in CARAS if self.caras[c]["origen"] == "archivo" and self.caras[c]["agregar"]]
+            if con_archivo:
+                avisos.append(
+                    f"Estos datos no se ven en {' ni en '.join(con_archivo)}: usa un archivo. "
+                    "Se cambia en su pestaña, con «Crear con plantilla»."
+                )
         self.vista.mostrar(caras, self.cara)
         self.label_aviso.setText("\n".join(avisos))
         self.label_aviso.setVisible(bool(avisos))

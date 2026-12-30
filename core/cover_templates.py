@@ -29,6 +29,13 @@ TEXTO_MINIMO_PT = 8
 
 COLORES = ("color_fondo", "color_texto", "color_acento")
 CAMPOS = ("titulo", "subtitulo", "autor", "coleccion", "texto_contratapa", "creditos", "qr", "isbn")
+# En qué caras va cada dato si el usuario no eligió otra cosa. "imagen" también se elige así
+LUGARES_INICIALES = {
+    "titulo": ["tapa", "lomo"], "subtitulo": ["tapa"], "autor": ["tapa", "lomo"], "coleccion": ["tapa"],
+    "texto_contratapa": ["contratapa"], "creditos": ["contratapa"], "qr": ["contratapa"], "isbn": ["contratapa"],
+    "imagen": ["tapa", "contratapa", "lomo"]
+}
+
 ALINEACIONES = {
     "izquierda": Qt.AlignmentFlag.AlignLeft, "centro": Qt.AlignmentFlag.AlignHCenter,
     "derecha": Qt.AlignmentFlag.AlignRight, "arriba": Qt.AlignmentFlag.AlignTop,
@@ -79,7 +86,7 @@ def _validar(plantilla):
     for cara in ("tapa", "contratapa", "lomo"):
         for elemento in plantilla.get(cara, []):
             tipo = elemento.get("tipo")
-            if tipo not in (("rectangulo", "texto") if cara == "lomo" else ("rectangulo", "marco", "imagen", "texto", "qr", "isbn")):
+            if tipo not in (("rectangulo", "texto", "imagen") if cara == "lomo" else ("rectangulo", "marco", "imagen", "texto", "qr", "isbn")):
                 raise ValueError(f"tipo desconocido: {tipo}")
             caja = elemento.get("caja")
             if tipo != "marco" and not (
@@ -109,7 +116,31 @@ def completar_datos(datos=None):
         completos["plantilla"] = next(iter(PLANTILLAS), None)
     plantilla = PLANTILLAS.get(completos["plantilla"], {})
     iniciales = plantilla.get("colores", dict(zip(COLORES, ("#ffffff", "#000000", "#000000"))))
-    return {**iniciales, **completos}
+    lugares = {**LUGARES_INICIALES, **completos.get("lugares", {})}
+    return {**iniciales, **completos, "lugares": lugares}
+
+
+def dato_de_elemento(elemento):
+    """Qué dato muestra un elemento: un campo, "imagen", o None si es un adorno"""
+    if elemento["tipo"] == "texto":
+        return elemento["campo"]
+    return elemento["tipo"] if elemento["tipo"] in ("imagen", "qr", "isbn") else None
+
+
+def lugares_posibles(plantilla):
+    """Caras donde una plantilla tiene lugar para cada dato: diccionario dato -> conjunto de caras"""
+    posibles = {dato: set() for dato in LUGARES_INICIALES}
+    for cara in ("tapa", "contratapa", "lomo"):
+        for elemento in _elementos_de(plantilla, cara):
+            dato = dato_de_elemento(elemento)
+            if dato:
+                posibles[dato].add(cara)
+    return posibles
+
+
+def _elementos_de(plantilla, cara):
+    propios = PLANTILLAS.get(plantilla, {})
+    return propios.get(cara, LOMO_SIMPLE if cara == "lomo" else [])
 
 
 def generar_cara(datos, cara):
@@ -142,13 +173,24 @@ def componer_lomo(datos, ancho, sentido="sube"):
     d = completar_datos(datos)
     lienzo, p = _nuevo_lienzo(d, (MEDIDA_CARA[1], ancho))
     menor, entra_todo = None, True
-    for e in PLANTILLAS.get(d["plantilla"], {}).get("lomo", LOMO_SIMPLE):
+    imagen = abrir_imagen(d["imagen"])
+    for e in _elementos(d, "lomo", imagen is not None):
         x, arriba, largo, alto = e["caja"]
         e = {**e, "caja": [x, arriba * ancho / 100, largo, alto * ancho / 100]}
         color = QColor(d[f"color_{e.get('color', 'texto')}"])
         if e["tipo"] == "rectangulo":
             color.setAlphaF(e.get("opacidad", 1))
             p.fillRect(_rect(*e["caja"]), color)
+        elif e["tipo"] == "imagen":
+            if imagen:
+                # La tira está acostada: girar la imagen para que quede derecha con el libro parado
+                caja = _rect(*e["caja"])
+                p.save()
+                p.translate(caja.center())
+                p.rotate(90 if sentido == "sube" else -90)
+                parada = QRectF(-caja.height() / 2, -caja.width() / 2, caja.height(), caja.width())
+                _dibujar_imagen(p, imagen, parada, e.get("modo") == "cubrir", d["ajuste_imagen"])
+                p.restore()
         elif d[e["campo"]].strip():
             tamano, entra = _texto(p, e, d, color, un_renglon=True)
             entra_todo = entra_todo and entra
@@ -215,11 +257,17 @@ def elemento_imagen(datos, cara):
 
 
 def _elementos(d, cara, hay_imagen):
-    """Elementos que corresponde dibujar según haya o no imagen, y algún código (QR o ISBN)"""
-    hay_codigo = bool(d["qr"].strip() or d["isbn"].strip())
+    """
+    Elementos que corresponde dibujar en una cara, según los datos que el usuario puso ahí y si
+    hay imagen y algún código (QR o ISBN).
+    """
+    va = {dato: cara in caras for dato, caras in d["lugares"].items()}
+    hay_imagen = hay_imagen and va["imagen"]
+    hay_codigo = any(va[codigo] and d[codigo].strip() for codigo in ("qr", "isbn"))
     return [
-        e for e in PLANTILLAS.get(d["plantilla"], {}).get(cara, [])
-        if e.get("si_imagen") in (None, hay_imagen) and e.get("si_codigo") in (None, hay_codigo)
+        e for e in _elementos_de(d["plantilla"], cara)
+        if va.get(dato_de_elemento(e), True)
+        and e.get("si_imagen") in (None, hay_imagen) and e.get("si_codigo") in (None, hay_codigo)
     ]
 
 

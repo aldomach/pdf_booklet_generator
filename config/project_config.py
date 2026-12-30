@@ -19,7 +19,7 @@ ESQUEMA = {
     "ajuste": {
         "rotation": NUMERO, "flip_h": bool, "flip_v": bool, "scale": NUMERO, "x": NUMERO, "y": NUMERO
     },
-    "blank_insertion": {"modules": list, "tapa": dict, "contratapa": dict, "lomo": dict},
+    "blank_insertion": {"modules": list, "modulos_sobre": str, "tapa": dict, "contratapa": dict, "lomo": dict},
     "numbering": {
         "enabled": bool, "pattern": str, "font_name": str, "font_size": NUMERO, "angle": NUMERO,
         "omit_first": int, "omit_last": int, "start_number": int, "color_rgba": list,

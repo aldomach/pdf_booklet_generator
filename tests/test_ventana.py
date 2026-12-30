@@ -193,6 +193,42 @@ class TestInsertar(PruebaVentana):
             elegir("de un archivo")
         self.assertEqual(v.total_paginas_final, 12)
     
+    def test_reemplazar_por_blanca(self):
+        """La blanca ocupa el lugar exacto de la página, se cuente como se cuente"""
+        for sobre in ("original", "restantes"):
+            with self.subTest(sobre=sobre):
+                v = self.nueva_ventana()
+                v.pdf_section.abrir(self.pdf)
+                v.blank_insertion_config.modulos_sobre = sobre
+                for pagina, esperado in ((3, [1, 2, "-", 4, 5, 6]), (1, ["-", 2, "-", 4, 5, 6])):
+                    v.on_reemplazo_desde_vista(pagina)
+                    self.assertEqual([getattr(p, "numero", "-") for p in v.prepare_pages_for_booklet()[0]][:6], esperado)
+    
+    def test_datos_del_libro(self):
+        from ui.dialogs import BlankInsertionDialog
+        dialogo = BlankInsertionDialog({}, self.ventana)
+        self.assertEqual(dialogo.pestana, "tapa")
+        dialogo.radio_plantilla.setChecked(True)
+        dialogo.btn_ir_a_datos.click()
+        self.assertEqual(dialogo.pestana, "libro")
+        self.assertIn("contratapa", dialogo.label_aviso.text())  # Todavía usa un archivo
+        dialogo.campos["titulo"].setText("Uno solo")
+        self.assertFalse(dialogo.casillas["subtitulo", "lomo"].isEnabled())
+        dialogo.casillas["titulo", "contratapa"].setChecked(True)
+        dialogo.casillas["titulo", "lomo"].setChecked(False)
+        dialogo.elegir_cara("contratapa")
+        dialogo.radio_plantilla.setChecked(True)
+        dialogo.accept()
+        for cara in ("tapa", "contratapa"):
+            datos = dialogo.result[cara]["plantilla"]
+            self.assertEqual(datos["titulo"], "Uno solo")
+            self.assertEqual(sorted(datos["lugares"]["titulo"]), ["contratapa", "tapa"])
+        otro = BlankInsertionDialog(dialogo.result, self.ventana)
+        self.assertTrue(otro.casillas["titulo", "contratapa"].isChecked())
+        self.assertFalse(otro.casillas["titulo", "lomo"].isChecked())
+        otro.accept()
+        self.assertEqual(otro.result, dialogo.result)
+    
     def test_sin_tapas_no_dice_tapa(self):
         v = self.ventana
         v.pdf_section.abrir(self.pdf)

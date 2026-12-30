@@ -68,6 +68,56 @@ class TestPaginas(unittest.TestCase):
         modulo = {"cantidad": 1, "pagina": 3, "lado": "despues"}
         self.assertEqual(armar(5, modulos=[modulo], excluidas=[1, 3]), [2, "b", 4, 5])
     
+    def test_modulos_cuentan_sobre_lo_que_queda(self):
+        modulo = {"cantidad": 1, "pagina": 3, "lado": "despues"}
+        self.assertEqual(
+            armar(6, modulos=[modulo], excluidas=[1, 3], modulos_tras_excluir=True), [2, 4, 5, "b", 6, "r", "r", "r"]
+        )
+    
+    def test_reemplazos_no_mueven_lo_demas(self):
+        """Reemplazar en cualquier orden da lo mismo contando sobre el original o sobre lo que queda"""
+        from itertools import permutations
+        from core.pdf_utils import reemplazar_entre_restantes
+        archivo = {"archivo": "x.pdf", "numeros": [100]}
+        for extra in (
+            {**archivo, "pagina": 3, "lado": "antes"}, {**archivo, "pagina": 3, "lado": "despues"},
+            {**archivo, "pagina": 1, "lado": "despues", "inversa": True}
+        ):
+            for orden in permutations((1, 2, 3, 6), 3):
+                sobre_original, restantes, quedan = [extra], [extra], [1, 2, 3, 4, 5, 6]
+                for n in orden:
+                    sobre_original.append({"pagina": n, "lado": "antes"})
+                    restantes = reemplazar_entre_restantes(restantes, quedan.index(n), len(quedan))
+                    quedan.remove(n)
+                self.assertEqual(
+                    armar(6, modulos=restantes, excluidas=orden, modulos_tras_excluir=True),
+                    armar(6, modulos=sobre_original, excluidas=orden), (extra, orden)
+                )
+    
+    def test_insertadas_sin_numero(self):
+        """Las que no llevan número tampoco cuentan, en ningún formato ni en el PDF para gráfica"""
+        from PyPDF2 import PdfReader
+        from core.booklet_builder import preparar_numeracion
+        from core.print_shop import crear_pdf_grafica
+        numeracion = PageNumberingConfig()
+        numeracion.enabled = True
+        modulos = [
+            {"cantidad": 2, "pagina": 2, "lado": "despues", "con_numero": False},
+            {"cantidad": 1, "pagina": 3, "lado": "despues"}
+        ]
+        salida = os.path.join(carpeta_temporal(self), "n.pdf")
+        for formato, firma in (("A5", 32), ("A6", 16), ("A7", 16), ("A8", 32)):
+            opciones = OpcionesLibro(formato, firma, modulos=modulos, tapas=TAPAS, numeracion=numeracion)
+            paginas, reales = preparar_paginas([Image.new("RGB", (70, 99), "white") for _ in range(4)], opciones)
+            dibujar_hojas(paginas, reales, opciones, salida)
+            esperado = [f"{n}/5" for n in range(1, 6)]
+            texto = " ".join(p.extract_text() for p in PdfReader(salida).pages).split()
+            self.assertEqual(sorted(texto), esperado, formato)
+            crear_pdf_grafica(paginas, reales, preparar_numeracion(opciones, paginas), formato, salida, 3, 0)
+            textos = [p.extract_text().strip() for p in PdfReader(salida).pages]
+            # Tapa, blanca, 1, 2, dos sin número, 3, la blanca que sí cuenta, 4... y la contratapa
+            self.assertEqual(textos[:9], ["", "", "1/5", "2/5", "", "", "3/5", "4/5", "5/5"], formato)
+    
     def test_exclusiones_fuera_del_pdf_no_cuentan(self):
         self.assertEqual(armar(4, excluidas=[9]), [1, 2, 3, 4])
     

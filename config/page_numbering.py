@@ -19,6 +19,8 @@ class PageNumberingConfig:
         self.color = QColor(0, 0, 0, 255)
         self.pos_mode = 7  # Abajo-Centro por defecto
         self.margin = 10
+        # Lugares del libro (desde 1) que no llevan número ni cuentan; se calcula al armarlo
+        self.saltear = ()
     
     def to_dict(self):
         """Convierte la configuración a un diccionario"""

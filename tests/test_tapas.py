@@ -58,12 +58,53 @@ class TestAjustes(unittest.TestCase):
 class TestPlantillas(unittest.TestCase):
     def test_incluidas(self):
         self.assertEqual(cover_templates.ERRORES_PLANTILLAS, [])
-        for clave in ("clasica", "imagen", "minimal"):
+        for clave in ("clasica", "imagen", "minimal", "miniaturas"):
             datos = {"plantilla": clave, "titulo": "Título", "texto_contratapa": "Texto"}
             for cara in ("tapa", "contratapa"):
                 imagen = cover_templates.generar_cara(datos, cara)
                 self.assertEqual(imagen.size, (1654, 2339))
                 self.assertIsNotNone(ImageChops.difference(imagen, cover_templates.generar_cara({"plantilla": clave}, cara)).getbbox())
+    
+    def test_datos_en_cada_cara(self):
+        """Cada casilla cambia solo su cara, y las apagadas son las que no tienen lugar"""
+        carpeta = carpeta_temporal(self)
+        foto = os.path.join(carpeta, "foto.png")
+        Image.new("RGB", (90, 90), "red").save(foto)
+        textos = {d: "Texto" for d in cover_templates.CAMPOS}
+        base = {**textos, "isbn": "978-3-16-148410-0", "imagen": foto}
+        nada = {dato: [] for dato in cover_templates.LUGARES_INICIALES}
+        
+        def dibujar(plantilla, lugares):
+            datos = {**base, "plantilla": plantilla, "lugares": {**nada, **lugares}}
+            return {
+                "tapa": cover_templates.generar_cara(datos, "tapa"),
+                "contratapa": cover_templates.generar_cara(datos, "contratapa"),
+                "lomo": cover_templates.generar_lomo(datos, 20)
+            }
+        
+        for plantilla in cover_templates.PLANTILLAS:
+            vacias = dibujar(plantilla, {})
+            posibles = cover_templates.lugares_posibles(plantilla)
+            self.assertLessEqual({"tapa", "contratapa", "lomo"}, posibles["titulo"], plantilla)
+            for dato, caras in posibles.items():
+                for cara in caras:
+                    nuevas = dibujar(plantilla, {dato: [cara]})
+                    cambiaron = {c for c in vacias if ImageChops.difference(vacias[c], nuevas[c]).getbbox()}
+                    self.assertEqual(cambiaron, {cara}, f"{plantilla}: {dato}")
+    
+    def test_miniatura_derecha_en_el_lomo(self):
+        """Con el libro parado, la foto del lomo tiene que quedar derecha en los dos sentidos"""
+        foto = os.path.join(carpeta_temporal(self), "foto.png")
+        imagen = Image.new("RGB", (100, 100), "blue")
+        imagen.paste((255, 0, 0), (0, 0, 100, 50))  # Rojo arriba
+        imagen.save(foto)
+        for sentido in ("sube", "baja"):
+            lomo = cover_templates.generar_lomo({"plantilla": "miniaturas", "imagen": foto}, 24, sentido)
+            columna = [lomo.getpixel((lomo.width // 2, y)) for y in range(lomo.height)]
+            rojos = [y for y, p in enumerate(columna) if p[0] > 200 and p[1] < 60]
+            azules = [y for y, p in enumerate(columna) if p[2] > 200 and p[1] < 60]
+            self.assertTrue(rojos and azules)
+            self.assertLess(max(rojos), min(azules) + 2, sentido)
     
     def test_agregar_y_con_errores(self):
         carpeta, original = carpeta_temporal(self), cover_templates.CARPETA_PLANTILLAS

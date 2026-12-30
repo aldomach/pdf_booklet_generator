@@ -31,8 +31,9 @@ Lo que figure en INBOX sin aprobar.
 - Interfaz PySide6. La nota que pide un editor en Tkinter vale por sus funciones, no por la herramienta.
 - 2026-12-29: `{COUNT}` muestra el último número impreso (elegido por el usuario).
 - 2026-12-29: A6 se rellena a múltiplo de 4, no de 8 como decían las notas (elegido por el usuario).
-- 2026-12-29: las páginas insertadas siempre cuentan en la numeración, también antes de la 1 o después de la última. Lo pide la anotación más nueva del usuario y reemplaza a la nota vieja.
-- 2026-12-29: «después de la página 10» es siempre la 10 del PDF original, aunque se excluyan otras (tomada por el agente; confirmar).
+- 2026-12-29: las páginas insertadas son como parte del PDF: cuentan y llevan número, salvo que el usuario destilde «Llevan número» (elegido por el usuario).
+- 2026-12-29: las posiciones se cuentan sobre el PDF original, o sobre lo que queda después de excluir, a elección. Por defecto, el original.
+- 2026-12-29: los datos del libro se cargan una sola vez para tapa, contratapa y lomo (elegido por el usuario).
 
 ## Preguntas pendientes
 - ¿«Texto nítido» activado por defecto? Hoy viene apagado hasta que el usuario lo pruebe en papel.

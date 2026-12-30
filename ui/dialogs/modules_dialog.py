@@ -7,7 +7,7 @@ import os
 from PIL import Image
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel, QPushButton,
-    QComboBox, QFileDialog, QLineEdit, QSpinBox, QDialogButtonBox, QScrollArea, QWidget, QFrame
+    QComboBox, QCheckBox, QFileDialog, QLineEdit, QRadioButton, QSpinBox, QDialogButtonBox, QScrollArea, QWidget, QFrame
 )
 from PySide6.QtCore import Qt, Signal
 
@@ -44,9 +44,13 @@ class ModuloWidget(QFrame):
     
     eliminar = Signal(object)
     
-    def __init__(self, modulo, total, parent=None):
+    def __init__(self, modulo, secuencia, parent=None):
+        """
+        Args:
+            secuencia: Páginas sobre las que se cuenta, con su número en el PDF original
+        """
         super().__init__(parent)
-        self.total = total
+        self.secuencia = secuencia
         self.setFrameShape(QFrame.Shape.StyledPanel)
         layout = QVBoxLayout(self)
         fila = QHBoxLayout()
@@ -94,8 +98,14 @@ class ModuloWidget(QFrame):
         fila.addWidget(self.texto_paginas, 1)
         layout.addWidget(self.fila_archivo)
         
+        fila = QHBoxLayout()
         self.label_resultado = QLabel()
-        layout.addWidget(self.label_resultado)
+        fila.addWidget(self.label_resultado, 1)
+        self.check_numero = QCheckBox("Llevan número")
+        self.check_numero.setToolTip("Sin tildar, estas páginas no muestran número ni cuentan")
+        self.check_numero.setChecked(modulo["con_numero"])
+        fila.addWidget(self.check_numero)
+        layout.addLayout(fila)
         
         self.spin_cantidad.setValue(modulo["cantidad"])
         self.spin_pagina.setValue(modulo["pagina"])
@@ -112,7 +122,8 @@ class ModuloWidget(QFrame):
             "cantidad": self.spin_cantidad.value(),
             "pagina": self.spin_pagina.value(),
             "lado": self.combo_lado.currentData(),
-            "inversa": self.combo_desde.currentData()
+            "inversa": self.combo_desde.currentData(),
+            "con_numero": self.check_numero.isChecked()
         }
         if self.combo_tipo.currentData():
             modulo.update(archivo=self.archivo, paginas=self.texto_paginas.text().strip())
@@ -140,33 +151,39 @@ class ModuloWidget(QFrame):
         elif de_archivo:
             partes.append("⚠ Falta elegir el archivo.")
         
-        if self.total:
-            lugar = posicion_de_modulo(modulo, self.total)
-            if modulo["pagina"] > self.total:
-                partes.append(f"⚠ El PDF tiene {self.total} páginas.")
+        total = len(self.secuencia)
+        if total:
+            lugar = posicion_de_modulo(modulo, total)
+            if modulo["pagina"] > total:
+                partes.append(f"⚠ Hay {total} páginas.")
             if lugar == 0:
-                partes.append("Quedan al principio, antes de la página 1.")
-            elif lugar == self.total:
-                partes.append(f"Quedan al final, después de la página {self.total}.")
+                partes.append("Quedan al principio.")
+            elif lugar == total:
+                partes.append(f"Quedan al final, después de la página {self.secuencia[-1]} del PDF.")
             else:
-                partes.append(f"Quedan entre las páginas {lugar} y {lugar + 1}.")
+                antes, despues = self.secuencia[lugar - 1:lugar + 1]
+                partes.append(f"Quedan entre las páginas {antes} y {despues} del PDF.")
         self.label_resultado.setText(" ".join(partes))
-        self.label_resultado.setVisible(bool(partes))
+    
+    def set_secuencia(self, secuencia):
+        self.secuencia = secuencia
+        self.describir()
 
 
 class ModulesDialog(QDialog):
     """Diálogo para configurar las páginas que se insertan en el libro"""
     
-    def __init__(self, current_config=None, parent=None, total_paginas=0):
+    def __init__(self, current_config=None, parent=None, total_paginas=0, excluidas=()):
         """
         Args:
             total_paginas: Páginas del PDF abierto, para explicar dónde queda cada módulo
+            excluidas: Las que se excluyen, si las hay
         """
         super().__init__(parent)
         self.setWindowTitle("Insertar Páginas")
         self.setMinimumSize(920, 440)
         self.original_config = current_config or {}
-        self.total_paginas = total_paginas
+        self.total_paginas, self.excluidas = total_paginas, set(excluidas)
         self.modulos = []
         self.init_ui()
         
@@ -179,12 +196,26 @@ class ModulesDialog(QDialog):
         main_layout = QVBoxLayout(self)
         
         info_label = QLabel(
-            "Las páginas se cuentan sobre el PDF original, y se insertan antes de numerar: "
-            "las agregadas también cuentan y llevan número."
+            "Las páginas se insertan antes de numerar, como si fueran parte del PDF."
         )
         info_label.setWordWrap(True)
         info_label.setStyleSheet("background-color: #f0f8ff; color: black; padding: 10px; border: 1px solid #4682b4;")
         main_layout.addWidget(info_label)
+        
+        fila = QHBoxLayout()
+        fila.addWidget(QLabel("Contar las páginas:"))
+        self.radio_original = QRadioButton("del PDF original")
+        self.radio_original.setToolTip("La página 10 es siempre la 10 del PDF, aunque se excluyan otras")
+        self.radio_restantes = QRadioButton("que quedan después de excluir")
+        self.radio_restantes.setToolTip("La página 10 es la décima de las que van en el libro")
+        restantes = self.original_config.get("modulos_sobre") == "restantes"
+        self.radio_original.setChecked(not restantes)
+        self.radio_restantes.setChecked(restantes)
+        self.radio_restantes.toggled.connect(self.on_sobre_cambiado)
+        fila.addWidget(self.radio_original)
+        fila.addWidget(self.radio_restantes)
+        fila.addStretch()
+        main_layout.addLayout(fila)
         
         grupo = QGroupBox("Módulos de Inserción")
         layout_grupo = QVBoxLayout(grupo)
@@ -207,9 +238,18 @@ class ModulesDialog(QDialog):
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
     
+    def secuencia(self):
+        """Páginas sobre las que se cuenta, con su número en el PDF original"""
+        excluidas = self.excluidas if self.radio_restantes.isChecked() else ()
+        return [n for n in range(1, self.total_paginas + 1) if n not in excluidas]
+    
+    def on_sobre_cambiado(self):
+        for widget in self.modulos:
+            widget.set_secuencia(self.secuencia())
+    
     def agregar_modulo(self, modulo):
         """Agrega un módulo a la lista"""
-        widget = ModuloWidget(normalizar_modulo(modulo), self.total_paginas)
+        widget = ModuloWidget(normalizar_modulo(modulo), self.secuencia())
         widget.eliminar.connect(self.eliminar_modulo)
         self.layout_modulos.addWidget(widget)
         self.modulos.append(widget)
@@ -222,7 +262,8 @@ class ModulesDialog(QDialog):
     
     def accept(self):
         """Guarda la configuración y acepta"""
-        self.result = {**self.original_config, "modules": [
+        sobre = "restantes" if self.radio_restantes.isChecked() else "original"
+        self.result = {"modulos_sobre": sobre, "modules": [
             modulo for modulo in (widget.get_modulo() for widget in self.modulos)
             if modulo.get("archivo", True)  # Sin archivo elegido no hay nada que agregar
         ]}

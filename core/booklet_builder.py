@@ -59,6 +59,7 @@ class OpcionesLibro:
     firma: int
     excluidas: list = field(default_factory=list)
     modulos: list = field(default_factory=list)
+    modulos_tras_excluir: bool = False  # Contar las posiciones sobre lo que queda, no sobre el original
     tapas: dict = None  # Configuración de "tapa" y "contratapa", o None si no van en el libro
     numeracion: object = None
     linea_corte: bool = False
@@ -76,12 +77,17 @@ def preparar_paginas(paginas, opciones, crear=crear_cara):
     Returns:
         (páginas, cantidad antes del relleno, que no se numera)
     """
-    # Las blancas se ubican sobre el PDF original, para que "después de la 10" sea siempre la 10
-    # del PDF aunque se excluyan páginas anteriores
-    excluidas = {id(pagina) for i, pagina in enumerate(paginas, 1) if i in set(opciones.excluidas)}
-    paginas = [
-        pagina for pagina in apply_module_insertions(paginas, opciones.modulos) if id(pagina) not in excluidas
-    ]
+    # Lo normal es ubicar las insertadas sobre el PDF original, para que "después de la 10" sea
+    # siempre la 10 del PDF aunque se excluyan páginas anteriores
+    excluidas = set(opciones.excluidas)
+    if opciones.modulos_tras_excluir:
+        paginas = [pagina for i, pagina in enumerate(paginas, 1) if i not in excluidas]
+        paginas = apply_module_insertions(paginas, opciones.modulos)
+    else:
+        # "originales" sigue viva mientras se compara, así ninguna página nueva repite un id
+        originales = paginas
+        quitar = {id(pagina) for i, pagina in enumerate(originales, 1) if i in excluidas}
+        paginas = [p for p in apply_module_insertions(originales, opciones.modulos) if id(p) not in quitar]
     
     tapas = opciones.tapas
     if tapas:
@@ -146,9 +152,10 @@ def comparar_patrones(total_pdf, opciones, firmas):
     return resumen
 
 
-def preparar_numeracion(opciones):
-    """Copia la numeración, sumando a lo que se omite las tapas y sus blancas"""
+def preparar_numeracion(opciones, paginas):
+    """Copia la numeración, sumando a lo que se omite las tapas, sus blancas y lo que no lleva número"""
     numeracion = copy.deepcopy(opciones.numeracion)
+    numeracion.saltear = {i for i, pagina in enumerate(paginas, 1) if pagina.info.get("sin_numero")}
     if opciones.tapas:
         primeras, ultimas = calculate_numbering_range(opciones.tapas["tapa"], opciones.tapas["contratapa"])
         numeracion.omit_first += primeras
@@ -160,7 +167,7 @@ def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_h
     """Impone las páginas y las guarda en un PDF: todas las hojas, o solo una (desde 0)"""
     CLASES[opciones.formato].crear_pdf(
         None, salida, opciones.firma, opciones.linea_corte, opciones.linea_doblez, opciones.bordes,
-        preparar_numeracion(opciones), paginas, total_real_pages=reales, colores_lineas=colores_lineas,
+        preparar_numeracion(opciones, paginas), paginas, total_real_pages=reales, colores_lineas=colores_lineas,
         solo_hoja=solo_hoja
     )
 
@@ -278,7 +285,7 @@ def _crear_libro(documento, ajuste, opciones, salida, avance, vectorial=None):
     terminar(salida.libro)
     if salida.grafica:
         crear_pdf_grafica(
-            paginas, reales, preparar_numeracion(opciones), opciones.formato, salida.ruta_grafica, *salida.grafica
+            paginas, reales, preparar_numeracion(opciones, paginas), opciones.formato, salida.ruta_grafica, *salida.grafica
         )
         terminar(salida.ruta_grafica)
 

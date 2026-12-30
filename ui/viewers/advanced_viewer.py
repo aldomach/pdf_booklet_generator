@@ -134,6 +134,7 @@ class AdvancedViewer(QWidget):
     """Visor avanzado con formato libro abierto - Muestra booklet final"""
     
     page_exclusion_requested = Signal(int)  # page_number
+    reemplazo_pedido = Signal(int)  # página del PDF que se cambia por una en blanco
     insercion_pedida = Signal(int, str, bool)  # página del PDF, "antes" o "despues", de un archivo
     
     def __init__(self, parent=None):
@@ -455,6 +456,11 @@ class AdvancedViewer(QWidget):
         for pagina_pdf in paginas.values():
             self.menu_editar.addAction(f"Excluir la página {pagina_pdf} del PDF").triggered.connect(
                 lambda _, p=pagina_pdf: self.page_exclusion_requested.emit(p)
+            )
+        self.menu_editar.addSeparator()
+        for pagina_pdf in paginas.values():
+            self.menu_editar.addAction(f"Reemplazar la página {pagina_pdf} por una en blanco").triggered.connect(
+                lambda _, p=pagina_pdf: self.reemplazo_pedido.emit(p)
             )
     
     def _describir_paginas(self):

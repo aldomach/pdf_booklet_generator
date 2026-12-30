@@ -20,6 +20,7 @@ class BlankInsertionConfig:
     
     def __init__(self):
         self.modules = []
+        self.modulos_sobre = "original"  # O "restantes": cómo se cuentan sus posiciones
         self.tapa = {
             "agregar": True,
             "archivo": None,
@@ -45,7 +46,8 @@ class BlankInsertionConfig:
             include_files: Si False, excluye las rutas de archivos (para configuración)
         """
         data = {
-            "modules": copy.deepcopy(self.modules)
+            "modules": copy.deepcopy(self.modules),
+            "modulos_sobre": self.modulos_sobre
         }
         
         if include_files:
@@ -75,6 +77,7 @@ class BlankInsertionConfig:
         """Carga la configuración desde un diccionario; lo que falta queda en su valor inicial"""
         inicial = BlankInsertionConfig()
         self.modules = [m for m in data.get("modules", []) if isinstance(m, dict)]
+        self.modulos_sobre = "restantes" if data.get("modulos_sobre") == "restantes" else "original"
         self.tapa = {**inicial.tapa, **data.get("tapa", {})}
         self.contratapa = {**inicial.contratapa, **data.get("contratapa", {})}
         self.lomo = {**LOMO_INICIAL, **data.get("lomo", {})}
@@ -113,6 +116,7 @@ class BlankInsertionConfig:
         """Retorna el diccionario completo de configuración"""
         return {
             "modules": self.modules,
+            "modulos_sobre": self.modulos_sobre,
             "tapa": self.tapa,
             "contratapa": self.contratapa,
             "lomo": self.lomo

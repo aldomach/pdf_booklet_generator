@@ -20,7 +20,10 @@
     {"tipo": "texto", "campo": "texto_contratapa", "caja": [28, 48, 154, 140], "alinear": "izquierda arriba", "si_codigo": true},
     {"tipo": "texto", "campo": "creditos", "caja": [28, 196, 154, 24], "tamano": 14, "alinear": "izquierda abajo", "si_codigo": true},
     {"tipo": "qr", "caja": [28, 226, 44, 44]},
-    {"tipo": "isbn", "caja": [106, 232, 76, 38]}
+    {"tipo": "isbn", "caja": [106, 232, 76, 38]},
+    {"tipo": "texto", "campo": "titulo", "caja": [28, 12, 154, 12], "tamano": 22, "alinear": "izquierda medio", "negrita": true},
+    {"tipo": "texto", "campo": "autor", "caja": [28, 25, 154, 9], "tamano": 15, "alinear": "izquierda medio"},
+    {"tipo": "texto", "campo": "coleccion", "caja": [28, 272, 154, 8], "tamano": 12, "color": "acento", "alinear": "izquierda medio"}
   ],
   "lomo": [
     {"tipo": "rectangulo", "caja": [32, 0, 2, 100], "color": "acento"},
