@@ -10,6 +10,14 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Proyectos (opciones y archivos), menú Archivo completo con atajos, y "Guardar como" si el libro ya existe
+- Insertar páginas en blanco o de otro PDF o imagen, antes o después de una página, desde el inicio o desde el final
+- "Editar acá" en el visor: insertar o excluir páginas en el lugar que se está mirando
+- "Comparar..." muestra cómo queda el libro con cada patrón y sugiere uno
+- PDF para gráfica: páginas sueltas con sangrado, margen de seguridad y marcas de corte
+- Tapas: código QR, ISBN, colección, colores tomados de la imagen y borde para doblar en tapa dura
+- Botones Encajar, Cubrir, Al ancho y Al alto para ajustar imágenes
+- Pruebas automáticas en `tests/`
 - Ventana única de tapa, contratapa y lomo: cada cara usa una imagen, un PDF o una plantilla, con las tres partes a la vista
 - Tres plantillas incluidas; se pueden agregar más como archivos en `plantillas/`
 - Lomo con el diseño de la plantilla, y pliego de tapa en PDF a tamaño real con marcas de corte y doblez
@@ -23,6 +31,11 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
 ### Corregido
+- Los números de página salen derechos en A7 y A8
+- Los rangos como `-5:-1` (las últimas cinco) no funcionaban
+- El patrón de 2 hojas de A7 no hacía nada
+- La configuración guarda y recupera todas las opciones, y avisa si el archivo no es compatible
+- Cambiar una opción ya no devuelve la vista previa a la primera página
 - El PDF original ya no se sobrescribe si su extensión no está en minúsculas (`.PDF`)
 - Separar anverso y reverso ya no muestra un error falso en Windows ni deja un archivo sobrante
 - El contador de páginas usa el cálculo propio de cada formato

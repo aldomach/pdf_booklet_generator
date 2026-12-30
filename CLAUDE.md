@@ -16,7 +16,12 @@ python main.py                    # run the app (from the repo root; imports are
 
 Poppler must be installed separately and be on `PATH` (`pdf2image` shells out to it).
 
-There is no test suite, linter config or build step. For a quick headless check, set `QT_QPA_PLATFORM=offscreen`, create a `QApplication`, and instantiate `ui.main_window.MainWindow`. Actions that open a `QMessageBox` or dialog will block when run this way. The `core/` booklet classes can be called directly with a list of PIL images and a `PageNumberingConfig`.
+```bash
+python -m unittest discover -s tests -t .                                   # all tests, about 30 s
+python -m unittest tests.test_ventana.TestGenerar.test_el_original_no_se_toca  # a single test
+```
+
+Tests run headless (`QT_QPA_PLATFORM=offscreen`, set in `tests/ayudas.py`). `test_imposicion.py` simulates cutting, flipping and folding the printed sheets, so run it after touching any `booklet_a*.py`. Window tests inherit `PruebaVentana`, which replaces preferences and message boxes; wait for background jobs with `esperar`. Offscreen has no fonts, so check text rendering with the normal platform. There is no linter or build step.
 
 Nothing calls `logging.basicConfig`, so the many `logging.info` progress messages are hidden unless you configure logging.
 
@@ -46,8 +51,8 @@ Each class has static `calcular_paginacion(total, base)` and `crear_pdf(...)` wi
 ### Page pipeline (order matters)
 
 1. Load, then apply global rotation/flip/scale (`adjustment_config`)
-2. Exclude pages (1-based numbers in the original PDF)
-3. Insert blank modules
+2. Insert blank pages or pages from other files; positions refer to the original PDF
+3. Exclude pages (1-based numbers in the original PDF)
 4. Compute the numbering range, so covers and their blanks are not numbered
 5. Add front/back covers
 6. Pad with blanks to the format's multiple, inserted *before* the back cover so it stays last
@@ -56,6 +61,14 @@ Each class has static `calcular_paginacion(total, base)` and `crear_pdf(...)` wi
 Steps 2-6 live in `booklet_builder.preparar_paginas`, shared by the final PDF (`guardar_libro`, 150 dpi) and the previews. User choices reach it as an `OpcionesLibro` snapshot, so it can run in a background thread. `actualizar_contador_paginas` still recomputes the page count separately. A new format needs entries in `CLASES` and `PAGINAS_POR_HOJA`, plus the combos in `BookletSection` and the text in `BookletHelpDialog`.
 
 `total_real_pages` is the page count before padding. It is passed to `crear_pdf` so padding is left out of numbering.
+
+Pages inserted from other files are numbered from `SEPARACION` up, so `Documento` (`core/pdf_loader.py`) can treat every file as one document. Global adjustments apply only to the original PDF.
+
+### Covers and extra outputs
+
+`ui/dialogs/insertion_dialog.py` edits front cover, back cover and spine. Templates are JSON files in `plantillas/` (format in `plantillas/LEEME.md`), drawn by `core/cover_templates.py` with Qt. The spine only appears in the cover sheet or on its own page (`core/cover_sheet.py`). `core/print_shop.py` writes single pages with bleed and crop marks. `SalidaLibro` decides file names; the source PDF must never be written.
+
+Settings and projects share one JSON format; `ESQUEMA` in `config/project_config.py` lists every accepted key, so new options must be added there as well as in `reunir_opciones` and `aplicar_opciones`.
 
 ### Preview
 
@@ -70,4 +83,4 @@ Background work goes through `Trabajos` (`ui/background.py`); jobs must not touc
 ## Repository notes
 
 - `.gitignore` excludes `*.pdf` and `*.json` (except `package.json` and `.amds.json`); use `git add -f` for any that should be tracked.
-- `README.md` is outdated: it covers only the first two formats and refers to `setup.py`, `INSTALL.md`, `LICENSE.md` and `CONTRIBUTING.md`, which do not exist. `CHANGELOG.md` is more current (Keep a Changelog format, in Spanish).
+- `CHANGELOG.md` follows Keep a Changelog, in Spanish.

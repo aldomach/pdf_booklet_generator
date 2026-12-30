@@ -9,6 +9,8 @@ from PIL import Image, ImageChops, ImageStat
 from PyPDF2 import PdfReader
 from config import PageNumberingConfig
 from config.blank_insertion import BlankInsertionConfig
+from PySide6.QtGui import QColor
+from core.barcodes import CODIGO_G, CODIGO_L, barras_ean13, normalizar_isbn
 from core import cover_templates, pdf_to_images
 from core.cover_sheet import ESCALA_FORMATO, agregar_hoja_lomo, anchos_lomo, crear_pliego_tapa, hojas_posibles
 from core.image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments, escala_para
@@ -76,6 +78,59 @@ class TestPlantillas(unittest.TestCase):
         cover_templates.cargar_plantillas()
         self.assertEqual(list(cover_templates.PLANTILLAS), ["mia", "clasica"])
         self.assertEqual(len(cover_templates.ERRORES_PLANTILLAS), 2)
+
+
+class TestCodigos(unittest.TestCase):
+    def test_isbn(self):
+        self.assertEqual(normalizar_isbn("978-3-16-148410-0"), "9783161484100")
+        self.assertEqual(normalizar_isbn("0-306-40615-2"), "9780306406157")
+        self.assertEqual(normalizar_isbn("0-8044-2957-X"), "9780804429573")
+        for mal in ("978-3-16-148410-1", "123", "0306406153", "hola"):
+            self.assertIsNone(normalizar_isbn(mal), mal)
+    
+    def test_barras(self):
+        """Se leen las barras dibujadas y tienen que dar los mismos números"""
+        datos = {"plantilla": "minimal", "isbn": "978-3-16-148410-0"}
+        imagen = cover_templates.generar_cara(datos, "contratapa").convert("L")
+        por_mm = imagen.width / 210
+        y = int(250 * por_mm)
+        fila = [imagen.getpixel((x, y)) < 128 for x in range(int(106 * por_mm), int(182 * por_mm))]
+        primero, ultimo = fila.index(True), len(fila) - fila[::-1].index(True)
+        ancho = (ultimo - primero) / 95
+        self.assertEqual(ancho, int(ancho))
+        leidas = "".join("1" if fila[int(primero + (i + 0.5) * ancho)] else "0" for i in range(95))
+        self.assertEqual(leidas, barras_ean13("9783161484100"))
+        codigos = {c: str(d) for grupo in (CODIGO_L, CODIGO_G) for d, c in enumerate(grupo)}
+        self.assertEqual("".join(codigos[leidas[3 + 7 * i:10 + 7 * i]] for i in range(6)), "783161")
+    
+    def test_qr(self):
+        """El QR tiene sus tres esquinas marcadas y cambia con el texto"""
+        def recorte(texto):
+            imagen = cover_templates.generar_cara({"plantilla": "minimal", "qr": texto}, "contratapa")
+            por_mm = imagen.width / 210
+            return imagen.crop([int(v * por_mm) for v in (28, 226, 72, 270)]).convert("L")
+        uno = recorte("https://www.aldo.net.ar")
+        negros = uno.point(lambda v: 255 if v < 128 else 0).getbbox()
+        lado = negros[2] - negros[0]
+        self.assertAlmostEqual(lado, negros[3] - negros[1], delta=1)
+        for x, y in ((0, 0), (lado - 1, 0), (0, lado - 1)):
+            self.assertLess(uno.getpixel((negros[0] + x, negros[1] + y)), 128)
+        self.assertIsNotNone(ImageChops.difference(uno, recorte("otro texto distinto")).getbbox())
+    
+    def test_qr_demasiado_largo(self):
+        self.assertFalse(cover_templates.componer_cara({"plantilla": "minimal", "qr": "x" * 5000}, "contratapa")[2])
+    
+    def test_colores_de_imagen(self):
+        carpeta = carpeta_temporal(self)
+        for color in ((20, 40, 90), (240, 220, 180), (128, 128, 128), (255, 255, 255), (0, 0, 0)):
+            ruta = os.path.join(carpeta, "%d%d%d.png" % color)
+            imagen = Image.new("RGB", (80, 80), color)
+            imagen.paste((220, 60, 40), (0, 0, 20, 20))
+            imagen.save(ruta)
+            colores = cover_templates.colores_de_imagen(ruta)
+            brillo = lambda c: QColor(colores[c]).lightness()
+            self.assertGreater(abs(brillo("color_fondo") - brillo("color_texto")), 150, color)
+            self.assertGreater(abs(brillo("color_fondo") - brillo("color_acento")), 80, color)
 
 
 class TestPliego(unittest.TestCase):

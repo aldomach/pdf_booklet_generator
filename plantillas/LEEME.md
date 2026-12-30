@@ -14,17 +14,19 @@ Las medidas están en milímetros sobre una A4 (210 × 297). `caja` es `[izquier
 | `rectangulo` | `caja`, `color`, `opacidad` (0 a 1) |
 | `marco` | `margen`, `grosor`, `color` |
 | `imagen` | `caja`, `modo`: `entera` o `cubrir` |
+| `qr`, `isbn` | `caja`. Se dibujan solo si el usuario los completó |
 | `texto` | `campo`, `caja`, `tamano`, `alinear`, `color`, `fuente`, `negrita`, `cursiva` |
 
 - `color`: `fondo`, `texto` o `acento`.
-- `campo`: `titulo`, `subtitulo`, `autor`, `texto_contratapa` o `creditos`.
+- `campo`: `titulo`, `subtitulo`, `autor`, `coleccion`, `texto_contratapa` o `creditos`.
 - `tamano`: en puntos; el texto se achica solo si no entra. Sin `tamano`, usa el "Tamaño" de la ventana.
 - `alinear`: `izquierda`, `centro` o `derecha`, más `arriba`, `medio` o `abajo`.
 - `fuente`: `titulo` o `texto`. Si falta, el título usa la suya y el resto la del texto.
+- `si_codigo`: igual que `si_imagen`, según haya o no QR o ISBN.
 - `si_imagen`: `true` dibuja el elemento solo si hay imagen; `false`, solo si no hay.
 
 ## Lomo
 
 Se diseña acostado, como una tira de 297 mm de largo que se lee de izquierda a derecha; la app lo gira. Como el grosor cambia con cada libro, en `caja` el segundo y el cuarto número son **porcentajes del grosor**: `[inicio en mm, arriba en %, largo en mm, alto en %]`.
 
-El texto va en un solo renglón y se achica para entrar. Si el lomo es demasiado angosto, no se dibuja. Acá no se usan `marco` ni `imagen`.
+El texto va en un solo renglón y se achica para entrar. Si el lomo es demasiado angosto, no se dibuja. Acá solo se usan `rectangulo` y `texto`.

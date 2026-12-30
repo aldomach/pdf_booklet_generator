@@ -14,10 +14,11 @@ from PySide6.QtGui import QColor, QFont, QPixmap
 from PIL import Image
 
 from config.blank_insertion import LOMO_INICIAL, usa_plantilla
+from core.barcodes import normalizar_isbn
 from core.cover_sheet import ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, crear_pliego_tapa, opciones_de_hoja
 from core.cover_templates import (
-    MEDIDA_CARA, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, completar_datos,
-    componer_cara, componer_lomo, elemento_imagen, transformacion_imagen
+    MEDIDA_CARA, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
+    completar_datos,    componer_cara, componer_lomo, elemento_imagen, transformacion_imagen
 )
 from core.image_transform_utils import apply_image_adjustments
 from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf
@@ -37,8 +38,8 @@ BLANCOS = {
 
 # Campos de la plantilla que se editan en cada cara
 CAMPOS_DE_CARA = {
-    "tapa": ("titulo", "subtitulo", "autor"),
-    "contratapa": ("texto_contratapa", "creditos", "tamano_texto"),
+    "tapa": ("titulo", "subtitulo", "autor", "coleccion"),
+    "contratapa": ("texto_contratapa", "creditos", "tamano_texto", "qr", "isbn"),
     "lomo": ("titulo", "autor")
 }
 
@@ -279,8 +280,14 @@ class BlankInsertionDialog(QDialog):
         form.addRow("Diseño:", self.combo_plantilla)
 
         self.campos = {}
-        for clave, etiqueta in (("titulo", "Título:"), ("subtitulo", "Subtítulo:"), ("autor", "Autor:")):
+        for clave, etiqueta, ejemplo in (
+            ("titulo", "Título:", ""), ("subtitulo", "Subtítulo:", ""), ("autor", "Autor:", ""),
+            ("coleccion", "Colección:", "opcional: colección, sello o edición"),
+            ("qr", "Código QR:", "opcional: una dirección web o un texto"),
+            ("isbn", "ISBN:", "opcional: 10 o 13 dígitos")
+        ):
             campo = QLineEdit(self.datos[clave])
+            campo.setPlaceholderText(ejemplo)
             campo.textChanged.connect(lambda v, c=clave: self.guardar_dato(c, v))
             self.campos[clave] = campo
             form.addRow(etiqueta, campo)
@@ -323,6 +330,10 @@ class BlankInsertionDialog(QDialog):
             boton.clicked.connect(lambda _, c=clave: self.elegir_color(c))
             self.botones_color[clave] = boton
             fila_colores.addWidget(boton)
+        self.btn_colores = QPushButton("De la imagen")
+        self.btn_colores.setToolTip("Elegir una combinación con los colores de la imagen")
+        self.btn_colores.clicked.connect(self.tomar_colores)
+        fila_colores.addWidget(self.btn_colores)
         form.addRow("Colores:", fila_colores)
 
         nota = QLabel("El diseño, la imagen, las letras y los colores son los mismos en tapa, contratapa y lomo.")
@@ -376,6 +387,7 @@ class BlankInsertionDialog(QDialog):
         imagen = self.datos["imagen"]
         self.btn_imagen.setText(os.path.basename(imagen) if imagen else "Seleccionar...")
         self.btn_quitar_imagen.setEnabled(bool(imagen))
+        self.btn_colores.setEnabled(bool(imagen))
         for clave, boton in self.botones_color.items():
             color = QColor(self.datos[clave])
             letra = "black" if color.lightness() > 127 else "white"
@@ -549,6 +561,12 @@ class BlankInsertionDialog(QDialog):
             self.mostrar_controles()
             self.actualizar_vista()
 
+    def tomar_colores(self):
+        """Usa los colores de la imagen"""
+        self.datos.update(colores_de_imagen(self.datos["imagen"]) or {})
+        self.mostrar_controles()
+        self.actualizar_vista()
+
     def abrir_archivo(self, cara):
         """Prepara el archivo de una cara y retorna cuántas páginas tiene"""
         self.imagenes[cara] = None
@@ -623,6 +641,8 @@ class BlankInsertionDialog(QDialog):
 
     def _avisos_texto(self, cara, tamano, entra):
         """Avisa si un texto no entra o si se va a imprimir demasiado chico"""
+        if cara == "contratapa" and self.datos["isbn"].strip() and not normalizar_isbn(self.datos["isbn"]):
+            return ["⚠ El ISBN está mal escrito: revisá los números. No se dibuja."]
         if not entra:
             return [f"⚠ Hay texto de {cara} que no entra completo. Acortalo."]
         impreso = (tamano or 0) * ESCALA_FORMATO.get(self.formato, 1)

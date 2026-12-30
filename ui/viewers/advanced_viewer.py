@@ -246,6 +246,7 @@ class AdvancedViewer(QWidget):
         
         # Editar el libro en el lugar que se está mirando
         self.btn_editar = QPushButton("Editar acá")
+        self.btn_editar.setStyleSheet("font-size: 9pt; padding: 3px 20px 3px 8px;")
         self.menu_editar = QMenu(self)
         self.menu_editar.aboutToShow.connect(self.armar_menu_editar)
         self.btn_editar.setMenu(self.menu_editar)

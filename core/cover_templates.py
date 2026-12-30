@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QTransform
 
+from .barcodes import dibujar_isbn, dibujar_qr
 from .image_transform_utils import ubicar_imagen
 
 CARPETA_PLANTILLAS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plantillas")
@@ -27,7 +28,7 @@ MEDIDA_CARA = (210, 297)
 TEXTO_MINIMO_PT = 8
 
 COLORES = ("color_fondo", "color_texto", "color_acento")
-CAMPOS = ("titulo", "subtitulo", "autor", "texto_contratapa", "creditos")
+CAMPOS = ("titulo", "subtitulo", "autor", "coleccion", "texto_contratapa", "creditos", "qr", "isbn")
 ALINEACIONES = {
     "izquierda": Qt.AlignmentFlag.AlignLeft, "centro": Qt.AlignmentFlag.AlignHCenter,
     "derecha": Qt.AlignmentFlag.AlignRight, "arriba": Qt.AlignmentFlag.AlignTop,
@@ -78,7 +79,7 @@ def _validar(plantilla):
     for cara in ("tapa", "contratapa", "lomo"):
         for elemento in plantilla.get(cara, []):
             tipo = elemento.get("tipo")
-            if tipo not in (("rectangulo", "texto") if cara == "lomo" else ("rectangulo", "marco", "imagen", "texto")):
+            if tipo not in (("rectangulo", "texto") if cara == "lomo" else ("rectangulo", "marco", "imagen", "texto", "qr", "isbn")):
                 raise ValueError(f"tipo desconocido: {tipo}")
             caja = elemento.get("caja")
             if tipo != "marco" and not (
@@ -190,6 +191,11 @@ def componer_cara(datos, cara):
             m = e["margen"]
             p.setPen(QPen(color, e.get("grosor", 0.5) * PX_POR_MM))
             p.drawRect(_rect(m, m, MEDIDA_CARA[0] - 2 * m, MEDIDA_CARA[1] - 2 * m))
+        elif e["tipo"] in ("qr", "isbn"):
+            contenido = d[e["tipo"]].strip()
+            if contenido:
+                dibujar = dibujar_qr if e["tipo"] == "qr" else dibujar_isbn
+                entra_todo = dibujar(p, _rect(*e["caja"]), contenido) and entra_todo
         elif e["tipo"] == "imagen":
             if imagen:
                 _dibujar_imagen(p, imagen, _rect(*e["caja"]), e.get("modo") == "cubrir", d["ajuste_imagen"])
@@ -209,10 +215,11 @@ def elemento_imagen(datos, cara):
 
 
 def _elementos(d, cara, hay_imagen):
-    """Elementos que corresponde dibujar según haya o no imagen"""
+    """Elementos que corresponde dibujar según haya o no imagen, y algún código (QR o ISBN)"""
+    hay_codigo = bool(d["qr"].strip() or d["isbn"].strip())
     return [
         e for e in PLANTILLAS.get(d["plantilla"], {}).get(cara, [])
-        if e.get("si_imagen") in (None, hay_imagen)
+        if e.get("si_imagen") in (None, hay_imagen) and e.get("si_codigo") in (None, hay_codigo)
     ]
 
 
@@ -293,6 +300,31 @@ def abrir_imagen(ruta):
     if not ruta or not os.path.exists(ruta):
         return None
     return _abrir_imagen(ruta, os.path.getmtime(ruta))
+
+
+def colores_de_imagen(ruta):
+    """
+    Elige una combinación legible con los colores de una imagen.
+    
+    Returns:
+        Diccionario con COLORES, o None si no se puede abrir
+    """
+    imagen = abrir_imagen(ruta)
+    if imagen is None:
+        return None
+    chica = imagen.scaled(60, 60).convertToFormat(QImage.Format.Format_RGB888)
+    muestra = Image.frombytes("RGB", (60, 60), bytes(chica.constBits()), "raw", "RGB", chica.bytesPerLine())
+    paleta = muestra.quantize(8).convert("RGB").getcolors(3600)
+    colores = [QColor(*color) for _, color in sorted(paleta, reverse=True)]
+    
+    # Fondo: el más frecuente, llevado a claro u oscuro para que el texto contraste
+    fondo = colores[0]
+    oscuro = fondo.lightness() < 140
+    fondo = QColor.fromHsl(max(0, fondo.hslHue()), min(110, fondo.hslSaturation()), 40 if oscuro else 235)
+    # Acento: el más vivo, con un brillo que se vea sobre ese fondo
+    vivo = max(colores, key=lambda c: c.hslSaturation() * (1 - abs(c.lightness() - 128) / 128))
+    acento = QColor.fromHsl(max(0, vivo.hslHue()), max(120, vivo.hslSaturation()), 165 if oscuro else 90)
+    return dict(zip(COLORES, (fondo.name(), "#ffffff" if oscuro else "#1c1c1c", acento.name())))
 
 
 @lru_cache(maxsize=2)
