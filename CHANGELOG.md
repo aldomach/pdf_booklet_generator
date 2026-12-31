@@ -10,6 +10,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Diseño de tapa "Etiqueta de cuaderno, fondo blanco": como el otro, pero casi sin gastar tinta
 - Cada plantilla de tapa tiene sus letras, además de sus colores; un botón vuelve a ellas. Los libros guardados conservan las suyas
 - Cuatro paletas más: "Crema y verde agua", "Cuaderno azul", "Rojo cartel" y "Azul y amarillo"
 - La lista de diseños de tapa dice cuáles muestran todos los datos, y se avisa si el elegido deja alguno afuera

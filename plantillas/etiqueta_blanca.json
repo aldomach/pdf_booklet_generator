@@ -1,0 +1,46 @@
+{
+  "nombre": "Etiqueta de cuaderno, fondo blanco",
+  "orden": 9,
+  "colores": {"color_fondo": "#ffffff", "color_texto": "#2d2a26", "color_acento": "#31506b"},
+  "fuentes": {"fuente_titulo": "Segoe Print", "fuente_texto": "Georgia"},
+  "tapa": [
+    {"tipo": "marco", "margen": 9, "grosor": 0.8, "color": "acento"},
+    {"tipo": "marco", "margen": 11.5, "grosor": 0.3, "color": "acento"},
+    {"tipo": "rectangulo", "caja": [36, 44, 138, 1.4], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [36, 142.6, 138, 1.4], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [36, 44, 1.4, 100], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [172.6, 44, 1.4, 100], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [39, 47, 132, 0.4], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [39, 140.6, 132, 0.4], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [39, 47, 0.4, 94], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [170.6, 47, 0.4, 94], "color": "acento"},
+    {"tipo": "columna", "caja": [45, 51, 120, 86], "alinear": "centro medio", "separacion": 4, "textos": [{"campo": "coleccion", "tamano": 14, "color": "acento"}, {"campo": "titulo", "tamano": 34, "negrita": true}, {"campo": "subtitulo", "tamano": 16, "cursiva": true}, {"campo": "autor", "tamano": 18, "fuente": "titulo"}, {"campo": "tomo", "tamano": 14, "color": "acento"}]},
+    {"tipo": "imagen", "caja": [55, 158, 100, 98], "modo": "entera"},
+    {"tipo": "texto", "campo": "editorial", "caja": [38, 264, 134, 12], "tamano": 15, "alinear": "centro medio", "color": "acento"}
+  ],
+  "contratapa": [
+    {"tipo": "marco", "margen": 9, "grosor": 0.8, "color": "acento"},
+    {"tipo": "marco", "margen": 11.5, "grosor": 0.3, "color": "acento"},
+    {"tipo": "rectangulo", "caja": [26, 44, 158, 1.4], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [26, 202.6, 158, 1.4], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [26, 44, 1.4, 160], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [182.6, 44, 1.4, 160], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [29, 47, 152, 0.4], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [29, 200.6, 152, 0.4], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [29, 47, 0.4, 154], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [180.6, 47, 0.4, 154], "color": "acento"},
+    {"tipo": "columna", "caja": [36, 54, 138, 140], "alinear": "centro medio", "separacion": 6, "textos": [{"campo": "titulo", "tamano": 24, "negrita": true}, {"campo": "frase", "tamano": 18, "cursiva": true, "color": "acento"}, {"campo": "texto_contratapa"}, {"campo": "lugar_fecha", "tamano": 13, "color": "acento"}]},
+    {"tipo": "texto", "campo": "precio", "caja": [26, 212, 158, 10], "tamano": 16, "alinear": "centro medio", "color": "acento"},
+    {"tipo": "qr", "caja": [30, 230, 42, 42]},
+    {"tipo": "isbn", "caja": [104, 232, 76, 38]}
+  ],
+  "lomo": [
+    {"tipo": "rectangulo", "caja": [14, 0, 0.8, 100], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [17, 0, 0.3, 100], "color": "acento"},
+    {"tipo": "texto", "campos": ["titulo", "tomo"], "caja": [24, 12, 150, 76], "tamano": 36, "alinear": "centro medio", "negrita": true},
+    {"tipo": "rectangulo", "caja": [181, 0, 0.3, 100], "color": "acento"},
+    {"tipo": "texto", "campo": "autor", "caja": [186, 18, 90, 64], "tamano": 22, "alinear": "centro medio", "color": "acento", "fuente": "titulo"},
+    {"tipo": "rectangulo", "caja": [280, 0, 0.3, 100], "color": "acento"},
+    {"tipo": "rectangulo", "caja": [282.5, 0, 0.8, 100], "color": "acento"}
+  ]
+}
