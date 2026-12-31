@@ -7,11 +7,11 @@ se eligió; los que no lo tienen son de versiones anteriores, que guardaban todo
 import copy
 
 from core.cover_templates import CAMPOS, IMAGENES
-from .blank_insertion import BlankInsertionConfig, libro_de
+from .blank_insertion import ANTERIORES, BlankInsertionConfig, libro_de
 
 CARAS = ("tapa", "contratapa", "lomo")
 # Lo que es del libro; el resto de una plantilla (colores, letras) es del diseño de las tapas
-CLAVES_DATOS = (*CAMPOS, *IMAGENES, "ajuste_imagen", "otras_imagenes", "lugares")
+CLAVES_DATOS = (*CAMPOS, *IMAGENES, "ajuste_imagen", *ANTERIORES.values(), "lugares")
 
 # parte: (nombre para el usuario, claves de la configuración, claves dentro de "blank_insertion")
 PARTES = {

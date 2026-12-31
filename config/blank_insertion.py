@@ -11,6 +11,8 @@ LOMO_INICIAL = {
 
 # Archivos de imagen que guarda una plantilla, además de sus textos
 IMAGENES_PLANTILLA = ("imagen", "foto_autor")
+# Dónde se recuerdan las que se usaron antes en cada una, para poder volver a elegirlas
+ANTERIORES = {"imagen": "otras_imagenes", "foto_autor": "otras_fotos"}
 
 
 def usa_plantilla(cara):
@@ -21,7 +23,8 @@ def usa_plantilla(cara):
 def quitar_imagenes(plantilla):
     """Le saca a una plantilla las rutas de sus archivos"""
     plantilla.update(dict.fromkeys(IMAGENES_PLANTILLA))
-    plantilla.pop("otras_imagenes", None)
+    for clave in ANTERIORES.values():
+        plantilla.pop(clave, None)
 
 
 def libro_de(insercion):
@@ -134,10 +137,11 @@ class BlankInsertionConfig:
             for datos in self._plantillas():
                 if imagen and not datos.get(clave):
                     datos[clave] = imagen
-        otras = next((datos["otras_imagenes"] for datos in otra._plantillas() if datos.get("otras_imagenes")), [])
-        for datos in self._plantillas():
-            if otras and not datos.get("otras_imagenes"):
-                datos["otras_imagenes"] = list(otras)
+        for clave in ANTERIORES.values():
+            otras = next((datos[clave] for datos in otra._plantillas() if datos.get(clave)), [])
+            for datos in self._plantillas():
+                if otras and not datos.get(clave):
+                    datos[clave] = list(otras)
     
     def _de_reserva(self):
         """Imágenes que una cara usó antes, guardadas para poder volver a ellas"""

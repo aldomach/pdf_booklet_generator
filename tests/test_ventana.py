@@ -803,9 +803,9 @@ class TestDatosDelLibro(PruebaVentana):
         self.assertEqual(dos.campos["autor"].text(), "")
         self.assertTrue(dos.casillas["titulo", "contratapa"].isChecked())
     
-    def menu(self, dialogo):
-        """Abre el menú de la imagen: {texto: acción}"""
-        dialogo.botones_imagen["imagen"][0].click()
+    def menu(self, dialogo, clave="imagen"):
+        """Abre el menú de una imagen: {texto: acción}"""
+        dialogo.botones_imagen[clave][0].click()
         self.addCleanup(dialogo.menu_imagen.close)
         return {a.text(): a for a in dialogo.menu_imagen.actions() if a.text()}
     
@@ -842,6 +842,35 @@ class TestDatosDelLibro(PruebaVentana):
         d.accept()
         config.from_dict(d.result)
         self.assertNotIn("otras_imagenes", config.to_dict(include_files=False)["libro"])
+    
+    def test_foto_del_autor_a_mano(self):
+        """Como la imagen: las que ya se usaron, la de internet o un archivo; cada una con su lista"""
+        una, otra, traida = (self.ruta(n) for n in ("una.png", "otra.png", "Uno - autor.png"))
+        for ruta in (una, otra, traida):
+            Image.new("RGB", (60, 80), "blue").save(ruta)
+        d = self.dialogo()
+        with self.elegir_para_abrir(una):
+            d.botones_imagen["foto_autor"][0].click()  # Sin nada a mano, directo
+        self.assertEqual(d.datos["foto_autor"], una)
+        d.set_imagen(otra)
+        d.busqueda.update(libro={
+            "obra": {}, "autores": [], "ediciones": [], "wikipedia": {"foto": "https://ejemplo.com/f.jpg"}
+        }, edicion=-1, miniaturas={})
+        self.assertEqual(list(self.menu(d, "foto_autor")), ["Foto encontrada en internet", "Elegir un archivo..."])
+        self.assertNotIn("Tapa encontrada en internet", self.menu(d))
+        with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", lambda imagenes, _: {d: traida for d in imagenes}):
+            self.menu(d, "foto_autor")["Foto encontrada en internet"].trigger()
+            esperar(self.ventana, lambda: d.datos["foto_autor"] == traida)
+        self.assertEqual(d.datos["imagen"], otra)  # La de la tapa no se toca
+        self.assertEqual(list(self.menu(d, "foto_autor")), ["una.png", "Elegir un archivo..."])
+        self.menu(d, "foto_autor")["una.png"].trigger()
+        self.assertEqual((d.datos["foto_autor"], d.datos["otras_fotos"], d.datos["otras_imagenes"]), (una, [traida], []))
+    
+    def test_escala_arriba_del_giro(self):
+        from ui.widgets.image_adjust_panel import ImageAdjustPanel
+        panel = ImageAdjustPanel()
+        filas = {clave: panel.layout().getItemPosition(panel.layout().indexOf(panel.controles[clave][0]))[0] for clave in panel.controles}
+        self.assertLess(filas["scale"], filas["rotation"])
     
     def test_sin_nada_a_mano_va_directo_al_archivo(self):
         d = self.dialogo()

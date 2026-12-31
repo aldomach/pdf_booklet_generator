@@ -31,8 +31,8 @@ class ImageAdjustPanel(QWidget):
         # Deslizador y número para cada valor continuo: clave, nombre, rango, sufijo, pasos por unidad
         self.controles = {}
         for fila, (clave, nombre, minimo, maximo, sufijo, pasos, decimales) in enumerate((
-            ('rotation', "Giro:", -180, 180, "°", 1, 1),
-            ('scale', "Escala:", 0.1, 5, "x", 100, 2)
+            ('scale', "Escala:", 0.1, 5, "x", 100, 2),
+            ('rotation', "Giro:", -180, 180, "°", 1, 1)
         )):
             deslizador = ResetSlider(Qt.Orientation.Horizontal, default_value=int(SIN_AJUSTES[clave] * pasos))
             deslizador.setRange(int(minimo * pasos), int(maximo * pasos))

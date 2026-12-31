@@ -10,7 +10,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
-- La imagen de la plantilla se elige de una lista: la foto del autor, las que ya se usaron en el libro, la tapa encontrada en internet o un archivo
+- La imagen de la plantilla y la foto del autor se eligen de una lista: las que ya se usaron en el libro, la encontrada en internet o un archivo; para la imagen, también la foto del autor
 - "Abrir guardado...", junto al de seleccionar el PDF, reemplaza a "Abrir proyecto" y "Abrir configuración": si el archivo trae un libro, pregunta si seguir con él o usar solo sus opciones. "Recordar carpeta" vale para los dos botones
 - Clic al lado de la tapa o de la contratapa: muestra el libro en 3D desde ese lado; otro clic vuelve al libro, por el lado que quedó a la vista
 - Clic derecho en una página del libro: insertar antes o después, excluirla o reemplazarla
@@ -121,6 +121,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - La ventana principal se acomoda según su ancho: en una pantalla grande, los controles van a la izquierda y la vista previa a la derecha, a todo lo alto
 - Libros que se cortan (A6, A7, A8 y equivalentes): las páginas van en otro lugar de la hoja, para que al cortar y apilar las partes queden en orden. Antes había que ordenarlas por número y, en A7 y A8, dar vuelta la mitad. **No mezclar hojas impresas con una versión anterior**
 - En la ventana de tapas, el estilo de la plantilla queda en el mismo lugar al pasar entre tapa, contratapa y lomo
+- En los ajustes de imágenes y del PDF, la escala va arriba y el giro abajo
 - La ventana de tapas se abre en "Datos del libro"
 - La pestaña elegida se pinta con el color de resalte, para distinguirla en cualquier pantalla
 - La numeración muestra por defecto solo el número, y no "número/total". Lo ya guardado no cambia

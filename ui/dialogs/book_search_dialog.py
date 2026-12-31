@@ -397,6 +397,7 @@ class BookSearchDialog(QDialog):
         }
         
         def terminar(rutas):
+            self.recuerdo.setdefault("traidas", {}).update(rutas)  # Para no ofrecerlas de nuevo
             self.caras = {clave: rutas.get(valor, valor) for clave, valor in elegidas.items() if clave in CARAS}
             self.result = {**datos, **{clave: rutas[elegidas[clave]] for clave in IMAGENES if clave in elegidas}}
             super(BookSearchDialog, self).accept()
