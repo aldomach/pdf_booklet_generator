@@ -2,7 +2,7 @@
   "nombre": "Etiqueta de cuaderno, fondo blanco",
   "orden": 9,
   "colores": {"color_fondo": "#ffffff", "color_texto": "#2d2a26", "color_acento": "#31506b"},
-  "fuentes": {"fuente_titulo": "Segoe Print", "fuente_texto": "Georgia"},
+  "fuentes": {"fuente_titulo": "Arial", "fuente_texto": "Arial"},
   "tapa": [
     {"tipo": "marco", "margen": 9, "grosor": 0.8, "color": "acento"},
     {"tipo": "marco", "margen": 11.5, "grosor": 0.3, "color": "acento"},

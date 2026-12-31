@@ -498,7 +498,7 @@ class TestColoresYLetras(unittest.TestCase):
         elegir(d, "etiqueta")
         self.assertEqual(letras(d), ["Verdana", "Arial"])
         d.btn_letras.click()
-        self.assertEqual(letras(d), ["Segoe Print", "Georgia"])
+        self.assertEqual(letras(d), ["Arial", "Arial"])
         # Un libro guardado conserva las suyas; antes empezaban todos con Georgia
         guardado = {"plantilla": "cartel", "fuente_titulo": "Georgia", "fuente_texto": "Georgia"}
         d = BlankInsertionDialog({"libro": guardado})
