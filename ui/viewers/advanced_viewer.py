@@ -13,7 +13,7 @@ from core.pdf_loader import PaginaPdf, es_del_libro
 from core.pdf_utils import compute_position, numero_en_libro
 from core.simulation_utils import pagina_cargando
 from ui.widgets.custom_widgets import ResetSlider, pil_a_pixmap
-from .book_canvas import MESA, LienzoLibro
+from .book_canvas import ANGULOS, ANGULOS_ATRAS, MESA, LienzoLibro
 
 
 def fuente_de_pdf(nombre):
@@ -172,9 +172,10 @@ class AdvancedViewer(QWidget):
         toolbar_layout.addWidget(self.btn_afuera)
         self.btn_3d = QPushButton("3D")
         self.btn_3d.setCheckable(True)
-        self.btn_3d.setToolTip("Ver el libro terminado, con sus medidas reales. Se gira arrastrándolo")
+        self.btn_3d.setToolTip("Ver el libro terminado, con sus medidas reales. Se gira arrastrándolo.\n"
+            "También se entra con un clic al lado de la tapa o de la contratapa")
         self.btn_3d.setStyleSheet(self.btn_afuera.styleSheet())
-        self.btn_3d.clicked.connect(lambda: self.ver_cerrado(self.btn_3d))
+        self.btn_3d.clicked.connect(self.ver_en_3d)
         toolbar_layout.addWidget(self.btn_3d)
         
         self.btn_leer = QPushButton("Modo lectura")
@@ -216,6 +217,8 @@ class AdvancedViewer(QWidget):
         self.lienzo = LienzoLibro()
         self.lienzo.pedida.connect(self.on_hoja_pedida)
         self.lienzo.menu_pedido.connect(self.on_menu_pedido)
+        self.lienzo.mesa_apretada.connect(lambda: self.ver_en_3d(True))
+        self.lienzo.clic_en_3d.connect(self.cerrar_afuera)
         self.lienzo.extremo_pedido.connect(lambda sentido: self.go_last() if sentido > 0 else self.go_first())
         self.lienzo.zoom_pedido.connect(lambda cambio: self.slider_zoom.setValue(self.slider_zoom.value() + cambio))
         self.scroll_area = QScrollArea()
@@ -300,6 +303,14 @@ class AdvancedViewer(QWidget):
         self.mostrar_tapas()
         self.lienzo.setFocus()
     
+    def ver_en_3d(self, ver):
+        """Entra al 3D o sale. Entra por el lado que se estaba mirando: desde el final, la contratapa"""
+        self.btn_3d.setChecked(ver)
+        if ver:
+            al_final = self.total_spreads > 1 and self.current_spread == self.total_spreads - 1
+            self.lienzo.angulos = ANGULOS_ATRAS if al_final else ANGULOS
+        self.ver_cerrado(self.btn_3d)
+    
     def mostrar_tapas(self):
         """Pasa al lienzo lo que corresponde al botón marcado"""
         tapas, afuera = self.tapas, self.btn_afuera.isChecked()
@@ -332,7 +343,7 @@ class AdvancedViewer(QWidget):
         else:
             grosor, texto = self.grosor_hojas, hojas
         caras = {"tapa": pil_a_pixmap(tapa), "contratapa": pil_a_pixmap(contratapa), "lomo": pil_a_pixmap(lomo) if lomo else None}
-        texto = f"{mm(ancho / 10)} × {mm(alto / 10)} cm, {texto}. Arrastralo para girarlo; doble clic, como al principio"
+        texto = f"{mm(ancho / 10)} × {mm(alto / 10)} cm, {texto}. Arrastralo para girarlo; un clic vuelve al libro"
         # Menos de medio milímetro no se ve: un cuadernillo de una hoja también tiene su canto
         return caras, (ancho, alto, max(0.5, grosor)), texto
     

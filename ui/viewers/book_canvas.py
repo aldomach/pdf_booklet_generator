@@ -5,7 +5,7 @@ import math
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, QSizeF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from .book_3d import INCLINACION_MAXIMA, dibujar_libro
 
@@ -15,7 +15,8 @@ FRANJAS = 60  # En cuántas tiras se dibuja la hoja para que se vea curva
 CURVA = 0.75  # Cuánto se adelanta el borde de la hoja respecto del lomo, en radianes
 DISTANCIA = 4.5  # Desde dónde se mira, en anchos de página: menos es más perspectiva
 MARGEN_MINIMO, MARGEN_MAXIMO = 10, 34  # Según el alto disponible
-ANGULOS = (32, 14)  # Cómo aparece el libro en 3D: se ven la tapa y el lomo
+# Cómo aparece el libro en 3D: de frente se ven la tapa y el lomo; de atrás, la contratapa y el lomo
+ANGULOS, ANGULOS_ATRAS = (32, 14), (148, 14)
 GROSOR = 9  # Píxeles que ocupa, a los costados, el canto de las demás hojas
 
 
@@ -44,6 +45,8 @@ class LienzoLibro(QWidget):
     """Dibuja el libro abierto y la hoja que se está dando vuelta"""
     
     pedida = Signal(int)  # 1 para pasar la hoja, -1 para volver
+    mesa_apretada = Signal()  # Clic al lado del libro cerrado, donde no hay página
+    clic_en_3d = Signal()  # Sin arrastrar
     menu_pedido = Signal(str, QPoint)  # Clic derecho: "izquierda" o "derecha", y dónde
     extremo_pedido = Signal(int)  # -1 para ir a la tapa, 1 a la contratapa
     zoom_pedido = Signal(int)
@@ -65,6 +68,7 @@ class LienzoLibro(QWidget):
         self.afuera = None  # (contratapa, tapa) si se están viendo las tapas desplegadas
         self.caras_3d, self.medidas_3d, self.texto_3d = None, (148, 210, 5), ""
         self.angulos = ANGULOS  # Giro e inclinación
+        self.ignorar_doble = False
         self.agarre = None
         self.animacion = QVariantAnimation(self)
         self.animacion.setDuration(DURACION)
@@ -328,13 +332,20 @@ class LienzoLibro(QWidget):
     
     def mousePressEvent(self, evento):
         self.setFocus()
+        self.ignorar_doble = False
         if evento.button() != Qt.MouseButton.LeftButton:
             return
         if self.caras_3d:
             self.agarre = evento.position(), self.angulos
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            return
+        derecha = self._es_derecha(evento.position().x())
+        hay_libro = self.izquierda is not None or self.derecha is not None
+        if hay_libro and not self.afuera and (self.derecha if derecha else self.izquierda) is None:
+            self.mesa_apretada.emit()
+            self.ignorar_doble = True
         else:
-            self.pedida.emit(1 if self._es_derecha(evento.position().x()) else -1)
+            self.pedida.emit(1 if derecha else -1)
     
     def _es_derecha(self, x):
         """Si un punto está a la derecha del lomo"""
@@ -356,17 +367,19 @@ class LienzoLibro(QWidget):
             self.angulos = (giro + movido.x() * 0.4) % 360, inclinacion
             self.update()
     
-    def mouseReleaseEvent(self, _evento):
+    def mouseReleaseEvent(self, evento):
         if self.agarre:
+            movido = (evento.position() - self.agarre[0]).manhattanLength()
             self.agarre = None
             self.setCursor(Qt.CursorShape.OpenHandCursor)
+            if movido < QApplication.startDragDistance():
+                self.clic_en_3d.emit()
+                self.ignorar_doble = True
     
     def mouseDoubleClickEvent(self, evento):
-        if self.caras_3d:
-            self.angulos = ANGULOS
-            self.update()
-        else:
-            self.mousePressEvent(evento)  # Dos clics rápidos pasan dos hojas
+        # Dos clics rápidos pasan dos hojas; pero si el primero entró o salió del 3D, el segundo sobra
+        if not self.ignorar_doble:
+            self.mousePressEvent(evento)
     
     def wheelEvent(self, evento):
         pasos = evento.angleDelta().y()

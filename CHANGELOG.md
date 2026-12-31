@@ -11,6 +11,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Agregado
 - La imagen de la plantilla se elige de una lista: la foto del autor, las que ya se usaron en el libro, la tapa encontrada en internet o un archivo
+- Clic al lado de la tapa o de la contratapa: muestra el libro en 3D desde ese lado; otro clic vuelve al libro
 - Clic derecho en una página del libro: insertar antes o después, excluirla o reemplazarla
 - Las dos "Etiqueta de cuaderno" muestran la biografía con la foto del autor, y usan Arial
 - Tres diseños de tapa están también en el código: si se pierden o se dañan los archivos de `plantillas/`, igual se puede hacer una tapa

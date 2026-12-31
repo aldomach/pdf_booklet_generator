@@ -5,8 +5,8 @@ import unittest
 from core.pdf_utils import numero_en_libro
 from tests.test_ventana import PruebaVentana, elegir_en_menu
 from tests.ayudas import app, crear_pdf, esperar
-from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QContextMenuEvent
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QContextMenuEvent, QMouseEvent
 from PySide6.QtTest import QTest
 from ui.viewers.book_3d import INCLINACION_MAXIMA, caras_visibles
 from ui.viewers.book_canvas import curvar_hoja
@@ -296,17 +296,15 @@ class TestNumerosYLomo(PruebaVentana):
         v.booklet_section.set_type_index(1)
         self.assertAlmostEqual(lienzo.medidas_3d[1], 148.5, delta=0.1)
         
-        # Arrastrar gira, y no pasa la hoja; doble clic vuelve al principio
+        # Arrastrar gira, y no sale ni pasa la hoja
         inicial, centro = lienzo.angulos, lienzo.rect().center()
         QTest.mousePress(lienzo, Qt.MouseButton.LeftButton, pos=centro)
         QTest.mouseMove(lienzo, centro + QPoint(50, 1000))
-        QTest.mouseRelease(lienzo, Qt.MouseButton.LeftButton, pos=centro)
+        QTest.mouseRelease(lienzo, Qt.MouseButton.LeftButton, pos=centro + QPoint(50, 1000))
         self.assertAlmostEqual(lienzo.angulos[0], inicial[0] + 20)
         self.assertEqual(lienzo.angulos[1], INCLINACION_MAXIMA)
         self.assertEqual(visor.current_spread, 0)
         visor.grab()
-        QTest.mouseDClick(lienzo, Qt.MouseButton.LeftButton, pos=centro)
-        self.assertEqual(lienzo.angulos, inicial)
         visor.go_next()
         self.assertIsNone(lienzo.caras_3d)
         self.assertFalse(visor.btn_3d.isChecked())
@@ -317,6 +315,40 @@ class TestNumerosYLomo(PruebaVentana):
         self.assertIsNone(lienzo.caras_3d["lomo"])
         esperar(v, lambda: v.fuente.imagen(1) is not None)
         visor.grab()
+    
+    def test_clic_en_la_mesa_pasa_a_3d(self):
+        """Al lado de la tapa o de la contratapa; muestra ese lado, y el clic siguiente vuelve"""
+        v, visor = self.preparar()
+        lienzo, ultima = visor.lienzo, visor.total_spreads - 1
+        clic = lambda x: QTest.mouseClick(
+            lienzo, Qt.MouseButton.LeftButton, pos=QPointF(lienzo.width() * x, lienzo.height() / 2).toPoint()
+        )
+        for abertura, mesa, cara in ((0, 0.05, "tapa"), (ultima, 0.95, "contratapa")):
+            with self.subTest(cara=cara):
+                visor.ir_a_abertura(abertura)
+                lienzo.terminar()
+                clic(mesa)
+                self.assertTrue(visor.btn_3d.isChecked())
+                self.assertEqual({n for n, *_ in caras_visibles(148, 210, 5, *lienzo.angulos)}, {cara, "lomo", "arriba"})
+                clic(0.5)
+                self.assertFalse(visor.btn_3d.isChecked())
+                self.assertIsNone(lienzo.caras_3d)
+                self.assertEqual(visor.current_spread, abertura)
+                # Un doble clic entra, sin salir ni pasar la hoja por el segundo
+                clic(mesa)
+                app.sendEvent(lienzo, QMouseEvent(
+                    QEvent.Type.MouseButtonDblClick, QPointF(5, 5), QPointF(5, 5), Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+                ))
+                QTest.mouseRelease(lienzo, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
+                self.assertTrue(visor.btn_3d.isChecked())
+                clic(0.5)
+        # Del lado de la página sigue pasando la hoja
+        visor.go_first()
+        lienzo.terminar()
+        clic(0.55)
+        self.assertEqual(visor.current_spread, 1)
+        self.assertFalse(visor.btn_3d.isChecked())
     
     def test_3d_que_caras_se_ven(self):
         def ver(giro, inclinacion):
