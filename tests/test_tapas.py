@@ -17,6 +17,7 @@ from core.cover_sheet import (
 )
 from core.formatos import HOJAS_LIBRO, medida_cara, medida_libro, proporcion
 from core.image_transform_utils import PROPORCION_PAGINA, apply_image_adjustments, escala_para
+from core.palettes import PALETAS
 from core.print_shop import crear_pdf_grafica
 from core.pdf_utils import marcar_pagina
 from ui import printing
@@ -402,6 +403,88 @@ class TestImprimirTapas(unittest.TestCase):
         impresora = printing.preparar_impresora(*medida_libro("A6"))
         impresora.setPageSize(QPageSize(QPageSize.PageSizeId.A6))
         self.assertFalse(printing.entra(impresora, *medida_libro("A5")))
+
+
+class TestColoresYLetras(unittest.TestCase):
+    def pares(self, plantilla):
+        """(color del texto, color que tiene detrás) de cada texto de una plantilla"""
+        for cara in ("tapa", "contratapa", "lomo"):
+            fondos = []
+            for e in cover_templates.PLANTILLAS[plantilla][cara]:
+                if e["tipo"] == "rectangulo":
+                    fondos.append((e["caja"], e["color"]))
+                elif e["tipo"] in ("texto", "columna"):
+                    x, y = e["caja"][0] + e["caja"][2] / 2, e["caja"][1] + e["caja"][3] / 2
+                    detras = "fondo"
+                    for (izquierda, arriba, ancho, alto), color in fondos:
+                        if izquierda <= x <= izquierda + ancho and arriba <= y <= arriba + alto:
+                            detras = color
+                    for texto in e.get("textos", [e]):
+                        yield texto.get("color", "texto"), detras, f"{plantilla}, {cara}: {texto}"
+    
+    def test_todo_se_lee_con_cualquier_paleta(self):
+        for plantilla, datos in cover_templates.PLANTILLAS.items():
+            for texto, detras, donde in self.pares(plantilla):
+                for nombre, paleta in {"propia": datos["colores"], **PALETAS}.items():
+                    contraste = cover_templates.contraste(paleta["color_" + texto], paleta["color_" + detras])
+                    self.assertGreaterEqual(contraste, cover_templates.CONTRASTE_MINIMO, f"{nombre} en {donde}")
+    
+    def test_sobre_una_foto_tambien(self):
+        """Los textos que caen sobre la imagen llevan respaldo; con cualquier foto se distinguen"""
+        carpeta = carpeta_temporal(self)
+        datos = {"plantilla": "imagen", "coleccion": "MMMMMMMM", "editorial": "MMMMMMMM"}
+        for color in ("black", "white"):
+            foto = os.path.join(carpeta, color + ".png")
+            Image.new("RGB", (210, 297), color).save(foto)
+            for paleta in PALETAS.values():
+                cara = cover_templates.generar_cara({**datos, **paleta, "imagen": foto}, "tapa")
+                for x, y in ((17, 18), (17, 280)):  # Justo a la izquierda de cada texto
+                    punto = cara.getpixel((round(x * cover_templates.PX_POR_MM), round(y * cover_templates.PX_POR_MM)))
+                    self.assertGreaterEqual(cover_templates.contraste(QColor(*punto), paleta["color_texto"]), 4.4)
+    
+    def test_colores_tomados_de_la_imagen(self):
+        carpeta = carpeta_temporal(self)
+        for claro in (30, 225):
+            for tono in range(0, 360, 40):
+                imagen = Image.new("RGB", (60, 60), (claro,) * 3)
+                imagen.paste(QColor.fromHsl(tono, 255, 128).name(), (0, 0, 20, 60))
+                ruta = os.path.join(carpeta, f"{claro}-{tono}.png")
+                imagen.save(ruta)
+                colores = cover_templates.colores_de_imagen(ruta)
+                for clave in ("color_texto", "color_acento"):
+                    self.assertGreaterEqual(cover_templates.contraste(colores[clave], colores["color_fondo"]), 4.4, (claro, tono))
+    
+    def test_letras_del_diseno(self):
+        from ui.dialogs import BlankInsertionDialog
+        letras = lambda d: [d.datos[clave] for clave in cover_templates.LETRAS]
+        elegir = lambda d, plantilla: d.combo_plantilla.setCurrentIndex(d.combo_plantilla.findData(plantilla))
+        d = BlankInsertionDialog({"libro": {"plantilla": "clasica"}})
+        elegir(d, "cartel")
+        self.assertEqual(letras(d), ["Impact", "Arial"])
+        self.assertFalse(d.btn_letras.isEnabled())
+        # Las que eligió el usuario no se cambian solas, y puede volver
+        d.poner_letras({"fuente_titulo": "Verdana"})
+        elegir(d, "etiqueta")
+        self.assertEqual(letras(d), ["Verdana", "Arial"])
+        d.btn_letras.click()
+        self.assertEqual(letras(d), ["Segoe Print", "Georgia"])
+        # Un libro guardado conserva las suyas; antes empezaban todos con Georgia
+        guardado = {"plantilla": "cartel", "fuente_titulo": "Georgia", "fuente_texto": "Georgia"}
+        d = BlankInsertionDialog({"libro": guardado})
+        self.assertEqual(letras(d), ["Georgia", "Georgia"])
+        elegir(d, "revista")
+        self.assertEqual(letras(d), ["Cambria", "Calibri"])
+    
+    def test_avisa_lo_que_el_diseno_no_muestra(self):
+        from ui.dialogs import BlankInsertionDialog
+        completas = [p for p in cover_templates.PLANTILLAS if all(cover_templates.lugares_posibles(p).values())]
+        self.assertEqual(completas, ["clasica", "imagen", "miniaturas", "revista"])
+        libro = {"plantilla": "etiqueta", "titulo": "Uno", "precio": "$ 1"}
+        self.assertEqual(cover_templates.datos_sin_lugar(libro), ["precio"])
+        d = BlankInsertionDialog({"libro": libro, "tapa": {"origen": "plantilla", "plantilla": libro}})
+        self.assertIn("no muestra: Precio", d.label_aviso.text())
+        d.combo_plantilla.setCurrentIndex(d.combo_plantilla.findData("revista"))
+        self.assertNotIn("no muestra", d.label_aviso.text())
 
 
 if __name__ == "__main__":

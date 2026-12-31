@@ -21,8 +21,9 @@ from core.cover_sheet import (
     ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, opciones_de_hoja
 )
 from core.cover_templates import (
-    CAMPOS, COLORES, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
-    completar_datos,    componer_cara, componer_lomo, elemento_imagen, lugares_posibles, transformacion_imagen
+    CAMPOS, COLORES, LETRA_COMUN, LETRAS, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
+    completar_datos, componer_cara, componer_lomo, datos_sin_lugar, elemento_imagen, letras_de, lugares_posibles,
+    transformacion_imagen
 )
 from core.formatos import medida_cara
 from core.image_transform_utils import apply_image_adjustments, escala_para
@@ -363,7 +364,8 @@ class BlankInsertionDialog(QDialog):
         form = QFormLayout(self.grupo_estilo)
         self.combo_plantilla = QComboBox()
         for clave, plantilla in PLANTILLAS.items():
-            self.combo_plantilla.addItem(plantilla["nombre"], clave)
+            completa = all(lugares_posibles(clave).values())
+            self.combo_plantilla.addItem(plantilla["nombre"] + (" (todos los datos)" if completa else ""), clave)
         self.combo_plantilla.setCurrentIndex(self.combo_plantilla.findData(self.datos["plantilla"]))
         self.combo_plantilla.currentIndexChanged.connect(self.on_plantilla_cambiada)
         form.addRow("Diseño:", self.combo_plantilla)
@@ -376,6 +378,7 @@ class BlankInsertionDialog(QDialog):
         self.spin_texto = spin
         form.addRow("Tamaño sinopsis:", spin)
 
+        self.combos_letra = {}
         for clave, etiqueta in (("fuente_titulo", "Letra título:"), ("fuente_texto", "Letra texto:")):
             combo = QFontComboBox()
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -383,6 +386,10 @@ class BlankInsertionDialog(QDialog):
             combo.setCurrentFont(QFont(self.datos[clave]))
             combo.currentFontChanged.connect(lambda f, c=clave: self.guardar_dato(c, f.family()))
             form.addRow(etiqueta, combo)
+            self.combos_letra[clave] = combo
+        self.btn_letras = QPushButton("Usar las letras del diseño")
+        self.btn_letras.clicked.connect(lambda: self.poner_letras(letras_de(self.datos["plantilla"])))
+        form.addRow("", self.btn_letras)
 
         self.paletas = PalettePicker()
         self.paletas.elegida.connect(self.usar_colores)
@@ -543,6 +550,7 @@ class BlankInsertionDialog(QDialog):
             elegir.setText(os.path.basename(archivo) if archivo else "Seleccionar...")
             quitar.setEnabled(bool(archivo))
         self.btn_colores.setEnabled(bool(self.datos["imagen"]))
+        self.btn_letras.setEnabled(any(self.datos[c] != letra for c, letra in letras_de(self.datos["plantilla"]).items()))
         if PLANTILLAS:
             self.paletas.mostrar(self.datos, PLANTILLAS[self.datos["plantilla"]]["colores"])
         for clave, boton in self.botones_color.items():
@@ -795,13 +803,25 @@ class BlankInsertionDialog(QDialog):
         self.guardar("origen", "plantilla" if con_plantilla else "archivo")
 
     def on_plantilla_cambiada(self):
-        """Cambia el diseño; trae sus colores si el usuario no los había personalizado"""
+        """Cambia el diseño; trae sus colores y sus letras si el usuario no los había personalizado"""
         anterior = PLANTILLAS[self.datos["plantilla"]]["colores"]
+        letras = [self.datos[clave] for clave in LETRAS]
+        # Antes todas las plantillas empezaban con la misma letra
+        sin_elegir = letras in (list(letras_de(self.datos["plantilla"]).values()), [LETRA_COMUN] * len(LETRAS))
         self.datos["plantilla"] = self.combo_plantilla.currentData()
+        if sin_elegir:
+            self.poner_letras(letras_de(self.datos["plantilla"]))
         if all(self.datos[clave] == color for clave, color in anterior.items()):
             self.datos.update(PLANTILLAS[self.datos["plantilla"]]["colores"])
         self.mostrar_controles()
         self.actualizar_vista()
+
+    def poner_letras(self, letras):
+        for clave, letra in letras.items():
+            self.combos_letra[clave].setCurrentFont(QFont(letra))
+            self.datos[clave] = letra  # Aunque no esté instalada: puede estarlo en otra computadora
+        self.mostrar_controles()
+        self.timer.start()
 
     def on_ajuste_cambiado(self):
         ajuste = dict(self.ajuste.config)
@@ -975,6 +995,11 @@ class BlankInsertionDialog(QDialog):
         foto = self.datos["foto_autor"]
         if foto and not abrir_imagen(foto):
             avisos.append("⚠ No se pudo abrir la foto del autor.")
+
+        sin_lugar = datos_sin_lugar(self.datos)
+        if sin_lugar and any(self.caras[c]["origen"] == "plantilla" and self.caras[c]["agregar"] for c in CARAS):
+            etiquetas = {clave: etiqueta for _, datos in GRUPOS_LIBRO for clave, etiqueta, *_ in datos}
+            avisos.append(f"El diseño elegido no muestra: {', '.join(etiquetas[dato] for dato in sin_lugar)}.")
 
         if self.pestana == "libro":
             con_archivo = [c for c in CARAS if self.caras[c]["origen"] == "archivo" and self.caras[c]["agregar"]]

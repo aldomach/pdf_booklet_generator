@@ -140,5 +140,5 @@ def pasos(formato, hoja="a4"):
     return (
         f"Doble faz, volteando por el borde {'corto' if armado.apaisada else 'largo'}",
         "No se corta" if piezas == 1 else f"Cortar en {piezas}",
-        "Doblar al medio" if piezas == 1 else "Doblar cada parte"
+        "Doblar al medio" if piezas == 1 else "Doblar y encajar por número"
     )

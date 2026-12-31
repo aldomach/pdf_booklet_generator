@@ -1,7 +1,8 @@
 {
   "nombre": "Franja lateral con imagen",
   "orden": 6,
-  "colores": {"color_fondo": "#f4f1ea", "color_texto": "#22313f", "color_acento": "#2a7f72"},
+  "colores": {"color_fondo": "#f4f1ea", "color_texto": "#22313f", "color_acento": "#226b60"},
+  "fuentes": {"fuente_titulo": "Trebuchet MS", "fuente_texto": "Trebuchet MS"},
   "tapa": [
     {"tipo": "rectangulo", "caja": [0, 0, 52, 297], "color": "acento"},
     {"tipo": "imagen", "caja": [52, 0, 158, 168], "modo": "cubrir"},

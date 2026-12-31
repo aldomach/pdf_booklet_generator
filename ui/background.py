@@ -50,6 +50,7 @@ class Trabajos(QObject):
         super().__init__(parent)
         self.actuales = {}
         self.vivos = set()
+        self.cerrado = False
     
     def empezar(self, clave, texto, funcion, al_terminar, al_fallar=None, al_cancelar=None):
         """
@@ -58,6 +59,8 @@ class Trabajos(QObject):
                      No puede tocar la ventana
             al_terminar: Recibe lo que retorna la función
         """
+        if self.cerrado:
+            return  # La ventana se está yendo: no hay a quién mostrarle nada
         self.cancelar(clave)
         hilo = _Hilo(funcion, self)
         self.actuales[clave] = hilo
@@ -98,7 +101,8 @@ class Trabajos(QObject):
             self.actuales[clave].cancelar.set()
     
     def cerrar(self):
-        """Cancela todo y espera a que termine; para usar al cerrar la app"""
+        """Cancela todo, espera a que termine y no acepta más; para usar al cerrar la app"""
+        self.cerrado = True
         for hilo in list(self.vivos):
             hilo.cancelar.set()
         for hilo in list(self.vivos):

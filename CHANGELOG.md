@@ -10,6 +10,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Cada plantilla de tapa tiene sus letras, además de sus colores; un botón vuelve a ellas. Los libros guardados conservan las suyas
+- Cuatro paletas más: "Crema y verde agua", "Cuaderno azul", "Rojo cartel" y "Azul y amarillo"
+- La lista de diseños de tapa dice cuáles muestran todos los datos, y se avisa si el elegido deja alguno afuera
 - Vista "3D": el libro terminado, con sus medidas reales y el grosor de su lomo o de sus hojas. Se gira arrastrándolo
 - "Solo las tapas", en la ventana principal: imprimir o guardar tapa, contratapa y lomo sin crear el libro
 - El lomo se puede guardar en otro PDF, además de al final del mismo
@@ -66,6 +69,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Menú Ver: tema claro, oscuro o igual que Windows, con atajo Ctrl+T; se recuerda al reabrir (requiere PySide6 6.8 o superior)
 
 ### Corregido
+- Tapas: en "Cartel" el autor no se leía con ninguna paleta, y en "Imagen completa" la colección y la editorial se perdían sobre la foto
+- "Tomar colores de la imagen" podía dar un color de acento que no se leía
 - Las vistas usaban mucha memoria con libros largos: en uno de 240 páginas en calidad Alta, de unos 2,1 GB a 0,65 GB
 - Al abrir los datos del libro, su imagen se cargaba pero no se veía: ninguna cara quedaba usando la plantilla
 - Los datos del libro se perdían al aceptar si ninguna cara usaba una plantilla

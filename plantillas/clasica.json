@@ -2,6 +2,7 @@
   "nombre": "Clásica centrada",
   "orden": 1,
   "colores": {"color_fondo": "#f7f1e3", "color_texto": "#2b2b2b", "color_acento": "#8c2f2b"},
+  "fuentes": {"fuente_titulo": "Georgia", "fuente_texto": "Georgia"},
   "tapa": [
     {"tipo": "marco", "margen": 12, "grosor": 0.9, "color": "acento"},
     {"tipo": "marco", "margen": 14.5, "grosor": 0.3, "color": "acento"},

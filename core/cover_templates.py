@@ -28,6 +28,8 @@ PX_POR_PT = PUNTOS_POR_PULGADA / 72
 TEXTO_MINIMO_PT = 8
 
 COLORES = ("color_fondo", "color_texto", "color_acento")
+LETRAS = ("fuente_titulo", "fuente_texto")
+LETRA_COMUN = "Georgia"  # Para las plantillas que no definen las suyas
 CAMPOS = (
     "titulo", "subtitulo", "tomo", "autor", "colaboradores", "coleccion", "frase", "texto_contratapa", "biografia",
     "creditos", "editorial", "edicion", "lugar_fecha", "web", "precio", "qr", "isbn"
@@ -95,6 +97,9 @@ def _validar(plantilla):
     for color in COLORES:
         if not QColor(plantilla.get("colores", {}).get(color, "")).isValid():
             raise ValueError(f"{color} no es un color válido")
+    fuentes = plantilla.get("fuentes", {})
+    if not isinstance(fuentes, dict) or not all(clave in LETRAS and isinstance(f, str) for clave, f in fuentes.items()):
+        raise ValueError("fuentes lleva fuente_titulo y fuente_texto")
     for cara in ("tapa", "contratapa", "lomo"):
         for elemento in plantilla.get(cara, []):
             tipo = elemento.get("tipo")
@@ -127,7 +132,7 @@ def completar_datos(datos=None):
     """Completa los datos faltantes; si la plantilla ya no existe, usa la primera"""
     completos = {
         "plantilla": None, "ajuste_imagen": {}, **{clave: None for clave in IMAGENES},
-        "fuente_titulo": "Georgia", "fuente_texto": "Georgia", "tamano_texto": 20,
+        "tamano_texto": 20,
         **{campo: "" for campo in CAMPOS}, **(datos or {})
     }
     if completos["plantilla"] not in PLANTILLAS:
@@ -135,7 +140,12 @@ def completar_datos(datos=None):
     plantilla = PLANTILLAS.get(completos["plantilla"], {})
     iniciales = plantilla.get("colores", dict(zip(COLORES, ("#ffffff", "#000000", "#000000"))))
     lugares = {**LUGARES_INICIALES, **completos.get("lugares", {})}
-    return {**iniciales, **completos, "lugares": lugares}
+    return {**iniciales, **letras_de(completos["plantilla"]), **completos, "lugares": lugares}
+
+
+def letras_de(plantilla):
+    """Las letras con que se diseñó una plantilla"""
+    return {**dict.fromkeys(LETRAS, LETRA_COMUN), **PLANTILLAS.get(plantilla, {}).get("fuentes", {})}
 
 
 def _campos_de(texto):
@@ -161,6 +171,12 @@ def lugares_posibles(plantilla):
             for dato in datos_de_elemento(elemento):
                 posibles[dato].add(cara)
     return posibles
+
+
+def datos_sin_lugar(datos):
+    """Los que el usuario completó y la plantilla elegida no muestra en ninguna cara"""
+    d = completar_datos(datos)
+    return [dato for dato, caras in lugares_posibles(d["plantilla"]).items() if not caras and (d[dato] or "").strip()]
 
 
 def imagenes_en_uso(datos, cara):
@@ -473,6 +489,12 @@ def _texto(p, e, d, color, un_renglon=False):
         return tamano, False
     
     p.save()
+    if e.get("respaldo"):
+        # Sobre una foto no se sabe qué color hay: se apoya en el fondo del diseño
+        aire = 2.5 * PX_POR_MM
+        respaldo = QColor(d["color_fondo"])
+        respaldo.setAlphaF(e["respaldo"])
+        p.fillRect(ocupado.adjusted(-aire, -aire / 2, aire, aire / 2), respaldo)
     p.setClipRect(rect)
     p.setFont(fuente)
     p.setPen(color)
@@ -509,6 +531,22 @@ def abrir_imagen(ruta):
     return _abrir_imagen(ruta, os.path.getmtime(ruta))
 
 
+CONTRASTE_MINIMO = 4.5  # Lo recomendado para que un texto común se lea sin esfuerzo
+
+
+def contraste(uno, otro):
+    """Cuánto se distinguen dos colores: de 1 (iguales) a 21 (negro y blanco), como lo mide WCAG"""
+    def luz(color):
+        partes = [
+            v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+            for v in (color.redF(), color.greenF(), color.blueF())
+        ]
+        return 0.2126 * partes[0] + 0.7152 * partes[1] + 0.0722 * partes[2]
+    
+    oscura, clara = sorted((luz(QColor(uno)), luz(QColor(otro))))
+    return (clara + 0.05) / (oscura + 0.05)
+
+
 def colores_de_imagen(ruta):
     """
     Elige una combinación legible con los colores de una imagen.
@@ -530,7 +568,12 @@ def colores_de_imagen(ruta):
     fondo = QColor.fromHsl(max(0, fondo.hslHue()), min(110, fondo.hslSaturation()), 40 if oscuro else 235)
     # Acento: el más vivo, con un brillo que se vea sobre ese fondo
     vivo = max(colores, key=lambda c: c.hslSaturation() * (1 - abs(c.lightness() - 128) / 128))
-    acento = QColor.fromHsl(max(0, vivo.hslHue()), max(120, vivo.hslSaturation()), 165 if oscuro else 90)
+    brillo = 165 if oscuro else 90
+    acento = QColor.fromHsl(max(0, vivo.hslHue()), max(120, vivo.hslSaturation()), brillo)
+    # Con el mismo brillo, un amarillo se ve mucho más claro que un azul
+    while contraste(acento, fondo) < CONTRASTE_MINIMO and 20 < brillo < 240:
+        brillo += 5 if oscuro else -5
+        acento.setHsl(max(0, vivo.hslHue()), max(120, vivo.hslSaturation()), brillo)
     return dict(zip(COLORES, (fondo.name(), "#ffffff" if oscuro else "#1c1c1c", acento.name())))
 
 

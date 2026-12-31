@@ -2,6 +2,7 @@
   "nombre": "Foto y miniaturas",
   "orden": 4,
   "colores": {"color_fondo": "#fbfaf7", "color_texto": "#222222", "color_acento": "#3a6b7e"},
+  "fuentes": {"fuente_titulo": "Constantia", "fuente_texto": "Constantia"},
   "tapa": [
     {"tipo": "imagen", "caja": [0, 0, 210, 185], "modo": "cubrir"},
     {"tipo": "rectangulo", "caja": [0, 185, 210, 2], "color": "acento"},

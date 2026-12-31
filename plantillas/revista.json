@@ -1,7 +1,8 @@
 {
-  "nombre": "Revista: todos los datos",
+  "nombre": "Revista",
   "orden": 7,
   "colores": {"color_fondo": "#fdfcf8", "color_texto": "#1b1b1b", "color_acento": "#b3261e"},
+  "fuentes": {"fuente_titulo": "Cambria", "fuente_texto": "Calibri"},
   "tapa": [
     {"tipo": "rectangulo", "caja": [0, 0, 210, 16], "color": "acento"},
     {"tipo": "texto", "campo": "coleccion", "caja": [14, 2, 120, 12], "tamano": 15, "alinear": "izquierda medio", "color": "fondo", "negrita": true},

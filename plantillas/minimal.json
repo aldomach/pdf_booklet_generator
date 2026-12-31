@@ -2,6 +2,7 @@
   "nombre": "Minimal tipográfica",
   "orden": 3,
   "colores": {"color_fondo": "#ffffff", "color_texto": "#111111", "color_acento": "#d62828"},
+  "fuentes": {"fuente_titulo": "Segoe UI", "fuente_texto": "Segoe UI"},
   "tapa": [
     {"tipo": "texto", "campo": "titulo", "caja": [20, 30, 170, 120], "tamano": 72, "alinear": "izquierda abajo", "negrita": true},
     {"tipo": "rectangulo", "caja": [20, 158, 45, 4], "color": "acento"},

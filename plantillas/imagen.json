@@ -2,16 +2,17 @@
   "nombre": "Imagen completa con franja",
   "orden": 2,
   "colores": {"color_fondo": "#14213d", "color_texto": "#ffffff", "color_acento": "#fca311"},
+  "fuentes": {"fuente_titulo": "Franklin Gothic Medium", "fuente_texto": "Segoe UI"},
   "tapa": [
     {"tipo": "imagen", "caja": [0, 0, 210, 297], "modo": "cubrir"},
-    {"tipo": "rectangulo", "caja": [0, 180, 210, 85], "color": "fondo", "opacidad": 0.82},
+    {"tipo": "rectangulo", "caja": [0, 180, 210, 85], "color": "fondo", "opacidad": 0.9},
     {"tipo": "rectangulo", "caja": [0, 180, 210, 2], "color": "acento"},
-    {"tipo": "texto", "campo": "titulo", "caja": [18, 188, 174, 40], "tamano": 44, "alinear": "izquierda medio", "negrita": true},
+    {"tipo": "texto", "campo": "titulo", "caja": [18, 188, 174, 40], "tamano": 44, "alinear": "izquierda medio"},
     {"tipo": "texto", "campos": ["subtitulo", "tomo"], "caja": [18, 230, 174, 14], "tamano": 18, "alinear": "izquierda medio"},
     {"tipo": "texto", "campo": "autor", "caja": [18, 247, 174, 12], "tamano": 18, "color": "acento", "alinear": "izquierda medio", "negrita": true},
-    {"tipo": "texto", "campo": "coleccion", "caja": [18, 12, 174, 12], "tamano": 16, "alinear": "izquierda medio"},
+    {"tipo": "texto", "campo": "coleccion", "caja": [18, 12, 174, 12], "tamano": 16, "alinear": "izquierda medio", "respaldo": 0.9},
     {"tipo": "texto", "campo": "colaboradores", "caja": [18, 257.5, 174, 7], "tamano": 12, "alinear": "izquierda medio"},
-    {"tipo": "texto", "campo": "editorial", "caja": [18, 275, 174, 10], "tamano": 14, "alinear": "izquierda medio"}
+    {"tipo": "texto", "campo": "editorial", "caja": [18, 275, 174, 10], "tamano": 14, "alinear": "izquierda medio", "respaldo": 0.9}
   ],
   "contratapa": [
     {"tipo": "imagen", "caja": [0, 0, 210, 297], "modo": "cubrir"},
