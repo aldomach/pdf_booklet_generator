@@ -39,6 +39,7 @@ from ui.dialogs.pattern_dialog import PatternDialog
 from ui.dialogs.modules_dialog import ModulesDialog, elegir_archivo_a_insertar, paginas_de_modulo
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
 from ui.viewers import ReadingWindow
+from ui.widgets.custom_widgets import ColumnaDesplazable
 from ui.viewers.sheet_viewer import comprimir_hoja
 from ui.widgets import (
     PDFSection, BookletSection, OutputSection,
@@ -54,6 +55,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Generador de Booklet PDF")
         
         # Estado de la aplicación
+        self.lectura = None  # ReadingWindow, mientras está abierta
         self.file_path = ""
         self.blank_insertion_config = BlankInsertionConfig()
         self.page_numbering_config = PageNumberingConfig()
@@ -74,8 +76,6 @@ class MainWindow(QMainWindow):
         self.calidad = preferencias.abrir().value("calidad_vista", "normal")
         if self.calidad not in CALIDADES:
             self.calidad = "normal"
-        
-        self.lectura = None  # ReadingWindow, mientras está abierta
         
         # Cambios de páginas que se pueden deshacer: (nombre, cómo estaba antes)
         self.hechos, self.deshechos = [], []
@@ -101,6 +101,9 @@ class MainWindow(QMainWindow):
     def init_ui(self):
         """Inicializa la interfaz: de arriba a abajo, en el orden en que se usa"""
         self.dos_columnas = None
+        self.columna = ColumnaDesplazable()
+        self.columna.paneles.setSpacing(10)
+        self.columna.paneles.addStretch()
         self.grilla = grid_layout = QGridLayout()
         grid_layout.setHorizontalSpacing(10)
         grid_layout.setVerticalSpacing(10)
@@ -168,7 +171,8 @@ class MainWindow(QMainWindow):
     # Disposición según el ancho de la ventana
     def ancho_dos_columnas(self):
         """Desde qué ancho entran los controles a la izquierda y la vista previa a la derecha"""
-        return self.booklet_section.minimumSizeHint().width() + self.preview_section.minimumSizeHint().width() + 60
+        # A la vista le alcanza con dos tercios de lo que piden sus barras: las parte en dos renglones
+        return self.booklet_section.minimumSizeHint().width() + round(self.preview_section.ancho_barras * 0.65) + 70
     
     def acomodar_paneles(self, ancho):
         """
@@ -176,26 +180,41 @@ class MainWindow(QMainWindow):
         Ancha: todos esos en una columna, y la vista previa a la derecha, a todo lo alto.
         """
         dos_columnas = ancho >= self.ancho_dos_columnas()
-        if dos_columnas == self.dos_columnas:
+        cambio, self.dos_columnas = dos_columnas != self.dos_columnas, dos_columnas
+        if cambio:
+            for seccion in (self.pdf_section, self.output_section):
+                seccion.set_angosta(dos_columnas)
+        if not self.lectura:
+            # Lo que mide la columna, contado por sus paneles: ella todavía puede no tenerlos
+            columna = max(panel.minimumSizeHint().width() for panel in (
+                self.pdf_section, self.pages_section, self.booklet_section, self.output_section
+            )) + 30 if dos_columnas else 0
+            self.preview_section.set_ancho(ancho - columna - 20 if ancho else self.preview_section.ancho_barras)
+        if not cambio:
             return
-        self.dos_columnas = dos_columnas
-        for seccion in (self.pdf_section, self.output_section):
-            seccion.set_angosta(dos_columnas)
-        paneles = (self.pdf_section, self.pages_section, self.booklet_section, self.output_section, self.preview_section)
-        lugares = (
-            ((0, 0, 1, 1), (1, 0, 1, 1), (2, 0, 1, 1), (3, 0, 1, 1), (0, 1, 5, 1)) if dos_columnas
-            else ((0, 0, 1, 2), (1, 0, 1, 1), (1, 1, 1, 1), (2, 0, 1, 2), (3, 0, 1, 2))
-        )
-        for panel, lugar in zip(paneles, lugares):
+        controles = (self.pdf_section, self.pages_section, self.booklet_section)
+        self.columna.setVisible(dos_columnas)
+        for panel in (self.output_section, self.preview_section):
             self.grilla.removeWidget(panel)
-            self.grilla.addWidget(panel, *lugar)
+        if dos_columnas:
+            for i, panel in enumerate(controles):
+                self.columna.paneles.insertWidget(i, panel)
+            # "Crear PDF" queda afuera de lo que se desplaza: su botón tiene que estar siempre a la vista
+            self.grilla.addWidget(self.columna, 0, 0)
+            self.grilla.addWidget(self.output_section, 1, 0)
+            self.grilla.addWidget(self.preview_section, 0, 1, 3, 1)
+        else:
+            self.grilla.removeWidget(self.columna)
+            for panel, lugar in zip(controles, ((0, 0, 1, 2), (1, 0, 1, 1), (1, 1, 1, 1))):
+                self.grilla.addWidget(panel, *lugar)
+            self.grilla.addWidget(self.output_section, 2, 0, 1, 2)
+            self.grilla.addWidget(self.preview_section, 3, 0, 1, 2)
         for columna, peso in enumerate((0, 1) if dos_columnas else (1, 1)):
             self.grilla.setColumnStretch(columna, peso)
-        # Lo que sobra de alto: a la vista previa, o debajo de la columna de controles
-        for fila in range(5):
-            self.grilla.setRowStretch(fila, int(fila == (4 if dos_columnas else 3)))
+        for fila in range(4):
+            self.grilla.setRowStretch(fila, int(fila == (2 if dos_columnas else 3)))
         # Con dos columnas el contenido pide mucho ancho, y no dejaría achicar la ventana para volver
-        self.setMinimumWidth(self.preview_section.minimumSizeHint().width() + 60 if dos_columnas else 0)
+        self.setMinimumWidth(self.preview_section.ancho_barras + 30 if dos_columnas else 0)
     
     def resizeEvent(self, evento):
         self.acomodar_paneles(evento.size().width())
@@ -561,6 +580,7 @@ class MainWindow(QMainWindow):
     
     def on_lectura_cerrada(self):
         self.lectura = None
+        self.acomodar_paneles(self.width())  # Sus barras quedaron para la ventana grande
     
     def tapas_para_vista(self):
         """Tapas y lomo como se van a ver por fuera (ver AdvancedViewer.set_tapas), o None"""

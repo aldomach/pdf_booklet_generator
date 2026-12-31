@@ -3,7 +3,7 @@ import io
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QScrollArea, QGridLayout, QLabel, 
     QHBoxLayout, QRadioButton, QButtonGroup,
-    QSpinBox, QGroupBox, QPushButton
+    QSpinBox, QGroupBox, QPushButton, QBoxLayout
 )
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
@@ -48,7 +48,10 @@ class SheetViewer(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         
         # Barra de herramientas con opciones de visualización
+        # Dos mitades: al lado, o una debajo de la otra (ver set_angosta)
+        self.barra = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         controls_layout = QHBoxLayout()
+        self.barra.addLayout(controls_layout)
         
         # Grupo de Modo de Vista
         grp_mode = QGroupBox("Modo de Vista")
@@ -89,6 +92,10 @@ class SheetViewer(QWidget):
         
         controls_layout.addWidget(grp_pages)
         
+        controls_layout.addStretch()
+        controls_layout = QHBoxLayout()
+        self.barra.addLayout(controls_layout, 1)
+        
         # Botón Actualizar
         self.btn_update = QPushButton("Actualizar Vista")
         self.btn_update.clicked.connect(self.on_update_clicked)
@@ -118,7 +125,7 @@ class SheetViewer(QWidget):
         
         controls_layout.addStretch()
         
-        layout.addLayout(controls_layout)
+        layout.addLayout(self.barra)
         
         # Scroll Area
         self.scroll_area = QScrollArea()
@@ -131,9 +138,14 @@ class SheetViewer(QWidget):
         self.grid_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         
         self.scroll_area.setWidget(self.content_widget)
-        layout.addWidget(self.scroll_area)
+        layout.addWidget(self.scroll_area, 1)
         
         self.setLayout(layout)
+    
+    def set_angosta(self, angosta):
+        """Pone los controles en dos renglones, para que entren en una columna"""
+        self.barra.setDirection(QBoxLayout.Direction.TopToBottom if angosta else QBoxLayout.Direction.LeftToRight)
+    
     def on_zoom_changed(self, value):
         self.zoom_level = value / 100.0
         self.lbl_zoom_val.setText(f"{value}%")

@@ -1,5 +1,5 @@
-from PySide6.QtWidgets import QSlider
-from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QImage, QPixmap
 
 from core.image_transform_utils import aplanar
@@ -37,6 +37,33 @@ def resaltar_pestanas(pestanas):
 def permitir_maximizar(dialogo):
     """Agrega el botón de maximizar, que las ventanas de diálogo no traen"""
     dialogo.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+
+
+class ColumnaDesplazable(QScrollArea):
+    """Columna de paneles que ocupa solo su ancho, y se desplaza si no entra a lo alto"""
+    
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWidgetResizable(True)
+        self.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Maximum)
+        contenido = QWidget()
+        self.paneles = QVBoxLayout(contenido)
+        self.paneles.setContentsMargins(0, 0, 0, 0)
+        self.setWidget(contenido)
+    
+    def minimumSizeHint(self):
+        barra = self.verticalScrollBar().sizeHint().width()
+        return QSize(self.widget().minimumSizeHint().width() + barra + 4, 200)
+    
+    def sizeHint(self):
+        return QSize(self.minimumSizeHint().width(), self.widget().sizeHint().height())
+    
+    def eventFilter(self, objeto, evento):
+        if evento.type() == QEvent.Type.LayoutRequest:
+            self.updateGeometry()  # Un panel cambió: puede necesitar otro ancho
+        return super().eventFilter(objeto, evento)
 
 
 def pil_a_pixmap(imagen):

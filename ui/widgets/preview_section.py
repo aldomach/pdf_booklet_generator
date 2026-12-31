@@ -104,6 +104,12 @@ class PreviewSection(QGroupBox):
         
         self.setLayout(layout)
         self.habilitada = True
+        self.ancho_barras = self.minimumSizeHint().width() + 20  # Con los botones en un solo renglón
+    
+    def set_ancho(self, ancho):
+        """Acomoda las barras de botones al ancho que va a tener la vista previa"""
+        for visor in (self.viewer, self.sheet_viewer):
+            visor.set_angosta(ancho < self.ancho_barras)
     
     # Modo lectura
     def prestar(self, layout, boton):

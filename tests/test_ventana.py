@@ -13,7 +13,7 @@ from core.image_transform_utils import SIN_AJUSTES, ajuste_de, limpiar_ajuste
 from tests.ayudas import app, carpeta_temporal, crear_pdf, esperar, usar_preferencias_en
 from PIL import Image
 from pypdf import PdfReader
-from PySide6.QtCore import QStandardPaths
+from PySide6.QtCore import QPoint, QRect, QStandardPaths, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 import ui.main_window as modulo
@@ -1434,12 +1434,12 @@ class TestMemoriaYVentanas(PruebaVentana):
 
 
 class TestDisposicion(PruebaVentana):
-    def lugares(self, ancho, alto=850):
+    def lugares(self, ancho, alto=950):
         v = self.ventana
         v.resize(ancho, alto)
         app.processEvents()
         app.processEvents()
-        return [p.geometry() for p in (
+        return [QRect(p.mapTo(v, QPoint(0, 0)), p.size()) for p in (
             v.pdf_section, v.pages_section, v.booklet_section, v.output_section, v.preview_section
         )]
     
@@ -1457,7 +1457,7 @@ class TestDisposicion(PruebaVentana):
                 self.assertLess(arriba.bottom(), abajo.top())
                 self.assertEqual(arriba.left(), abajo.left())
             self.assertGreater(vista.left(), crear.right())
-            self.assertEqual(vista.top(), pdf.top())
+            self.assertAlmostEqual(vista.top(), pdf.top(), delta=2)
             self.assertGreater(vista.bottom(), crear.bottom() - 1)
             self.assertGreater(vista.width(), crear.width())
             
@@ -1467,6 +1467,33 @@ class TestDisposicion(PruebaVentana):
             self.assertLess(crear.bottom(), vista.top())
             for ancho_completo in (pdf, crear, vista):
                 self.assertEqual((ancho_completo.left(), ancho_completo.right()), (paginas.left(), opciones.right()))
+    
+    def test_en_una_pantalla_baja_generar_queda_a_la_vista(self):
+        v = self.ventana
+        v.pages_section.set_covers_enabled(True)
+        v.show()
+        self.lugares(v.ancho_dos_columnas() + 20)
+        crear = self.lugares(v.ancho_dos_columnas() + 20, 560)[3]
+        self.assertTrue(v.rect().contains(crear))
+        self.assertGreater(v.columna.verticalScrollBar().maximum(), 0)  # Lo demás se desplaza
+    
+    def test_las_barras_de_la_vista(self):
+        """Se parten si falta lugar; en la ventana grande no, y al volver quedan como estaban"""
+        from PySide6.QtWidgets import QBoxLayout
+        v, seccion = self.ventana, self.ventana.preview_section
+        v.show()
+        partida = lambda: {b.barra.direction() for b in (seccion.viewer, seccion.sheet_viewer)} == {QBoxLayout.Direction.TopToBottom}
+        self.lugares(v.ancho_dos_columnas() + 5)
+        self.assertTrue(partida())
+        v.abrir_lectura()
+        v.lectura.setWindowState(v.lectura.windowState() & ~Qt.WindowState.WindowMaximized)
+        v.lectura.resize(seccion.ancho_barras + 50, 700)
+        app.processEvents()
+        self.assertFalse(partida())
+        v.lectura.close()
+        self.assertTrue(partida())
+        self.lugares(v.ancho_dos_columnas() + seccion.ancho_barras)
+        self.assertFalse(partida())
     
     def test_achicar_de_golpe_no_corta(self):
         v = self.ventana

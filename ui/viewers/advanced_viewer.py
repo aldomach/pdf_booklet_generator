@@ -4,7 +4,7 @@ Muestra el booklet final con tapa y contratapa siempre
 """
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame, 
-    QScrollArea, QMenu, QLineEdit
+    QScrollArea, QMenu, QLineEdit, QBoxLayout
 )
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
@@ -60,9 +60,13 @@ class AdvancedViewer(QWidget):
         toolbar_frame.setFixedHeight(45)  # Altura fija para evitar reorganización
         toolbar_frame.setStyleSheet("background-color: palette(window); border: 1px solid palette(mid);")
         
-        toolbar_layout = QHBoxLayout(toolbar_frame)
+        # Dos mitades: al lado, o una debajo de la otra (ver set_angosta)
+        self.barra = QBoxLayout(QBoxLayout.Direction.LeftToRight, toolbar_frame)
+        self.barra.setSpacing(5)
+        self.barra.setContentsMargins(5, 5, 5, 5)
+        toolbar_layout = QHBoxLayout()
         toolbar_layout.setSpacing(8)
-        toolbar_layout.setContentsMargins(5, 5, 5, 5)
+        self.barra.addLayout(toolbar_layout)
         
       # ============================================================
         # CONTROLES DE ZOOM - HORIZONTAL
@@ -149,6 +153,10 @@ class AdvancedViewer(QWidget):
         self.campo_ir.setStyleSheet("font-size: 9pt;")
         self.campo_ir.returnPressed.connect(self.on_ir_a)
         toolbar_layout.addWidget(self.campo_ir)
+        toolbar_layout.addStretch()
+        toolbar_layout = QHBoxLayout()
+        toolbar_layout.setSpacing(8)
+        self.barra.addLayout(toolbar_layout, 1)
         
         toolbar_layout.addStretch(1)
         
@@ -184,7 +192,7 @@ class AdvancedViewer(QWidget):
         self.btn_editar.setMenu(self.menu_editar)
         toolbar_layout.addWidget(self.btn_editar)
         
-        self.toolbar_frame, self.toolbar_layout = toolbar_frame, toolbar_layout
+        self.toolbar_frame = toolbar_frame
         layout.addWidget(toolbar_frame)
         
         # Páginas a la vista
@@ -196,6 +204,11 @@ class AdvancedViewer(QWidget):
         for control in (*toolbar_frame.findChildren(QPushButton), self.slider_zoom):
             control.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setLayout(layout)
+    
+    def set_angosta(self, angosta):
+        """Pone los botones en dos renglones, para que entren en una columna"""
+        self.barra.setDirection(QBoxLayout.Direction.TopToBottom if angosta else QBoxLayout.Direction.LeftToRight)
+        self.toolbar_frame.setFixedHeight(80 if angosta else 45)
     
     def crear_area_libro(self):
         """Crea el lugar donde se ven las dos páginas"""

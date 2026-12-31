@@ -51,6 +51,11 @@ class ReadingWindow(QWidget):
         else:
             self.close()
     
+    def resizeEvent(self, evento):
+        if self.seccion:
+            self.seccion.set_ancho(evento.size().width())
+        super().resizeEvent(evento)
+    
     def closeEvent(self, evento):
         if self.seccion:
             self.seccion.recuperar(self.btn_pantalla)
