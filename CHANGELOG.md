@@ -10,6 +10,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- Las dos "Etiqueta de cuaderno" muestran la biografía con la foto del autor, y usan Arial
 - Tres diseños de tapa están también en el código: si se pierden o se dañan los archivos de `plantillas/`, igual se puede hacer una tapa
 - Instrucciones para imprimir, cortar, apilar, doblar y unir el libro elegido, con dibujos: botón "?", menú Ayuda o F1
 - Diseño de tapa "Etiqueta de cuaderno, fondo blanco": como el otro, pero casi sin gastar tinta
