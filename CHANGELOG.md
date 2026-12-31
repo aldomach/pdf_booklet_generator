@@ -9,7 +9,12 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar]
 
+---
+
+## [2.0.0] - 2026-12-31
+
 ### Agregado
+- La versión se ve en "Ayuda > Acerca de"
 - Ícono de modo lectura arriba a la derecha de la vista, en "Páginas del Libro" y en "Vista de Impresión"; ya en el modo lectura, íconos para volver a la ventana principal y para entrar o salir de pantalla completa
 - Las listas de imágenes de tapa muestran siempre todo, también la que está en uso y la de internet ya descargada
 - La imagen y la foto del autor también se eligen desde Tapa, Contratapa y Lomo, con una casilla para mostrarlas en esa cara

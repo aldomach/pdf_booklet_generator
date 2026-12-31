@@ -35,5 +35,6 @@ Fecha: 2026-12-31 | Rama: `main` | Punto de retorno: tag `retorno-2026-12-29`
 - **Imágenes de tapa encajadas (2026-12-31):** `imagen_entera` en los datos del libro; los guardados antes no la tienen y siguen igual. Probado, sin validar. Subido a `main`.
 - **Imágenes en cada cara (2026-12-31):** en `insertion_dialog.py`, `opciones_imagen(destino)` arma la lista de toda imagen; un destino es `imagen`, `foto_autor` o una cara. En las pestañas va primero la imagen, después lo compartido y al final lo propio. Probado, sin validar ni subir.
 - **Íconos de modo lectura (2026-12-31):** `BotonFlotante` (`custom_widgets.py`), en las dos vistas; `PreviewSection.mostrar_iconos` elige cuáles van según si se está leyendo. Probado, sin validar ni subir.
+- **Versión 2.0.0 (2026-12-31):** en `VERSION` (`main_window.py`), CHANGELOG y README, con capturas en `docs/`. Subida a `main` con OK del usuario. Pendientes: IDE-073 e IDE-074 (acordar antes de hacerla).
 - **Próxima acción:** el usuario prueba lo nuevo, sobre todo «Texto nítido» en papel, y contesta las preguntas de MASTER.
 - **Volver atrás:** guardar o descartar lo pendiente con OK del usuario y crear una rama desde el tag: `git switch -c recuperar retorno-2026-12-29`.

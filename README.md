@@ -2,7 +2,9 @@
 
 Aplicación de escritorio que convierte un PDF en un librito listo para imprimir en hojas A4, A3, carta u oficio, cortar y doblar.
 
-Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
+Versión 2.0.0 · Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
+
+![Ventana principal con un libro abierto](docs/principal.png)
 
 ## Qué hace
 
@@ -17,6 +19,10 @@ Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 - **Buscar el libro en internet:** trae título, autor, sinopsis, editorial, ISBN, tapas y más desde Open Library, y la biografía y foto del autor desde Wikipedia. Cada cara se crea con plantilla o usa la imagen completa.
 
 El PDF original nunca se modifica.
+
+| Las hojas, como se imprimen | Tapa, contratapa y lomo |
+|---|---|
+| ![Vista de impresión](docs/hojas.png) | ![Ventana de tapas](docs/tapas.png) |
 
 ## Instalación
 
@@ -91,12 +97,19 @@ Cada plantilla es un archivo en la carpeta `plantillas/`. El formato está en [p
 
 | Atajo | Acción |
 |---|---|
+| Ctrl+N | Nuevo: empezar de cero |
 | Ctrl+O | Abrir PDF |
 | Ctrl+G | Generar |
-| Ctrl+Mayús+G | Generar y sobrescribir |
+| Ctrl+Shift+G | Generar y sobrescribir |
 | Ctrl+Shift+O | Abrir un proyecto o una configuración |
 | Ctrl+S | Guardar proyecto |
+| Ctrl+Shift+S | Guardar proyecto con otro nombre |
+| Ctrl+Z / Ctrl+Y | Deshacer y rehacer cambios de páginas |
+| F1 | Cómo imprimir y armar el libro |
+| F5 | Actualizar la vista |
+| F11 | Modo lectura; ahí dentro, pantalla completa |
 | Ctrl+T | Cambiar entre tema claro y oscuro |
+| Ctrl+Q | Salir |
 
 ## Problemas comunes
 

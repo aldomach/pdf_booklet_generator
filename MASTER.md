@@ -45,8 +45,8 @@ Lo que figure en INBOX sin aprobar.
 - 2026-12-29: los datos del libro se cargan una sola vez para tapa, contratapa y lomo (elegido por el usuario).
 
 - 2026-12-30: la ubicación de las páginas en A6, A7 y A8 la decide el agente (elegido por el usuario; la anterior venía de una fórmula hecha con ChatGPT).
+- 2026-12-31: el formato inicial es hoja A4 doblada a la mitad, o sea libro A5 (elegido por el usuario).
 
 ## Preguntas pendientes
 - ¿«Texto nítido» activado por defecto? Hoy viene apagado hasta que el usuario lo pruebe en papel.
-- ¿Formato inicial A6 con 4 hojas, como piden las notas, o A5 como hoy?
 - El PDF para gráfica son páginas sueltas, que es lo más común. ¿Tu gráfica las pide así o ya armadas en pliegos?

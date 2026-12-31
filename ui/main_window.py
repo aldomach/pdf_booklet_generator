@@ -50,6 +50,7 @@ from ui.widgets import (
 
 
 TITULO = "Generador de Booklet PDF"
+VERSION = "2.0.0"  # La misma que en CHANGELOG.md
 
 
 class MainWindow(QMainWindow):
@@ -1145,7 +1146,7 @@ class MainWindow(QMainWindow):
         """Muestra el diálogo Acerca de"""
         QMessageBox.information(
             self, "Acerca de",
-            "Generador de Booklet PDF\nWeb del autor: https://www.aldo.net.ar"
+            f"{TITULO}\nVersión {VERSION}\nWeb del autor: https://www.aldo.net.ar"
         )
 
     # Control de vista previa
