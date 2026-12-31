@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QTransform
 
+from . import plantillas_basicas
 from .barcodes import dibujar_isbn, dibujar_qr
 from .formatos import MEDIDA_A4
 from .image_transform_utils import ubicar_imagen
@@ -68,9 +69,12 @@ ERRORES_PLANTILLAS = []
 
 
 def cargar_plantillas():
-    """Lee la carpeta de plantillas. Las que tienen errores se saltean y se informan"""
+    """
+    Lee la carpeta de plantillas. Las que tienen errores se saltean y se informan. Las básicas están
+    siempre: si su archivo falta o tiene errores, se usa la copia del código.
+    """
     ERRORES_PLANTILLAS.clear()
-    encontradas = {}
+    encontradas = {clave: plantillas_basicas.leer(clave) for clave in plantillas_basicas.CLAVES}
     archivos = os.listdir(CARPETA_PLANTILLAS) if os.path.isdir(CARPETA_PLANTILLAS) else []
     for archivo in sorted(archivos):
         clave, extension = os.path.splitext(archivo)

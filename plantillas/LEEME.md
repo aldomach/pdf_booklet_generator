@@ -2,6 +2,8 @@
 
 Cada archivo `.json` de esta carpeta es una plantilla. Para agregar una, copiá un archivo existente, cambiale el nombre y editalo. Aparece al volver a abrir la ventana "Tapa y contratapa". Si tiene un error, la app la saltea y lo avisa en esa ventana.
 
+Tres (`clasica`, `imagen` y `minimal`) están además copiadas en el código, por si se pierden los archivos: borrarlas de acá no las saca de la lista, pero editarlas sí las cambia. Para quien programa: después de cambiarlas, correr `python -m core.plantillas_basicas`.
+
 - **nombre** y **orden:** cómo y en qué lugar aparece en la lista.
 - **colores:** los iniciales de `color_fondo`, `color_texto` y `color_acento`; se pueden cambiar en la ventana.
 - **fuentes** (opcional): las letras del diseño, `fuente_titulo` y `fuente_texto`. Si en una computadora no están instaladas, se usa una parecida.

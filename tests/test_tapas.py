@@ -11,7 +11,7 @@ from config import PageNumberingConfig
 from config.blank_insertion import BlankInsertionConfig
 from PySide6.QtGui import QColor, QPageSize
 from core.barcodes import CODIGO_G, CODIGO_L, barras_ean13, normalizar_isbn
-from core import cover_templates, pdf_to_images
+from core import cover_templates, pdf_to_images, plantillas_basicas
 from core.cover_sheet import (
     agregar_hoja_lomo, anchos_lomo, caras_listas, crear_pdf_caras, crear_pliego_tapa, hoja_para_cara, hojas_posibles
 )
@@ -138,8 +138,39 @@ class TestPlantillas(unittest.TestCase):
         shutil.copy(os.path.join(original, "clasica.json"), carpeta)
         cover_templates.CARPETA_PLANTILLAS = carpeta
         cover_templates.cargar_plantillas()
-        self.assertEqual(list(cover_templates.PLANTILLAS), ["mia", "clasica"])
+        self.assertEqual(list(cover_templates.PLANTILLAS), ["mia", "clasica", "imagen", "minimal"])
         self.assertEqual(len(cover_templates.ERRORES_PLANTILLAS), 2)
+    
+    def test_las_basicas_estan_siempre(self):
+        """Sin carpeta o con su archivo dañado se usa la copia del código; si el archivo sirve, vale ese"""
+        from ui.dialogs import BlankInsertionDialog
+        basicas, original = list(plantillas_basicas.CLAVES), cover_templates.CARPETA_PLANTILLAS
+        for clave in basicas:
+            with open(os.path.join(original, clave + ".json"), encoding="utf-8-sig") as archivo:
+                self.assertEqual(
+                    json.load(archivo), plantillas_basicas.leer(clave), "Correr: python -m core.plantillas_basicas"
+                )
+        self.addCleanup(cover_templates.cargar_plantillas)
+        self.addCleanup(setattr, cover_templates, "CARPETA_PLANTILLAS", original)
+        carpeta = carpeta_temporal(self)
+        cover_templates.CARPETA_PLANTILLAS = os.path.join(carpeta, "no existe")
+        cover_templates.cargar_plantillas()
+        self.assertEqual(list(cover_templates.PLANTILLAS), basicas)
+        self.assertEqual(cover_templates.ERRORES_PLANTILLAS, [])
+        # Un libro hecho con una que ya no está sigue teniendo tapa
+        datos = {"plantilla": "cartel", "titulo": "Uno"}
+        self.assertTrue(cover_templates.generar_cara(datos, "tapa").getbbox())
+        BlankInsertionDialog({"libro": datos, "tapa": {"origen": "plantilla", "plantilla": datos}})
+        
+        with open(os.path.join(carpeta, "clasica.json"), "w") as archivo:
+            archivo.write("{")
+        with open(os.path.join(carpeta, "minimal.json"), "w") as archivo:
+            json.dump({**plantillas_basicas.leer("minimal"), "nombre": "Cambiada"}, archivo)
+        cover_templates.CARPETA_PLANTILLAS = carpeta
+        cover_templates.cargar_plantillas()
+        self.assertEqual(cover_templates.PLANTILLAS["clasica"], plantillas_basicas.leer("clasica"))
+        self.assertEqual(cover_templates.PLANTILLAS["minimal"]["nombre"], "Cambiada")
+        self.assertEqual(len(cover_templates.ERRORES_PLANTILLAS), 1)
 
 
 class TestCodigos(unittest.TestCase):
