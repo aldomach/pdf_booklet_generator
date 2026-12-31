@@ -7,7 +7,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 ## Alcance actual (ya existe en la app)
 | ID | Requisito | Aceptación |
 |---|---|---|
-| RF-001 | Formatos A5, A6, A7 y A8 en hoja A4; A4, A5, A6 y A7 en hoja A3; medios a dieciseisavos en carta y oficio; apaisados en todas (aprobado 2026-12-30) | Las hojas dobladas quedan en orden de lectura |
+| RF-001 | Formatos A5, A6, A7 y A8 en hoja A4; A4, A5, A6 y A7 en hoja A3; medios a dieciseisavos en carta y oficio; apaisados en todas (aprobado 2026-12-30) | Las hojas dobladas quedan en orden de lectura. En los que se cortan, alcanza con cortar el cuadernillo entero, apilar las partes como se lee la hoja y doblar: sin ordenarlas ni darlas vuelta (2026-12-30) |
 | RF-002 | Relleno automático: el mínimo que permite el armado físico | Múltiplo de 4 en todos los formatos; las piezas sobrantes se descartan; contratapa siempre última. Las blancas que agrega el usuario no tienen límite ni cuentan para esta regla |
 | RF-003 | Excluir páginas | No aparecen en el libro; se eligen por texto, en miniaturas o desde el visor |
 | RF-004 | Insertar blancas o páginas de otros archivos, tapa y contratapa | Aparecen en la posición pedida, contada sobre el PDF original desde el inicio o desde el final |
@@ -42,6 +42,8 @@ Lo que figure en INBOX sin aprobar.
 - 2026-12-29: las páginas insertadas son como parte del PDF: cuentan y llevan número, salvo que el usuario destilde «Llevan número» (elegido por el usuario).
 - 2026-12-29: las posiciones se cuentan sobre el PDF original, o sobre lo que queda después de excluir, a elección. Por defecto, el original.
 - 2026-12-29: los datos del libro se cargan una sola vez para tapa, contratapa y lomo (elegido por el usuario).
+
+- 2026-12-30: la ubicación de las páginas en A6, A7 y A8 la decide el agente (elegido por el usuario; la anterior venía de una fórmula hecha con ChatGPT).
 
 ## Preguntas pendientes
 - ¿«Texto nítido» activado por defecto? Hoy viene apagado hasta que el usuario lo pruebe en papel.

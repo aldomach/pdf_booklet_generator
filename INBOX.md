@@ -1,6 +1,5 @@
 # Bandeja de ideas
-Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, ordenadas por prioridad sugerida. IDE-001 a IDE-070 ya se hicieron (ver CHANGELOG).
-
+Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, ordenadas por prioridad sugerida. IDE-001 a IDE-071 ya se hicieron (ver CHANGELOG).
 ## Anotaciones rápidas del usuario
 
 - 
@@ -8,4 +7,4 @@ Una idea registrada no autoriza ejecución. Todas en estado **propuesta**, orden
 ## Pendientes
 | ID | Idea |
 |---|---|
-| IDE-071 | Al cortar el montón (A6 de varias hojas, A7 y A8) las partes quedan desordenadas y hay que ordenarlas por número; en A7 y A8, la mitad además se da vuelta. Propuesta del agente: cambiar qué página va en cada lugar para que baste con cortar, apilar de arriba a abajo y doblar. Cambia la disposición de A7 y A8 que dio el usuario: la decide él |
+| IDE-072 | Diseño «Etiqueta de cuaderno»: ninguna paleta queda bien y gasta mucha tinta. Que use poca, o que vaya sobre fondo blanco |

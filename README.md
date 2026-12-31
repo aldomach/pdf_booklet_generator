@@ -62,7 +62,7 @@ El dibujo de "Opciones de Booklet" muestra los pasos del libro elegido, y el bot
 
 En A3 los pasos son los mismos y sale el libro del tamaño siguiente: la fila de A5 da un A4, la de A6 un A5, y así. En carta y oficio también: 1/2, 1/4, 1/8 y 1/16 se arman como A5, A6, A7 y A8. Los apaisados se cortan igual que A6 y A8, con la hoja acostada, y se voltean por el borde corto.
 
-Las piezas que salgan vacías se descartan. Las demás se ponen una dentro de otra, en orden.
+Se corta cada cuadernillo entero y se apilan las piezas como se lee la hoja (de izquierda a derecha y de arriba a abajo, la primera encima): así quedan en orden. Se doblan todas juntas, con la página 1 hacia afuera. Las piezas que salgan vacías se descartan.
 
 ### Elegir páginas
 

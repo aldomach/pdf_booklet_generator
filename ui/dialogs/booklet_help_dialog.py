@@ -36,7 +36,8 @@ class BookletHelpDialog(QDialog):
         nota = QLabel(
             f"<span style='color: {COLORES_LINEAS['corte']};'>┅ Corte</span>&nbsp;&nbsp;"
             f"<span style='color: {COLORES_LINEAS['doblez']};'>┅ Doblez</span>&nbsp;&nbsp; "
-            "Cada parte celeste se dobla y es un pedazo del libro. Se ponen una dentro de otra, en orden. "
+            "Se corta el cuadernillo entero y se apilan las partes como se lee la hoja: de izquierda a derecha y de "
+            "arriba a abajo, la primera encima. Así quedan en orden: se doblan todas juntas, con la página 1 hacia afuera. "
             "Imprimir al 100 %, sin ajustar a la página."
         )
         nota.setWordWrap(True)

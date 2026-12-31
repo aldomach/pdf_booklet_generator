@@ -110,6 +110,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Cambiado
 - La ventana principal se acomoda según su ancho: en una pantalla grande, los controles van a la izquierda y la vista previa a la derecha, a todo lo alto
+- Libros que se cortan (A6, A7, A8 y equivalentes): las páginas van en otro lugar de la hoja, para que al cortar y apilar las partes queden en orden. Antes había que ordenarlas por número y, en A7 y A8, dar vuelta la mitad. **No mezclar hojas impresas con una versión anterior**
 - La ventana de tapas se abre en "Datos del libro"
 - La pestaña elegida se pinta con el color de resalte, para distinguirla en cualquier pantalla
 - La numeración muestra por defecto solo el número, y no "número/total". Lo ya guardado no cambia

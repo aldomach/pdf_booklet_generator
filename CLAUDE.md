@@ -41,13 +41,13 @@ The classes are named after an older scheme. The first two are swapped relative 
 | Key in `ARMADOS` | Class | Pages per sheet | Book on A4 | Book on A3 |
 |---|---|---|---|---|
 | `A5` | `BookletA4` (landscape, folded) | 4 | A5 | A4 |
-| `A6` | `BookletA5` (cut in half, then folded) | 8 | A6 | A5 |
+| `A6` | `BookletA5` (cut in half, stacked, then folded) | 8 | A6 | A5 |
 | `A7` | `BookletA7` | 16 | A7 | A6 |
 | `A8` | `BookletA8` | 32 | A8 | A7 |
 
 `core/formatos.py` is the only source for sheets, book sizes, pattern labels and folding steps. `OpcionesLibro.formato` is the finished book size (use it for `ESCALA_FORMATO`, covers and print shop) and `OpcionesLibro.armado` is how the sheet is cut and folded (use it for `CLASES` and `PAGINAS_POR_HOJA`). They only match on A4. Page shape also depends on `formato`: `medida_cara` is the page in mm at A4 scale (210 x 297 for A sizes, other shapes for carta, oficio and "apaisado"), and `proporcion` must reach `apply_image_adjustments`, `ubicar` and `tamano_pagina`. Cover templates are designed on A4 and `_en_pagina` fits them. Armados ending in "H" reuse the A6 and A8 classes on a landscape sheet. Saved `tipo` is an index into the formats of the saved `hoja`.
 
-Each class has static `calcular_paginacion(total, base)` and `crear_pdf(...)` with the same positional signature. A7 and A8 use hard-coded position maps derived from `pstops` specs; A4 and A5 generate an imposition order. `solo_hoja` draws a single sheet (used by the preview). `crear_pdf` ignores `input_pdf`, and it may mutate both `pages` and `numbering_config.omit_last` when it has to pad, so pass copies.
+Each class has static `calcular_paginacion(total, base)` and `crear_pdf(...)` with the same positional signature. `BookletA4` generates its own order; the books that are cut (`BookletA5`, `A7`, `A8`) share `core/imposicion.py`, which places the pieces so that cutting a whole signature and stacking the piles in reading order leaves them sorted. `solo_hoja` draws a single sheet (used by the preview). `crear_pdf` ignores `input_pdf`, and it may mutate both `pages` and `numbering_config.omit_last` when it has to pad, so pass copies.
 
 ### Page pipeline (order matters)
 

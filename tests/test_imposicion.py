@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from tests.ayudas import carpeta_temporal, leer_pliegos, pagina_marcada
+from tests.ayudas import armar_cuadernillo, carpeta_temporal, leer_pliegos, pagina_marcada
 from config import PageNumberingConfig
 from core import pdf_to_images
 from core.booklet_builder import CLASES, PAGINAS_POR_HOJA, OpcionesLibro, comparar_patrones, contar_hojas, dibujar_hojas
@@ -95,6 +95,23 @@ class TestTodasLasHojas(unittest.TestCase):
                         cara = caras[0]
                         for x in (3, cara.width - 4):  # Sin franjas blancas a los costados
                             self.assertLess(min(cara.getpixel((x, cara.height // 2 - 9))), 200)
+    
+    def test_queda_en_orden_sin_ordenar(self):
+        """Cortar el cuadernillo entero, juntar los montones como se lee la hoja, y doblar"""
+        for hoja, formatos in (("a4", HOJAS_LIBRO["a4"].formatos), ("oficio", HOJAS_LIBRO["oficio"].formatos[1:3])):
+            for formato in formatos:
+                for firma in sorted({patrones(formato, hoja)[0][1], patrones(formato, hoja)[-1][1]}):
+                    for total in (firma, firma + 4, firma + firma // 8 * 4):  # El último, entero o por la mitad
+                        with self.subTest(formato=formato, firma=firma, total=total):
+                            opciones = OpcionesLibro(formato, firma, hoja=hoja, numeracion=PageNumberingConfig())
+                            salida = os.path.join(carpeta_temporal(self), "h.pdf")
+                            paginas = [pagina_marcada(i, proporcion(formato)) for i in range(1, total + 1)]
+                            dibujar_hojas(paginas, total, opciones, salida)
+                            caras = [cara.convert("RGB") for cara in pdf_to_images(salida, dpi=30)]
+                            leidas, por_cuadernillo = [], 2 * contar_hojas(firma, opciones.armado, firma)
+                            for i in range(0, len(caras), por_cuadernillo):
+                                leidas += armar_cuadernillo(caras[i:i + por_cuadernillo], opciones.armado)
+                            self.assertEqual(leidas, list(range(1, total + 1)))
     
     def test_nombres(self):
         self.assertEqual(nombre_libro("A5"), "Libro (A5) (14,8 × 21 cm)")

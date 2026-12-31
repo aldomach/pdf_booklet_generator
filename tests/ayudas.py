@@ -71,7 +71,7 @@ def pagina_marcada(numero, proporcion=99 / 70):
 
 
 # Piezas de cada hoja al cortarla: celdas (columna, fila) de las dos mitades que se doblan.
-# Las columnas y filas son del pliego visto de frente; "juntas" es hacia dónde está la otra mitad.
+# Van como se lee la hoja: así se juntan los montones. Las columnas y filas son del pliego visto de frente; "juntas" es hacia dónde está la otra mitad.
 def piezas(formato):
     formato = formato.rstrip("H")  # Con la hoja acostada se corta y se dobla igual
     if formato == "A5":
@@ -79,8 +79,8 @@ def piezas(formato):
     if formato == "A6":
         return (2, 2), [((0, f), (1, f)) for f in range(2)]
     if formato == "A7":
-        return (2, 4), [((c, f), (c, f + 1)) for c in range(2) for f in (0, 2)]
-    return (4, 4), [((c, f), (c + 1, f)) for c in (0, 2) for f in range(4)]
+        return (2, 4), [((c, f), (c, f + 1)) for f in (0, 2) for c in range(2)]
+    return (4, 4), [((c, f), (c + 1, f)) for f in range(4) for c in (0, 2)]
 
 
 def leer_celda(imagen, columnas, filas, columna, fila):
@@ -123,3 +123,24 @@ def leer_pliegos(caras, formato):
                 en_orden = hacia[0] * derecha[0] + hacia[1] * derecha[1] > 0
                 lados.append((primera, segunda) if en_orden else (segunda, primera))
     return lados
+
+
+def armar_cuadernillo(caras, formato):
+    """
+    Lo que hace una persona con las hojas de un cuadernillo, sin mirar los números: cortarlas todas
+    juntas, poner cada montón debajo del anterior como se lee la hoja, y doblar todo a la vez.
+    Retorna las páginas en el orden en que quedan.
+    """
+    hojas = []
+    for i in range(0, len(caras), 2):
+        lados = leer_pliegos(caras[i:i + 2], formato)
+        # Las piezas vacías se descartan; siempre son las últimas de la hoja
+        hojas.append(list(zip(lados[::2], lados[1::2])))
+    monton = [
+        hoja[lugar] for lugar in range(len(piezas(formato)[1])) for hoja in hojas if lugar < len(hoja)
+    ]
+    principio, final = [], []
+    for (izquierda, derecha), (izquierda_adentro, derecha_adentro) in monton:
+        principio += [derecha, izquierda_adentro]
+        final = [derecha_adentro, izquierda] + final
+    return principio + final
