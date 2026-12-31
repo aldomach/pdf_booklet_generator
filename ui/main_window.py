@@ -184,6 +184,10 @@ class MainWindow(QMainWindow):
         dos_columnas = ancho >= self.ancho_dos_columnas()
         cambio, self.dos_columnas = dos_columnas != self.dos_columnas, dos_columnas
         if cambio:
+            # Lo que van a pedir al volver a la disposición angosta, donde ocupan todo el ancho
+            minimo = max(self.preview_section.ancho_barras, *(
+                seccion.minimumSizeHint().width() for seccion in (self.pdf_section, self.output_section)
+            )) + 30
             for seccion in (self.pdf_section, self.output_section):
                 seccion.set_angosta(dos_columnas)
         if not self.lectura:
@@ -216,7 +220,7 @@ class MainWindow(QMainWindow):
         for fila in range(4):
             self.grilla.setRowStretch(fila, int(fila == (2 if dos_columnas else 3)))
         # Con dos columnas el contenido pide mucho ancho, y no dejaría achicar la ventana para volver
-        self.setMinimumWidth(self.preview_section.ancho_barras + 30 if dos_columnas else 0)
+        self.setMinimumWidth(minimo if dos_columnas else 0)
     
     def resizeEvent(self, evento):
         self.acomodar_paneles(evento.size().width())
