@@ -521,9 +521,9 @@ class MainWindow(QMainWindow):
                 self.on_exclusion_from_preview(pagina)
                 self.on_insercion_desde_vista({"pagina": pagina, "lado": "antes"}, False)
     
-    def on_insercion_desde_vista(self, lugar, con_archivo):
+    def on_insercion_desde_vista(self, lugar, con_archivo, cantidad=1):
         """Inserta páginas en un lugar del libro (ver AdvancedViewer.lugar_entre)"""
-        with self.cambio_de_paginas("insertar páginas"):
+        with self.cambio_de_paginas("insertar una hoja" if cantidad == 2 else "insertar páginas"):
             modulos, lado = self.blank_insertion_config.modules, lugar["lado"]
             vecino, donde = None, len(modulos)
             if "modulo" in lugar:
@@ -537,7 +537,7 @@ class MainWindow(QMainWindow):
                 # Pasar de la página del PDF a su lugar entre las que quedan
                 anteriores = [n for n in range(1, pagina + (lado == "despues")) if n not in self.excluidas()]
                 pagina, lado = (len(anteriores), "despues") if anteriores else (1, "antes")
-            modulo = {"cantidad": 1, "pagina": pagina, "lado": lado, "inversa": bool(vecino and vecino["inversa"])}
+            modulo = {"cantidad": cantidad, "pagina": pagina, "lado": lado, "inversa": bool(vecino and vecino["inversa"])}
             if con_archivo:
                 modulo["archivo"] = elegir_archivo_a_insertar(self.lectura or self)
                 if not modulo["archivo"]:

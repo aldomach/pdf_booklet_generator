@@ -208,6 +208,28 @@ class TestInsertarEnElLugar(PruebaVentana):
         clic(0.5)
         self.assertEqual(visor.menu_pagina.actions(), [])  # En 3D no hay páginas para editar
     
+    def test_hoja_en_blanco(self):
+        """Las dos páginas son el frente y el dorso de la misma hoja: la de la derecha y la que sigue"""
+        v = self.ventana
+        self.visor = visor = v.preview_section.viewer
+        v.pdf_section.abrir(self.pdf)
+        visor.ir_a_pagina(4)
+        elegir_en_menu(visor, "hoja en blanco (2 páginas) entre la 4 y la 5")
+        self.assertEqual(self.libro(), [1, 2, 3, 4, "-", "-", 5, 6])
+        elegir_en_menu(visor, "hoja en blanco (2 páginas) entre la 4 y la 5")  # Pegada a la anterior
+        self.assertEqual(self.libro(), [1, 2, 3, 4, "-", "-", "-", "-", 5, 6])
+        self.assertEqual(v.accion_deshacer.text(), "Deshacer: insertar una hoja")
+        v.accion_deshacer.trigger()
+        v.accion_deshacer.trigger()
+        self.assertEqual(self.libro(), [1, 2, 3, 4, 5, 6])
+        visor.go_first()
+        for lado in (None, "derecha"):
+            visor.armar_menu_editar(lado)
+            menu = visor.menu_pagina if lado else visor.menu_editar
+            self.assertEqual(sum("hoja en blanco" in a.text() for a in menu.actions()), 1)
+        elegir_en_menu(visor, "hoja en blanco (2 páginas) antes de la 1")
+        self.assertEqual(self.libro(), ["-", "-", 1, 2, 3, 4, 5, 6])
+    
     def test_no_parte_lo_de_un_archivo(self):
         v, visor = self.ventana, self.ventana.preview_section.viewer
         v.pdf_section.abrir(self.pdf)

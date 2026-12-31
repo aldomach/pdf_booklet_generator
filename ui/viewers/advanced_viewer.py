@@ -31,7 +31,7 @@ class AdvancedViewer(QWidget):
     page_exclusion_requested = Signal(int)  # page_number
     reemplazo_pedido = Signal(int)  # página del PDF que se cambia por una en blanco
     lectura_pedida = Signal()
-    insercion_pedida = Signal(object, bool)  # lugar (ver lugar_entre), de un archivo
+    insercion_pedida = Signal(object, bool, int)  # lugar (ver lugar_entre), de un archivo, cuántas si son blancas
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -506,8 +506,14 @@ class AdvancedViewer(QWidget):
             self.submenus.append(menu)
             for texto, lugar in lugares:
                 menu.addAction(texto + ("..." if con_archivo else "")).triggered.connect(
-                    lambda _, l=lugar, c=con_archivo: self.insercion_pedida.emit(l, c)
+                    lambda _, l=lugar, c=con_archivo: self.insercion_pedida.emit(l, c, 1)
                 )
+            if not con_archivo:
+                hoja = self.lugar_para_hoja()
+                if hoja:
+                    destino.addAction(f"Insertar una hoja en blanco (2 páginas) {hoja[0]}").triggered.connect(
+                        lambda _, l=hoja[1]: self.insercion_pedida.emit(l, False, 2)
+                    )
         destino.addSeparator()
         for lado, pagina_pdf in paginas.items():
             cual = "esta página" if solo else f"la de la {lado}"
@@ -543,6 +549,21 @@ class AdvancedViewer(QWidget):
         if solo and len(opciones) == 3:
             opciones = opciones[:2] if solo == "izquierda" else opciones[1:]
         return [(texto, lugar) for texto, lugar in opciones if lugar]
+    
+    def lugar_para_hoja(self):
+        """
+        Dónde agregar dos páginas que sean el frente y el dorso de una misma hoja: tiene que empezar
+        en una de la derecha. Retorna (texto, lugar), o None si acá no se puede
+        """
+        izquierda, derecha = self.current_left_page_num, self.current_right_page_num
+        if not (izquierda or derecha):
+            return None
+        lugar = self.lugar_entre(izquierda or 0)
+        if not lugar:
+            return None
+        if izquierda and derecha:
+            return f"entre la {izquierda} y la {derecha}", lugar
+        return (f"antes de la {derecha}" if derecha else f"después de la {izquierda}"), lugar
     
     def lugar_entre(self, numero):
         """
