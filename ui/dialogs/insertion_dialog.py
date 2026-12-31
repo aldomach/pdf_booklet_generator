@@ -6,7 +6,7 @@ import logging
 import os
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGridLayout, QGroupBox, QLabel, QLineEdit, QPlainTextEdit,
-    QPushButton, QCheckBox, QRadioButton, QComboBox, QFontComboBox, QSpinBox, QColorDialog,
+    QPushButton, QCheckBox, QRadioButton, QComboBox, QFontComboBox, QSpinBox, QColorDialog, QMenu,
     QDialogButtonBox, QDoubleSpinBox, QFileDialog, QMessageBox, QScrollArea, QSplitter, QTabBar, QWidget, QFrame
 )
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt, QTimer
@@ -463,7 +463,7 @@ class BlankInsertionDialog(QDialog):
         """Botones para elegir y quitar una imagen"""
         fila = QHBoxLayout()
         elegir, quitar = QPushButton(), QPushButton("Quitar")
-        elegir.clicked.connect(lambda: self.seleccionar_imagen(clave))
+        elegir.clicked.connect(lambda: self.on_elegir_imagen(clave))
         quitar.clicked.connect(lambda: self.set_imagen(None, clave))
         fila.addWidget(elegir, 1)
         fila.addWidget(quitar)
@@ -549,6 +549,9 @@ class BlankInsertionDialog(QDialog):
             archivo = self.datos[clave]
             elegir.setText(os.path.basename(archivo) if archivo else "Seleccionar...")
             quitar.setEnabled(bool(archivo))
+        self.botones_imagen["imagen"][0].setToolTip(
+            "Un archivo, o la misma foto del autor" if self.datos["foto_autor"] else ""
+        )
         self.btn_colores.setEnabled(bool(self.datos["imagen"]))
         self.btn_letras.setEnabled(any(self.datos[c] != letra for c, letra in letras_de(self.datos["plantilla"]).items()))
         if PLANTILLAS:
@@ -895,6 +898,19 @@ class BlankInsertionDialog(QDialog):
             self.caras[self.cara].update(copy.deepcopy(elegido))
             self.mostrar_controles()
             self.actualizar_vista()
+
+    def on_elegir_imagen(self, clave):
+        """Pide el archivo; para la principal, si hay foto del autor, ofrece antes usar esa"""
+        if clave == "imagen" and self.datos["foto_autor"]:
+            boton = self.botones_imagen[clave][0]
+            self.menu_imagen = QMenu(boton)
+            self.menu_imagen.addAction("Usar la foto del autor").triggered.connect(
+                lambda: self.set_imagen(self.datos["foto_autor"])
+            )
+            self.menu_imagen.addAction("Elegir un archivo...").triggered.connect(lambda: self.seleccionar_imagen())
+            self.menu_imagen.popup(boton.mapToGlobal(boton.rect().bottomLeft()))
+        else:
+            self.seleccionar_imagen(clave)
 
     def seleccionar_imagen(self, clave="imagen"):
         """Selecciona una imagen de la plantilla: la principal o la foto del autor"""

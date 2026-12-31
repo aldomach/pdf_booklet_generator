@@ -10,6 +10,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- La imagen de la plantilla puede ser la foto del autor, sin buscar el archivo de nuevo
 - Las dos "Etiqueta de cuaderno" muestran la biografía con la foto del autor, y usan Arial
 - Tres diseños de tapa están también en el código: si se pierden o se dañan los archivos de `plantillas/`, igual se puede hacer una tapa
 - Instrucciones para imprimir, cortar, apilar, doblar y unir el libro elegido, con dibujos: botón "?", menú Ayuda o F1

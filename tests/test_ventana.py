@@ -803,6 +803,24 @@ class TestDatosDelLibro(PruebaVentana):
         self.assertEqual(dos.campos["autor"].text(), "")
         self.assertTrue(dos.casillas["titulo", "contratapa"].isChecked())
     
+    def test_la_foto_del_autor_como_imagen(self):
+        foto, otra = self.ruta("autor.png"), self.ruta("otra.png")
+        for ruta, color in ((foto, "blue"), (otra, "red")):
+            Image.new("RGB", (60, 80), color).save(ruta)
+        d = self.dialogo()
+        with self.elegir_para_abrir(otra):
+            d.botones_imagen["imagen"][0].click()  # Sin foto del autor va directo al archivo
+            self.assertEqual(d.datos["imagen"], otra)
+            d.set_imagen(foto, "foto_autor")
+            d.datos["ajuste_imagen"] = {"scale": 2}
+            d.botones_imagen["imagen"][0].click()
+            usar, elegir = d.menu_imagen.actions()
+            usar.trigger()
+            self.assertEqual((d.datos["imagen"], d.datos["ajuste_imagen"]), (foto, {}))
+            elegir.trigger()
+            self.assertEqual((d.datos["imagen"], d.datos["foto_autor"]), (otra, foto))
+        d.menu_imagen.close()
+    
     def test_al_abrir_los_datos_se_ve_la_imagen(self):
         """La cara sin archivo propio pasa a usar la plantilla; la que tiene uno queda como está"""
         foto, propia, ruta = self.ruta("foto.png"), self.ruta("propia.png"), self.ruta("datos.json")
