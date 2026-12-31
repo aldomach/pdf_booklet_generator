@@ -79,9 +79,27 @@ class TestLectura(PruebaVentana):
             self.assertIsNotNone(self.ventana.lectura)
             self.assertEqual(seccion.tabs.currentIndex(), i)  # Sigue en la misma pestaña
             self.assertFalse(boton.isVisible())
-            self.ventana.lectura.close()
-            app.processEvents()
-            self.assertTrue(boton.isVisible())
+            
+            # Ya adentro: pantalla completa, ida y vuelta, y volver a la chica desde cualquiera de las dos
+            pantalla, volver = seccion.botones_pantalla[i], seccion.botones_volver[i]
+            for desde_completa in (False, True):
+                if not self.ventana.lectura:
+                    QTest.mouseClick(boton, Qt.MouseButton.LeftButton)
+                lectura = self.ventana.lectura
+                for completa in (True, False, True)[:3 if desde_completa else 2]:
+                    app.processEvents()
+                    self.assertTrue(pantalla.isVisible() and volver.isVisible())
+                    self.assertFalse(pantalla.geometry().intersects(volver.geometry()))
+                    QTest.mouseClick(pantalla, Qt.MouseButton.LeftButton)
+                    self.assertEqual(lectura.isFullScreen(), completa)
+                    self.assertEqual("Salir" in pantalla.toolTip(), completa)
+                QTest.mouseClick(volver, Qt.MouseButton.LeftButton)
+                app.processEvents()
+                self.assertIsNone(self.ventana.lectura)
+                self.assertIs(seccion.tabs.window(), self.ventana)
+                self.assertEqual(seccion.tabs.currentIndex(), i)
+                self.assertTrue(boton.isVisible())
+                self.assertFalse(pantalla.isVisible() or volver.isVisible())
     
     def test_ventana_grande(self):
         """Son las mismas pestañas: van a la ventana grande y vuelven, en la misma página"""

@@ -10,7 +10,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
-- Ícono de modo lectura arriba a la derecha de la vista, en "Páginas del Libro" y en "Vista de Impresión"
+- Ícono de modo lectura arriba a la derecha de la vista, en "Páginas del Libro" y en "Vista de Impresión"; ya en el modo lectura, íconos para volver a la ventana principal y para entrar o salir de pantalla completa
 - Las listas de imágenes de tapa muestran siempre todo, también la que está en uso y la de internet ya descargada
 - La imagen y la foto del autor también se eligen desde Tapa, Contratapa y Lomo, con una casilla para mostrarlas en esa cara
 - "Usar una imagen o PDF" ofrece en una sola lista la portada encontrada en internet, la imagen del libro, la foto del autor y las que ya se usaron en esa cara

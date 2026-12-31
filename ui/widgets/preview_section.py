@@ -15,7 +15,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from ui.viewers import AdvancedViewer
 from ui.viewers.sheet_viewer import SheetViewer
-from ui.widgets.custom_widgets import BotonAgrandar, resaltar_pestanas
+from ui.widgets.custom_widgets import BotonFlotante, resaltar_pestanas
 from ui.widgets.task_panel import TaskPanel
 from core.booklet_builder import CALIDADES
 
@@ -28,6 +28,9 @@ class PreviewSection(QGroupBox):
     sheet_preview_requested = Signal(bool) # True=Simulated, False=Real
     page_count_changed = Signal(int)
     calidad_changed = Signal(str)
+    # Desde los íconos que aparecen en el modo lectura
+    volver_pedido = Signal()
+    pantalla_pedida = Signal()
     
     def __init__(self, parent=None):
         super().__init__("Vista Previa del Booklet Final", parent)
@@ -95,14 +98,18 @@ class PreviewSection(QGroupBox):
         self.sheet_viewer.update_requested.connect(self.on_sheet_update_requested)
         self.tabs.addTab(self.sheet_viewer, "Vista de Impresión (Hojas)")
         
-        # El modo lectura, a mano en las dos vistas
-        self.botones_leer = [self.viewer.btn_leer]
-        for visor in (self.viewer, self.sheet_viewer):
-            boton = BotonAgrandar(visor.scroll_area)
-            boton.setToolTip("Modo lectura (F11)")
-            boton.setAccessibleName("Modo lectura")
-            boton.clicked.connect(self.viewer.lectura_pedida.emit)
-            self.botones_leer.append(boton)
+        # Íconos sobre las dos vistas: uno para entrar al modo lectura, y otros dos cuando ya se está ahí
+        self.botones_leer, self.botones_volver, self.botones_pantalla = [self.viewer.btn_leer], [], []
+        for area in (self.viewer.scroll_area, self.sheet_viewer.scroll_area):
+            for botones, dibujo, ayuda, lugar, senal in (
+                (self.botones_leer, BotonFlotante.AGRANDAR, "Modo lectura (F11)", 0, self.viewer.lectura_pedida),
+                (self.botones_volver, BotonFlotante.VOLVER, "Volver a la ventana principal", 1, self.volver_pedido),
+                (self.botones_pantalla, BotonFlotante.AGRANDAR, "", 0, self.pantalla_pedida)
+            ):
+                boton = BotonFlotante(area, dibujo, ayuda, lugar)
+                boton.clicked.connect(lambda _, s=senal: s.emit())
+                botones.append(boton)
+        self.mostrar_iconos(False)
         
         self.tabs.currentChanged.connect(self.on_tab_changed)
         
@@ -121,12 +128,25 @@ class PreviewSection(QGroupBox):
             visor.set_angosta(ancho < self.ancho_barras)
     
     # Modo lectura
+    def mostrar_iconos(self, leyendo):
+        for boton in self.botones_leer:
+            boton.setVisible(not leyendo)
+        for boton in (*self.botones_volver, *self.botones_pantalla):
+            boton.setVisible(leyendo)
+    
+    def set_pantalla_completa(self, completa):
+        """Cambia el ícono: entrar o salir de la pantalla completa"""
+        for boton in self.botones_pantalla:
+            if completa:
+                boton.mostrar_como(BotonFlotante.ACHICAR, "Salir de pantalla completa (F11)")
+            else:
+                boton.mostrar_como(BotonFlotante.AGRANDAR, "Pantalla completa (F11)")
+    
     def prestar(self, layout, boton):
         """Pasa las pestañas y el avance a otra ventana, con un botón más en la esquina"""
         layout.addWidget(self.tabs, 1)
         layout.addWidget(self.trabajos)
-        for leer in self.botones_leer:
-            leer.hide()
+        self.mostrar_iconos(True)
         self.fila_esquina.addWidget(boton)
         self.tabs.show()
         self.viewer.lienzo.setFocus()
@@ -137,8 +157,7 @@ class PreviewSection(QGroupBox):
         boton.setParent(None)
         self.layout().addWidget(self.tabs)
         self.layout().addWidget(self.trabajos)
-        for leer in self.botones_leer:
-            leer.show()
+        self.mostrar_iconos(False)
         self.set_preview_enabled(self.habilitada)
 
     def set_calidad(self, clave):

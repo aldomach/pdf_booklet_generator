@@ -1,5 +1,5 @@
 from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget
-from PySide6.QtCore import QEvent, QPointF, QSize, Qt
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 
 from core.image_transform_utils import aplanar
@@ -50,22 +50,35 @@ def permitir_maximizar(dialogo):
     dialogo.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
 
 
-class BotonAgrandar(QPushButton):
-    """Cuatro esquinas, como en los videos. Queda fijo arriba a la derecha de un QScrollArea, sobre lo que muestra"""
+class BotonFlotante(QPushButton):
+    """Ícono fijo arriba a la derecha de un QScrollArea, sobre lo que muestra"""
     LADO, MARGEN = 34, 10
+    AGRANDAR, ACHICAR, VOLVER = range(3)  # Esquinas hacia afuera, hacia adentro, o una ventana chica en una grande
     
-    def __init__(self, area):
+    def __init__(self, area, dibujo, ayuda, lugar=0):
+        """
+        Args:
+            lugar: 0 en la esquina, 1 a su izquierda
+        """
         super().__init__(area)
-        self.area = area
+        self.area, self.lugar = area, lugar
+        self.mostrar_como(dibujo, ayuda)
         self.setFixedSize(self.LADO, self.LADO)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         area.viewport().installEventFilter(self)
         self.ubicar()
     
+    def mostrar_como(self, dibujo, ayuda):
+        self.dibujo = dibujo
+        self.setToolTip(ayuda)
+        self.setAccessibleName(ayuda)
+        self.update()
+    
     def ubicar(self):
         visible = self.area.viewport().geometry()  # Sin la barra para desplazarse
-        self.move(visible.right() + 1 - self.LADO - self.MARGEN, visible.top() + self.MARGEN)
+        corrido = self.lugar * (self.LADO + 6)
+        self.move(visible.right() + 1 - self.LADO - self.MARGEN - corrido, visible.top() + self.MARGEN)
         self.raise_()
     
     def eventFilter(self, objeto, evento):
@@ -81,12 +94,18 @@ class BotonAgrandar(QPushButton):
         p.setBrush(self.palette().highlight() if self.underMouse() else QColor(25, 25, 25, 215))
         p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 6, 6)
         p.setPen(QPen(Qt.GlobalColor.white, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-        centro, lejos, largo = self.LADO / 2, 8, 5
+        centro = self.LADO / 2
+        if self.dibujo == self.VOLVER:
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(QRectF(centro - 9, centro - 7.5, 18, 15), 1.5, 1.5)
+            p.fillRect(QRectF(centro, centro, 6.5, 5), Qt.GlobalColor.white)
+            return
+        vertice, punta = (8, 3) if self.dibujo == self.AGRANDAR else (3, 8)
         for x in (-1, 1):
             for y in (-1, 1):
                 p.drawPolyline([
-                    QPointF(centro + x * (lejos - largo), centro + y * lejos), QPointF(centro + x * lejos, centro + y * lejos),
-                    QPointF(centro + x * lejos, centro + y * (lejos - largo))
+                    QPointF(centro + x * punta, centro + y * vertice), QPointF(centro + x * vertice, centro + y * vertice),
+                    QPointF(centro + x * vertice, centro + y * punta)
                 ])
 
 

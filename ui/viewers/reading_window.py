@@ -31,6 +31,8 @@ class ReadingWindow(QWidget):
         self.btn_pantalla.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.btn_pantalla.clicked.connect(self.alternar_pantalla_completa)
         seccion.prestar(layout, self.btn_pantalla)
+        seccion.volver_pedido.connect(self.close)
+        seccion.pantalla_pedida.connect(self.alternar_pantalla_completa)
         for tecla, funcion in (("F11", self.alternar_pantalla_completa), ("Escape", self.salir)):
             QShortcut(QKeySequence(tecla), self).activated.connect(funcion)
         self.actualizar_boton()
@@ -43,6 +45,7 @@ class ReadingWindow(QWidget):
     def actualizar_boton(self):
         self.btn_pantalla.setText("Salir de pantalla completa" if self.isFullScreen() else "Pantalla completa")
         self.btn_pantalla.setToolTip("F11")
+        self.seccion.set_pantalla_completa(self.isFullScreen())
     
     def salir(self):
         """Escape: primero sale de la pantalla completa, y después cierra"""
@@ -58,6 +61,8 @@ class ReadingWindow(QWidget):
     
     def closeEvent(self, evento):
         if self.seccion:
+            self.seccion.volver_pedido.disconnect(self.close)
+            self.seccion.pantalla_pedida.disconnect(self.alternar_pantalla_completa)
             self.seccion.recuperar(self.btn_pantalla)
             self.seccion = None
             self.cerrada.emit()
