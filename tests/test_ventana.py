@@ -10,6 +10,7 @@ from unittest import mock
 
 from core import pdf_to_images
 from core.formatos import HOJAS_LIBRO
+from core.cover_templates import elemento_imagen, generar_cara
 from core.pdf_utils import crear_cara
 from core.image_transform_utils import SIN_AJUSTES, ajuste_de, limpiar_ajuste
 from tests.ayudas import app, carpeta_temporal, crear_pdf, esperar, usar_preferencias_en
@@ -868,9 +869,113 @@ class TestDatosDelLibro(PruebaVentana):
         d.elegir_cara("tapa")
         self.assertTrue(d.casillas_en_cara["imagen"].isChecked())
         d.botones_en_cara["imagen"][1].click()
-        self.assertIsNone(d.datos["imagen"])
+        self.assertIsNone(d.datos["imagenes_caras"]["tapa"]["imagen"])
+        self.assertEqual(d.datos["imagen"], ruta)  # La contratapa la sigue mostrando
         d.radio_archivo.setChecked(True)
         self.assertTrue(d.grupo_imagenes.isHidden())
+    
+    def con_plantilla(self, diseno="miniaturas"):
+        """Tapa y contratapa con plantilla, y las dos muestran la imagen"""
+        return self.dialogo({c: {"origen": "plantilla", "plantilla": {"plantilla": diseno}} for c in ("tapa", "contratapa")})
+    
+    def en_cara(self, dialogo, cara, clave="imagen"):
+        """Menú de una imagen desde la pestaña de una cara"""
+        dialogo.elegir_cara(cara)
+        dialogo.botones_en_cara[clave][0].click()
+        self.addCleanup(dialogo.menu_imagen.close)
+        return {a.text(): a for a in dialogo.menu_imagen.actions() if a.text()}
+    
+    def color(self, dialogo, cara):
+        """Color en el medio de la imagen de una cara, como se va a imprimir"""
+        datos = dialogo.armar_resultado()[cara]["plantilla"]
+        x, y, ancho, alto = elemento_imagen(datos, cara)["caja"]
+        return generar_cara(datos, cara).getpixel((int((x + ancho / 2) * 1654 / 210), int((y + alto / 2) * 1654 / 210)))
+    
+    def test_imagen_distinta_en_cada_cara(self):
+        """Cambiar la de la contratapa cambiaba también la de la tapa"""
+        roja, verde, azul = (self.imagen(f"{c}.png", c) for c in ("red", "lime", "blue"))
+        d = self.con_plantilla()
+        for cara, ruta in (("tapa", roja), ("contratapa", verde)):
+            d.elegir_cara(cara)
+            with self.elegir_para_abrir(ruta):
+                d.seleccionar_imagen("imagen", cara)
+        self.assertEqual([self.color(d, c) for c in ("tapa", "contratapa")], [(255, 0, 0), (0, 255, 0)])
+        self.assertEqual(d.botones_en_cara["imagen"][0].text(), "lime.png  ▾")
+        self.assertEqual(d.botones_imagen["imagen"][0].text(), "red.png  ▾")
+        d.elegir_pestana("libro")
+        self.assertIn("Con imágenes propias: contratapa", d.label_aviso.text())
+        d.set_imagen(azul)  # Desde los datos del libro: la que tiene la suya no cambia
+        self.assertEqual([self.color(d, c) for c in ("tapa", "contratapa")], [(0, 0, 255), (0, 255, 0)])
+        self.assertTrue(d.lo_usa_el_libro(verde))
+        self.avisos.clear()
+        
+        # Se guarda y se abre; sin rutas, no queda ninguna, y al abrirlo así se conservan las que había
+        config = self.ventana.blank_insertion_config
+        d.accept()
+        config.from_dict(d.result)
+        self.assertIn(verde, [lugar[clave] for lugar, clave in config.archivos()])
+        self.assertIn(verde, config.archivos_del_libro(True, False))
+        sin_rutas = config.to_dict(include_files=False)
+        self.assertNotIn("lime.png", json.dumps(sin_rutas))
+        otra = type(config)()
+        otra.from_dict(sin_rutas)
+        otra.conservar_archivos(config)
+        for guardada in (config, otra):
+            e = self.dialogo(json.loads(json.dumps(guardada.get_config_dict())))
+            self.assertEqual([self.color(e, c) for c in ("tapa", "contratapa")], [(0, 0, 255), (0, 255, 0)])
+        
+        # Se puede volver a la del libro; y quitarla en una no la saca de la otra
+        self.en_cara(e, "contratapa")["La misma que el resto del libro"].trigger()
+        self.assertEqual(self.color(e, "contratapa"), (0, 0, 255))
+        self.assertNotIn("La misma que el resto del libro", self.en_cara(e, "contratapa"))
+        self.assertIn("lime.png", self.en_cara(e, "contratapa"))
+        e.elegir_cara("tapa")
+        e.botones_en_cara["imagen"][1].click()
+        self.assertNotEqual(self.color(e, "tapa"), (0, 0, 255))
+        self.assertEqual(self.color(e, "contratapa"), (0, 0, 255))
+        e.restablecer("tapa")
+        self.assertEqual(e.datos["imagenes_caras"], {})
+    
+    def test_ajuste_distinto_en_cada_cara(self):
+        d = self.con_plantilla()
+        d.set_imagen(self.imagen("red.png", "red"))
+        d.elegir_cara("tapa")
+        d.ajuste.mover(60, 0)
+        self.assertNotEqual(self.color(d, "tapa"), (255, 0, 0))
+        self.assertEqual(self.color(d, "contratapa"), (255, 0, 0))
+        d.elegir_cara("contratapa")
+        self.assertEqual(d.ajuste.config["x"], 0)
+        d.elegir_cara("tapa")
+        self.assertEqual(d.ajuste.config["x"], 60)
+        d.elegir_pestana("libro")
+        d.set_imagen(self.imagen("lime.png", "lime"))  # El ajuste era para la otra
+        self.assertEqual(self.color(d, "tapa"), (0, 255, 0))
+    
+    def test_si_ninguna_otra_la_muestra_es_la_del_libro(self):
+        """Así los datos del libro no quedan con una imagen que ya no se ve en ningún lado"""
+        d = self.con_plantilla("clasica")  # Solo la tapa tiene lugar para la imagen
+        una, otra = self.imagen("una.png"), self.imagen("otra.png")
+        for ruta in (una, otra):
+            d.elegir_cara("tapa")
+            d.set_imagen(ruta, "imagen", "tapa")
+        self.assertEqual((d.datos["imagen"], d.datos["imagenes_caras"]), (otra, {}))
+        d.elegir_cara("contratapa")
+        d.set_imagen(una, "imagen", "contratapa")
+        self.assertEqual(d.datos["imagen"], otra)
+        
+        # Si mientras se descarga se mira otra cara, llega a la que la pidió
+        d = self.con_plantilla()
+        d.set_imagen(una)
+        d.busqueda.update(libro={
+            "obra": {"covers": [7]}, "autores": [], "ediciones": [], "wikipedia": {}
+        }, edicion=-1, miniaturas={})
+        with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", lambda imagenes, _: {u: otra for u in imagenes}):
+            self.en_cara(d, "tapa")["Portada encontrada en internet"].trigger()
+            d.elegir_cara("contratapa")
+            self.assertTrue(d.botones_en_cara["imagen"][0].isEnabled())
+            esperar(self.ventana, lambda: not d.trayendo)
+        self.assertEqual((d.datos["imagen"], d.datos["imagenes_caras"]["tapa"]["imagen"]), (una, otra))
+        self.assertNotIn("contratapa", d.datos["imagenes_caras"])
     
     def test_imagen_del_libro_como_tapa_entera(self):
         """Con "Usar una imagen o PDF" se ofrecen las del libro y la portada de internet, solo para esa cara"""

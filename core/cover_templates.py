@@ -135,7 +135,7 @@ def _validar(plantilla):
 def completar_datos(datos=None):
     """Completa los datos faltantes; si la plantilla ya no existe, usa la primera"""
     completos = {
-        "plantilla": None, "ajuste_imagen": {}, "otras_imagenes": [], "otras_fotos": [], **{clave: None for clave in IMAGENES},
+        "plantilla": None, "ajuste_imagen": {}, "otras_imagenes": [], "otras_fotos": [], "imagenes_caras": {}, **{clave: None for clave in IMAGENES},
         "tamano_texto": 20,
         # En los libros guardados antes de esta opción, el diseño decidía si la imagen se recortaba
         "imagen_entera": not (datos or {}).get("imagen"),
@@ -147,6 +147,15 @@ def completar_datos(datos=None):
     iniciales = plantilla.get("colores", dict(zip(COLORES, ("#ffffff", "#000000", "#000000"))))
     lugares = {**LUGARES_INICIALES, **completos.get("lugares", {})}
     return {**iniciales, **letras_de(completos["plantilla"]), **completos, "lugares": lugares}
+
+
+def datos_de(datos, cara):
+    """
+    Datos completos como valen en una cara. "imagenes_caras" guarda lo que en esa cara es distinto del
+    resto del libro: su imagen, su foto del autor o el ajuste de la imagen.
+    """
+    d = completar_datos(datos)
+    return {**d, **(d["imagenes_caras"].get(cara) or {})}
 
 
 def letras_de(plantilla):
@@ -187,7 +196,7 @@ def datos_sin_lugar(datos):
 
 def imagenes_en_uso(datos, cara):
     """Rutas de las imágenes que una cara muestra, estén o no en su lugar"""
-    d = completar_datos(datos)
+    d = datos_de(datos, cara)
     posibles = lugares_posibles(d["plantilla"])
     return [d[clave] for clave in IMAGENES if d[clave] and cara in posibles[clave] and cara in d["lugares"][clave]]
 
@@ -339,7 +348,7 @@ def componer_cara(datos, cara, medida=MEDIDA_A4):
 
 def elemento_imagen(datos, cara, medida=MEDIDA_A4):
     """Retorna el elemento de imagen de una cara, ya en su lugar, o None si la plantilla no la usa ahí"""
-    d = completar_datos(datos)
+    d = datos_de(datos, cara)
     return next((
         {**_en_pagina(e, medida), "modo": "cubrir" if _cubre(e, d) else "entera"}
         for e in _elementos(d, cara, True) if e["tipo"] == "imagen"
@@ -353,7 +362,7 @@ def _cubre(elemento, datos):
 
 def _datos_de_cara(datos, cara):
     """Completa los datos y vacía los textos que el usuario no puso en esa cara"""
-    d = completar_datos(datos)
+    d = datos_de(datos, cara)
     ausentes = {campo: "" for campo in CAMPOS if cara not in d["lugares"][campo]}
     if cara not in d["lugares"]["foto_autor"]:
         ausentes["foto_autor"] = None

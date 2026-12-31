@@ -20,8 +20,18 @@ def usa_plantilla(cara):
     return bool(cara.get("plantilla")) and cara.get("origen", "plantilla") == "plantilla"
 
 
+def imagenes_de_caras(plantilla):
+    """Lo que alguna cara tiene distinto del resto: {cara: imágenes y ajuste} (ver cover_templates.datos_de)"""
+    caras = plantilla.get("imagenes_caras")
+    return {cara: propias for cara, propias in caras.items() if isinstance(propias, dict)} if isinstance(caras, dict) else {}
+
+
 def quitar_imagenes(plantilla):
     """Le saca a una plantilla las rutas de sus archivos"""
+    for propias in imagenes_de_caras(plantilla).values():
+        if "imagen" in propias:
+            propias.clear()  # El ajuste era de esa imagen
+        propias.pop("foto_autor", None)
     plantilla.update(dict.fromkeys(IMAGENES_PLANTILLA))
     for clave in ANTERIORES.values():
         plantilla.pop(clave, None)
@@ -137,6 +147,12 @@ class BlankInsertionConfig:
             for datos in self._plantillas():
                 if imagen and not datos.get(clave):
                     datos[clave] = imagen
+        propias = next((imagenes_de_caras(datos) for datos in otra._plantillas() if imagenes_de_caras(datos)), {})
+        for datos in self._plantillas():
+            for cara, valores in propias.items():
+                actuales = imagenes_de_caras(datos).get(cara)
+                if any(valores.get(clave) for clave in IMAGENES_PLANTILLA) and not actuales:
+                    datos["imagenes_caras"] = {**imagenes_de_caras(datos), cara: copy.deepcopy(valores)}
         for clave in ANTERIORES.values():
             otras = next((datos[clave] for datos in otra._plantillas() if datos.get(clave)), [])
             for datos in self._plantillas():
@@ -155,6 +171,10 @@ class BlankInsertionConfig:
         """Rutas de todos los archivos que usa: lista de (diccionario, clave) para leerlas o cambiarlas"""
         lugares = [(self.tapa, "archivo"), (self.contratapa, "archivo")]
         lugares += [(datos, clave) for datos in self._plantillas() for clave in IMAGENES_PLANTILLA]
+        lugares += [
+            (propias, clave) for datos in self._plantillas() for propias in imagenes_de_caras(datos).values()
+            for clave in IMAGENES_PLANTILLA
+        ]
         lugares += [(otro, "archivo") for otro in self._de_reserva()]
         lugares += [(modulo, "archivo") for modulo in self.modules]
         return [(datos, clave) for datos, clave in lugares if datos.get(clave)]

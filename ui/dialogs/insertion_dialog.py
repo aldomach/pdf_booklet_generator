@@ -13,7 +13,7 @@ from PySide6.QtCore import QByteArray, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QImageReader, QPixmap
 from PIL import Image, ImageOps
 
-from config.blank_insertion import ANTERIORES, IMAGENES_PLANTILLA, LOMO_INICIAL, libro_de, usa_plantilla
+from config.blank_insertion import ANTERIORES, IMAGENES_PLANTILLA, LOMO_INICIAL, imagenes_de_caras, libro_de, usa_plantilla
 from config.partes import hay_datos, recortar
 from config.project_config import ArchivoIncompatible, ProjectConfig, buscar_archivo
 from core.barcodes import normalizar_isbn
@@ -23,7 +23,7 @@ from core.cover_sheet import (
 )
 from core.cover_templates import (
     CAMPOS, COLORES, LETRA_COMUN, LETRAS, PLANTILLAS, ERRORES_PLANTILLAS, abrir_imagen, cargar_plantillas, colores_de_imagen,
-    completar_datos, componer_cara, componer_lomo, datos_sin_lugar, elemento_imagen, letras_de, lugares_posibles,
+    completar_datos, componer_cara, componer_lomo, datos_de, datos_sin_lugar, elemento_imagen, letras_de, lugares_posibles,
     transformacion_imagen
 )
 from core.formatos import medida_cara
@@ -78,10 +78,10 @@ GRUPOS_LIBRO = (
 TEXTO_LEGIBLE_PT = 6
 MEDIDA_VISTA = 1600
 PUNTOS_MINIMOS = 100  # Por pulgada: con menos, una imagen impresa se ve borrosa
-SIN_DATOS = {**dict.fromkeys((*CAMPOS, *IMAGENES_PLANTILLA), ""), **{clave: [] for clave in ANTERIORES.values()}}
+SIN_DATOS = {**dict.fromkeys((*CAMPOS, *IMAGENES_PLANTILLA), ""), **{clave: [] for clave in ANTERIORES.values()}, "imagenes_caras": {}}
 MAXIMO_RECORDADOS = 8  # Imágenes anteriores que guarda cada cara
 # Lo que comparten las tres caras, separado en lo que es del libro y lo que es del diseño
-DEL_LIBRO = (*CAMPOS, *IMAGENES_PLANTILLA, *ANTERIORES.values(), "ajuste_imagen", "imagen_entera", "lugares")
+DEL_LIBRO = (*CAMPOS, *IMAGENES_PLANTILLA, *ANTERIORES.values(), "ajuste_imagen", "imagen_entera", "imagenes_caras", "lugares")
 DEL_ESTILO = ("plantilla", *COLORES, *LETRAS, "tamano_texto")
 
 
@@ -132,6 +132,7 @@ class BlankInsertionDialog(QDialog):
         # Tapa, contratapa y lomo comparten los datos de la plantilla, para que combinen.
         # Si había datos distintos, valen primero los que están en uso.
         self.datos = completar_datos(copy.deepcopy(libro_de({**self.config, **self.caras})))
+        self.datos["imagenes_caras"] = imagenes_de_caras(self.datos)
 
         # Cantidad de páginas de cada archivo (0 si no hay o no se puede abrir)
         self.imagenes, self.miniaturas = {}, {}
@@ -368,14 +369,14 @@ class BlankInsertionDialog(QDialog):
         return self.grupo_archivo
 
     def crear_grupo_imagenes(self):
-        """Las imágenes de la plantilla, iguales a las de los datos del libro, y si van en la cara elegida"""
-        self.grupo_imagenes = QGroupBox("Imágenes del libro (las mismas en las tres)")
+        """Las imágenes de la plantilla en la cara elegida: las del libro, hasta que se cambian acá"""
+        self.grupo_imagenes = QGroupBox("Imágenes de la plantilla")
         grilla = QGridLayout(self.grupo_imagenes)
         grilla.setColumnStretch(1, 1)
         self.botones_en_cara, self.casillas_en_cara = {}, {}
         for fila, (clave, etiqueta) in enumerate((("imagen", "Imagen:"), ("foto_autor", "Foto autor:"))):
             grilla.addWidget(QLabel(etiqueta), fila, 0)
-            botones, self.botones_en_cara[clave] = self._fila_imagen(clave)
+            botones, self.botones_en_cara[clave] = self._fila_imagen(clave, en_cara=True)
             grilla.addLayout(botones, fila, 1)
             casilla = self.casillas_en_cara[clave] = QCheckBox("Mostrar en la contratapa")
             casilla.setMinimumWidth(casilla.sizeHint().width())  # El más largo: así no se mueve al cambiar de cara
@@ -485,13 +486,13 @@ class BlankInsertionDialog(QDialog):
         layout.addWidget(grupo)
         return self.grupo_plantilla
 
-    def _fila_imagen(self, clave):
+    def _fila_imagen(self, clave, en_cara=False):
         """Retorna un renglón para elegir y quitar una imagen, y sus dos botones"""
         fila = QHBoxLayout()
         elegir, quitar = QPushButton(), QPushButton("Quitar")
         tono_de_imagen(elegir)
-        elegir.clicked.connect(lambda: self.on_elegir_imagen(clave, elegir))
-        quitar.clicked.connect(lambda: self.set_imagen(None, clave))
+        elegir.clicked.connect(lambda: self.on_elegir_imagen((self.cara, clave) if en_cara else clave, elegir))
+        quitar.clicked.connect(lambda: self.set_imagen(None, clave, self.cara if en_cara else None))
         fila.addWidget(elegir, 1)
         fila.addWidget(quitar)
         return fila, (elegir, quitar)
@@ -542,7 +543,9 @@ class BlankInsertionDialog(QDialog):
         if clave == "todo":
             return any(self.cambio(otra) for otra in self.restablecibles if otra != "todo")
         if clave in PARTES:
-            return any(self.caras[clave].get(dato, valor) != valor for dato, valor in cara_inicial(clave).items())
+            return bool(self.datos["imagenes_caras"].get(clave)) or any(
+                self.caras[clave].get(dato, valor) != valor for dato, valor in cara_inicial(clave).items()
+            )
         iniciales = completar_datos()
         return any(self.datos[dato] != iniciales[dato] for dato in (DEL_LIBRO if clave == "datos" else DEL_ESTILO))
 
@@ -557,15 +560,15 @@ class BlankInsertionDialog(QDialog):
             self.spin_texto.setValue(iniciales["tamano_texto"])
             self.poner_letras(letras_de(iniciales["plantilla"]))
         for cara in PARTES if todo else [clave] if clave in PARTES else []:
-            self.trabajos.cancelar(f"traer_{cara}")
+            self.cancelar_imagenes(lambda destino: destino == cara or destino[0] == cara)
             self.caras[cara] = cara_inicial(cara)
+            self.datos["imagenes_caras"].pop(cara, None)
             if cara == "lomo":
                 self.spin_borde.setValue(self.caras["lomo"]["borde"])
             else:
                 self.paginas[cara] = self.abrir_archivo(cara)
         if clave == "datos" or todo:
-            for imagen in IMAGENES_PLANTILLA:
-                self.trabajos.cancelar(f"traer_{imagen}")  # Era para los datos que se borran
+            self.cancelar_imagenes(lambda destino: destino not in CARAS)  # Eran para los datos que se borran
             self.busqueda.clear()
             self.poner_datos({dato: iniciales[dato] for dato in DEL_LIBRO})
         self.mostrar_controles()
@@ -618,7 +621,6 @@ class BlankInsertionDialog(QDialog):
         self.check_agregar.setVisible(not en_datos)
         self.grupo_estilo.setVisible(con_plantilla)
         self.grupo_imagenes.setVisible(con_plantilla)
-        self.grupo_ajuste.setTitle("Ajuste de la imagen" + " (el mismo en las tres)" * con_plantilla)
         self.contenido.setVisible(not en_datos)
         self.grupo_plantilla.setVisible(en_datos)
         self.btn_ir_a_datos.setVisible(con_plantilla)
@@ -641,11 +643,12 @@ class BlankInsertionDialog(QDialog):
             casilla.setToolTip("" if hay_lugar else "Este diseño no tiene lugar para esto acá")
         for casilla in self.casillas_en_cara.values():
             casilla.setText(f"Mostrar en {'el' if es_lomo else 'la'} {self.cara}")
-        for botones in (self.botones_imagen, self.botones_en_cara):
+        de_cara = datos_de(self.datos, self.cara)
+        for botones, datos, en_cara in ((self.botones_imagen, self.datos, False), (self.botones_en_cara, de_cara, True)):
             for clave, (elegir, quitar) in botones.items():
-                self._mostrar_imagen(elegir, clave, self.datos[clave], "Seleccionar...")
-                quitar.setEnabled(bool(self.datos[clave]))
-        self.btn_colores.setEnabled(bool(self.datos["imagen"]))
+                self._mostrar_imagen(elegir, (self.cara, clave) if en_cara else clave, datos[clave], "Seleccionar...")
+                quitar.setEnabled(bool(datos[clave]))
+        self.btn_colores.setEnabled(bool(de_cara["imagen"]))
         self.btn_letras.setEnabled(any(self.datos[c] != letra for c, letra in letras_de(self.datos["plantilla"]).items()))
         if PLANTILLAS:
             self.paletas.mostrar(self.datos, PLANTILLAS[self.datos["plantilla"]]["colores"])
@@ -725,7 +728,7 @@ class BlankInsertionDialog(QDialog):
     def ajuste_actual(self):
         """Ajustes de la imagen que se está editando: la del archivo o la de la plantilla"""
         if self.caras[self.cara]["origen"] == "plantilla":
-            return self.datos["ajuste_imagen"]
+            return datos_de(self.datos, self.cara)["ajuste_imagen"]
         return self.caras[self.cara]["adjustment"]
 
     def marco_imagen(self):
@@ -733,7 +736,7 @@ class BlankInsertionDialog(QDialog):
         if self.caras[self.cara]["origen"] == "archivo":
             return QRectF(0, 0, *self.medida) if self.paginas[self.cara] else None
         elemento = elemento_imagen(self.datos, self.cara, self.medida)
-        if elemento and abrir_imagen(self.datos["imagen"]):
+        if elemento and abrir_imagen(datos_de(self.datos, self.cara)["imagen"]):
             return QRectF(*elemento["caja"])
         return None
 
@@ -745,7 +748,7 @@ class BlankInsertionDialog(QDialog):
         if self.caras[self.cara]["origen"] == "archivo":
             ancho, alto, cubrir = *self._pagina(self.cara).size, False
         else:
-            imagen = abrir_imagen(self.datos["imagen"])
+            imagen = abrir_imagen(datos_de(self.datos, self.cara)["imagen"])
             ancho, alto = imagen.width(), imagen.height()
             cubrir = elemento_imagen(self.datos, self.cara, self.medida).get("modo") == "cubrir"
         return ancho, alto, marco.width(), marco.height(), cubrir
@@ -780,8 +783,12 @@ class BlankInsertionDialog(QDialog):
             if clave in nuevos:
                 self.recordar_imagen(nuevos[clave], clave)
                 self.datos[clave] = nuevos[clave] or None
+                if clave == "imagen":
+                    self.olvidar_ajustes()
             if isinstance(nuevos.get(anteriores), list):
                 self.datos[anteriores] = [ruta for ruta in nuevos[anteriores] if isinstance(ruta, str)]
+        if isinstance(nuevos.get("imagenes_caras"), dict):
+            self.datos["imagenes_caras"] = copy.deepcopy(imagenes_de_caras(nuevos))
         for clave in ("ajuste_imagen", "lugares"):
             if isinstance(nuevos.get(clave), dict):
                 self.datos[clave] = {**(self.datos[clave] if clave == "lugares" else {}), **nuevos[clave]}
@@ -833,12 +840,13 @@ class BlankInsertionDialog(QDialog):
         self.recordar_carpeta("datos", ruta)
         nuevos = recortar(datos, ("datos", "archivos"))["blank_insertion"]["libro"]
         faltan = []
-        for clave in IMAGENES_PLANTILLA:
-            if nuevos.get(clave):
-                encontrada = buscar_archivo(nuevos[clave], os.path.dirname(os.path.abspath(ruta)))
-                if not encontrada:
-                    faltan.append(nuevos[clave])
-                nuevos[clave] = encontrada or nuevos[clave]
+        for lugar in (nuevos, *imagenes_de_caras(nuevos).values()):
+            for clave in IMAGENES_PLANTILLA:
+                if lugar.get(clave):
+                    encontrada = buscar_archivo(lugar[clave], os.path.dirname(os.path.abspath(ruta)))
+                    if not encontrada:
+                        faltan.append(lugar[clave])
+                    lugar[clave] = encontrada or lugar[clave]
         self.busqueda.clear()
         # Si no, los datos se cargan pero no se ven. Una cara con su propio archivo queda como está
         for cara in CARAS:
@@ -867,7 +875,7 @@ class BlankInsertionDialog(QDialog):
     def lo_usa_el_libro(self, ruta):
         """Avisa y retorna True si guardar en esa ruta pisaría un archivo del libro"""
         en_uso = [
-            *self.protegidos, *(self.datos[clave] for clave in IMAGENES_PLANTILLA),
+            *self.protegidos, *(self.datos[clave] for clave in IMAGENES_PLANTILLA), *self.imagenes_propias(),
             *(ruta for clave in ANTERIORES.values() for ruta in self.datos[clave]),
             *(self.caras[cara]["archivo"] for cara in CARAS),
             *(otro["archivo"] for cara in CARAS for otro in self.caras[cara].get("otros_archivos") or [])
@@ -928,7 +936,11 @@ class BlankInsertionDialog(QDialog):
     def on_ajuste_cambiado(self):
         ajuste = dict(self.ajuste.config)
         if self.caras[self.cara]["origen"] == "plantilla":
-            self.datos["ajuste_imagen"] = ajuste
+            propias = self.datos["imagenes_caras"].get(self.cara, {})
+            if propias.keys() & {"imagen", "ajuste_imagen"} or self.otras_siguen(self.cara, "imagen", "ajuste_imagen"):
+                self.datos["imagenes_caras"][self.cara] = {**propias, "ajuste_imagen": ajuste}
+            else:
+                self.datos["ajuste_imagen"] = ajuste
         else:
             self.caras[self.cara]["adjustment"] = ajuste
         self.timer.start()
@@ -997,10 +1009,11 @@ class BlankInsertionDialog(QDialog):
         self.mostrar_controles()
         self.actualizar_vista()
 
-    # Un "destino" es una imagen de la plantilla ("imagen" o "foto_autor") o una cara, que la usa entera
+    # Un "destino" es una imagen del libro ("imagen" o "foto_autor"), la de una sola cara (cara, clave), o
+    # una cara, que usa la imagen entera, sin plantilla
     def on_elegir_imagen(self, destino, boton):
         """Ofrece las imágenes que ya están a mano; si no hay ninguna, va directo a buscar un archivo"""
-        buscar = self.seleccionar_archivo if destino in CARAS else lambda: self.seleccionar_imagen(destino)
+        buscar = self.seleccionar_archivo if destino in CARAS else lambda: self.seleccionar_imagen(*self.partes_de_destino(destino))
         opciones = self.opciones_imagen(destino)
         if not opciones:
             buscar()
@@ -1025,9 +1038,10 @@ class BlankInsertionDialog(QDialog):
         """
         Lo que se puede elegir sin buscar un archivo, con la que está puesta: lista de (ícono, texto, ayuda, función)
         """
-        en_cara = destino in CARAS
-        poner = self.usar_en_cara if en_cara else lambda clave, ruta: self.set_imagen(ruta, clave)
-        actual = self.caras[destino]["archivo"] if en_cara else self.datos[destino]
+        en_cara, (clave, cara) = destino in CARAS, self.partes_de_destino(destino)
+        poner = self.usar_en_cara if en_cara else lambda _, ruta: self.set_imagen(ruta, clave, cara)
+        datos = datos_de(self.datos, cara) if cara else self.datos
+        actual = self.caras[destino]["archivo"] if en_cara else datos[clave]
         opciones, puestas = [], set()
 
         def agregar(ruta, texto=None):
@@ -1039,7 +1053,14 @@ class BlankInsertionDialog(QDialog):
                 else:
                     opciones.append((self.miniatura(ruta), texto, ruta, lambda: poner(destino, ruta)))
 
-        que = "Foto encontrada" if destino == "foto_autor" else "Portada encontrada"
+        if cara and clave in self.datos["imagenes_caras"].get(cara, {}) and self.datos[clave] != actual:
+            ruta = self.datos[clave]
+            if ruta and os.path.isfile(ruta):
+                puestas.add(ruta)
+                opciones.append((
+                    self.miniatura(ruta), "La misma que el resto del libro", ruta, lambda: self.volver_al_libro(clave, cara)
+                ))
+        que = "Foto encontrada" if clave == "foto_autor" else "Portada encontrada"
         for i, internet in enumerate(self.imagenes_de_internet(destino)):
             traida = self.busqueda.get("traidas", {}).get(internet["grande"])
             if traida and os.path.isfile(traida):
@@ -1052,8 +1073,8 @@ class BlankInsertionDialog(QDialog):
                 ))
         if en_cara:
             agregar(self.datos["imagen"], "Imagen del libro")
-        if destino != "foto_autor":
-            agregar(self.datos["foto_autor"], "Foto del autor")
+        if clave != "foto_autor":
+            agregar(datos["foto_autor"], "Foto del autor")
         agregar(actual)
         for ruta in self.usadas(destino):
             agregar(ruta)
@@ -1063,8 +1084,9 @@ class BlankInsertionDialog(QDialog):
         """Las que ya se usaron en un destino, de la última a la primera"""
         if destino in CARAS:
             return [otro["archivo"] for otro in self.caras[destino].get("otros_archivos") or []]
-        rutas = list(self.datos[ANTERIORES[destino]])
-        if destino == "imagen":
+        clave = self.partes_de_destino(destino)[0]
+        rutas = [*self.datos[ANTERIORES[clave]], self.datos[clave], *self.imagenes_propias(clave)]
+        if clave == "imagen":
             rutas += [ruta for cara in CARAS for ruta in (self.caras[cara]["archivo"], *self.usadas(cara))]
         return [ruta for ruta in rutas if ruta and not ruta.lower().endswith(".pdf")]
 
@@ -1075,7 +1097,7 @@ class BlankInsertionDialog(QDialog):
             return []
         ediciones, indice = libro["ediciones"], self.busqueda["edicion"]
         tapas, fotos = imagenes_de(libro, ediciones[indice] if 0 <= indice < len(ediciones) else {})
-        return fotos if destino == "foto_autor" else tapas
+        return fotos if self.partes_de_destino(destino)[0] == "foto_autor" else tapas
 
     def traer_imagen(self, direccion, destino):
         """Descarga una imagen encontrada y la pone en su destino"""
@@ -1093,38 +1115,93 @@ class BlankInsertionDialog(QDialog):
             if destino in CARAS:
                 self.usar_en_cara(destino, rutas[direccion])
             else:
-                self.set_imagen(rutas[direccion], destino)
+                self.set_imagen(rutas[direccion], *self.partes_de_destino(destino))
 
         def fallar(error):
             soltar()
             QMessageBox.warning(self, "No se pudo traer", str(error))
 
-        carpeta, nombre = carpeta_imagenes(), f"{titulo} - {'autor' if destino == 'foto_autor' else 'tapa'}"
+        carpeta, nombre = carpeta_imagenes(), f"{titulo} - {'autor' if self.partes_de_destino(destino)[0] == 'foto_autor' else 'tapa'}"
         self.trabajos.empezar(
             f"traer_{destino}", "Trayendo la imagen", lambda _hilo: guardar_imagenes({direccion: nombre}, carpeta),
             terminar, fallar, soltar
         )
 
-    def seleccionar_imagen(self, clave="imagen"):
+    @staticmethod
+    def partes_de_destino(destino):
+        """(clave de la imagen, cara o None si es la del libro); (None, None) si es una cara entera"""
+        if destino in CARAS:
+            return None, None
+        return (destino[1], destino[0]) if isinstance(destino, tuple) else (destino, None)
+
+    def cancelar_imagenes(self, cuales=lambda destino: True):
+        """Abandona las descargas para esos destinos"""
+        for destino in list(self.trayendo):
+            if cuales(destino):
+                self.trabajos.cancelar(f"traer_{destino}")
+
+    def seleccionar_imagen(self, clave="imagen", cara=None):
         """Selecciona una imagen de la plantilla: la principal o la foto del autor"""
         archivo, _ = QFileDialog.getOpenFileName(
             self, "Seleccionar imagen", self.carpeta("imagenes"), filtro("Imágenes", "png", "jpg", "jpeg", "bmp", "webp")
         )
         if self.recordar_carpeta("imagenes", archivo):
-            self.set_imagen(archivo, clave)
+            self.set_imagen(archivo, clave, cara)
 
-    def recordar_imagen(self, nueva, clave):
+    def recordar_imagen(self, nueva, clave, cara=None):
         """Antes de cambiar una imagen de la plantilla, guarda la que estaba para poder volver a ella"""
-        anteriores = [self.datos[clave], *self.datos[ANTERIORES[clave]]]
+        anteriores = [datos_de(self.datos, cara)[clave], *self.datos[ANTERIORES[clave]]]
         self.datos[ANTERIORES[clave]] = [
             ruta for ruta in dict.fromkeys(anteriores) if ruta and ruta != nueva
         ][:MAXIMO_RECORDADOS]
 
-    def set_imagen(self, archivo, clave="imagen"):
-        self.recordar_imagen(archivo, clave)
-        self.datos[clave] = archivo
-        if clave == "imagen":
-            self.datos.update(ajuste_imagen={}, imagen_entera=True)  # Empieza encajada, sin recortes
+    # Las tres caras usan las imágenes del libro. Al cambiar algo en una, si otra lo está mostrando, queda
+    # solo para esa: "imagenes_caras" tiene lo que cada una hizo distinto
+    def imagenes_propias(self, *claves):
+        """Rutas de las imágenes que son de una sola cara"""
+        propias = self.datos["imagenes_caras"].values()
+        return [p[clave] for p in propias for clave in claves or IMAGENES_PLANTILLA if p.get(clave)]
+
+    def otras_siguen(self, esta, clave, *ajustes):
+        """Si alguna cara que no sea esta muestra esa imagen del libro, y un cambio ahí la afectaría"""
+        posibles = lugares_posibles(self.datos["plantilla"])[clave]
+        return bool(self.datos[clave]) and any(
+            cara != esta and cara in posibles and cara in self.datos["lugares"][clave]
+            and self.caras[cara]["origen"] == "plantilla" and (cara != "lomo" or self.caras[cara]["agregar"])
+            and not self.datos["imagenes_caras"].get(cara, {}).keys() & {clave, *ajustes}
+            for cara in PARTES
+        )
+
+    def olvidar_ajustes(self):
+        """Al cambiar la imagen del libro: el ajuste de cada cara era para la anterior"""
+        for cara, propias in list(self.datos["imagenes_caras"].items()):
+            if "imagen" not in propias:
+                self.quitar_propias(cara, "ajuste_imagen", "imagen_entera")
+
+    def quitar_propias(self, cara, *claves):
+        propias = {c: v for c, v in self.datos["imagenes_caras"].pop(cara).items() if c not in claves}
+        if propias:
+            self.datos["imagenes_caras"][cara] = propias
+
+    def volver_al_libro(self, clave, cara):
+        """La cara deja de tener su propia imagen"""
+        self.recordar_imagen(self.datos[clave], clave, cara)
+        self.quitar_propias(cara, clave, *(("ajuste_imagen", "imagen_entera") if clave == "imagen" else ()))
+        self.mostrar_controles()
+        self.actualizar_vista()
+
+    def set_imagen(self, archivo, clave="imagen", cara=None):
+        """Cambia una imagen de la plantilla: la del libro o, con 'cara', la que se ve ahí"""
+        self.recordar_imagen(archivo, clave, cara)
+        # Empieza encajada, sin recortes
+        nuevos = {clave: archivo, **({"ajuste_imagen": {}, "imagen_entera": True} if clave == "imagen" else {})}
+        propias = self.datos["imagenes_caras"].get(cara, {})
+        if cara and (clave in propias or self.otras_siguen(cara, clave)):
+            self.datos["imagenes_caras"][cara] = {**propias, **nuevos}
+        else:
+            self.datos.update(nuevos)
+            if clave == "imagen":
+                self.olvidar_ajustes()
         self.mostrar_controles()
         self.actualizar_vista()
 
@@ -1137,8 +1214,8 @@ class BlankInsertionDialog(QDialog):
             self.actualizar_vista()
 
     def tomar_colores(self):
-        """Usa los colores de la imagen"""
-        self.usar_colores(colores_de_imagen(self.datos["imagen"]) or {})
+        """Usa los colores de la imagen que se ve en la cara elegida"""
+        self.usar_colores(colores_de_imagen(datos_de(self.datos, self.cara)["imagen"]) or {})
 
     def usar_colores(self, colores):
         """Cambia los tres colores a la vez"""
@@ -1204,12 +1281,13 @@ class BlankInsertionDialog(QDialog):
             else:
                 avisos.append("⚠ El lomo es demasiado angosto para sus textos: no se dibujan los que no entran.")
 
-        imagen = self.datos["imagen"]
+        de_cara = datos_de(self.datos, self.cara)
+        imagen = de_cara["imagen"]
         if imagen and self.cara != "lomo" and self.caras[self.cara]["origen"] == "plantilla":
             if not abrir_imagen(imagen):
                 avisos.append("⚠ No se pudo abrir la imagen de la plantilla.")
 
-        foto = self.datos["foto_autor"]
+        foto = de_cara["foto_autor"]
         if foto and not abrir_imagen(foto):
             avisos.append("⚠ No se pudo abrir la foto del autor.")
 
@@ -1219,6 +1297,9 @@ class BlankInsertionDialog(QDialog):
             avisos.append(f"El diseño elegido no muestra: {', '.join(etiquetas[dato] for dato in sin_lugar)}.")
 
         if self.pestana == "libro":
+            distintas = [c for c in PARTES if self.datos["imagenes_caras"].get(c, {}).keys() & set(IMAGENES_PLANTILLA)]
+            if distintas:
+                avisos.append(f"Con imágenes propias: {' y '.join(distintas)}. Se cambian en su pestaña.")
             con_archivo = [c for c in CARAS if self.caras[c]["origen"] == "archivo" and self.caras[c]["agregar"]]
             if con_archivo:
                 avisos.append(
@@ -1290,8 +1371,7 @@ class BlankInsertionDialog(QDialog):
             self.columnas.setSizes([max(260, self.columnas.width() - ancho), ancho])
 
     def done(self, resultado):
-        for destino in (*IMAGENES_PLANTILLA, *CARAS):
-            self.trabajos.cancelar(f"traer_{destino}")
+        self.cancelar_imagenes()
         recuerdo = preferencias.abrir()
         if self.acomodada:
             recuerdo.setValue("tapas/ventana", self.saveGeometry())

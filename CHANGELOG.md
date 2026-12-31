@@ -14,6 +14,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Cambiado
 - La casilla y la ventana de tapas se llaman "Tapa, contratapa y lomo"
+- La imagen de la plantilla, la foto del autor y el ajuste de la imagen son independientes: cambiarlos en la tapa, la contratapa o el lomo ya no cambia las otras. "La misma que el resto del libro" vuelve atrás
 
 ---
 
