@@ -109,7 +109,7 @@ class BlankInsertionDialog(QDialog):
         """
         super().__init__(parent)
         permitir_maximizar(self)
-        self.setWindowTitle("Tapa y contratapa")
+        self.setWindowTitle("Tapa, contratapa y lomo")
         self.setMinimumSize(900, 600)
         self.resize(1200, 760)
 

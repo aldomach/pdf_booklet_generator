@@ -52,9 +52,9 @@ class PagesSection(QGroupBox):
         row2.addWidget(self.btn_modules_config)
         layout.addLayout(row2)
         
-        # Fila 3: Tapa y Contratapa
+        # Fila 3: Tapa, Contratapa y Lomo
         row3 = QHBoxLayout()
-        self.check_covers = QCheckBox("Tapa y Contratapa")
+        self.check_covers = QCheckBox("Tapa, Contratapa y Lomo")
         self.check_covers.toggled.connect(self.covers_changed.emit)
         row3.addWidget(self.check_covers)
         row3.addStretch()

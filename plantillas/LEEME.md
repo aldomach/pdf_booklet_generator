@@ -1,6 +1,6 @@
 # Plantillas de tapa y contratapa
 
-Cada archivo `.json` de esta carpeta es una plantilla. Para agregar una, copiá un archivo existente, cambiale el nombre y editalo. Aparece al volver a abrir la ventana "Tapa y contratapa". Si tiene un error, la app la saltea y lo avisa en esa ventana.
+Cada archivo `.json` de esta carpeta es una plantilla. Para agregar una, copiá un archivo existente, cambiale el nombre y editalo. Aparece al volver a abrir la ventana "Tapa, contratapa y lomo". Si tiene un error, la app la saltea y lo avisa en esa ventana.
 
 Tres (`clasica`, `imagen` y `minimal`) están además copiadas en el código, por si se pierden los archivos: borrarlas de acá no las saca de la lista, pero editarlas sí las cambia. Para quien programa: después de cambiarlas, correr `python -m core.plantillas_basicas`.
 
