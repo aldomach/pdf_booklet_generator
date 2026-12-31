@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal
 
 from core.image_utils import contar_paginas_pdf
-from config.page_numbering import ESTADOS_NUMERO
+from config.page_numbering import CON_NUMERO, ESTADOS_NUMERO, OCULTO
 from core.page_ranges import leer_rangos
 from core.pdf_utils import estado_de_modulo, normalizar_modulo, poner_estado_modulo, posicion_de_modulo
 from ui.file_dialogs import filtro
@@ -47,7 +47,7 @@ class ModuloWidget(QFrame):
     
     eliminar = Signal(object)
     
-    def __init__(self, modulo, secuencia, parent=None):
+    def __init__(self, modulo, secuencia, parent=None, nuevo=False):
         """
         Args:
             secuencia: Páginas sobre las que se cuenta, con su número en el PDF original
@@ -110,6 +110,9 @@ class ModuloWidget(QFrame):
             self.combo_numero.addItem(texto[0].lower() + texto[1:], clave)
         self.combo_numero.setToolTip("Lo común en una página en blanco es que cuente, pero que no se imprima")
         self.combo_numero.setCurrentIndex(self.combo_numero.findData(estado_de_modulo(modulo)))
+        # Hasta que se elija algo, sigue al tipo: las blancas no lo imprimen, las de un archivo sí
+        self.numero_elegido = not nuevo
+        self.combo_numero.activated.connect(lambda: setattr(self, "numero_elegido", True))
         fila.addWidget(self.combo_numero)
         layout.addLayout(fila)
         
@@ -138,6 +141,9 @@ class ModuloWidget(QFrame):
     def on_tipo_cambiado(self):
         if self.combo_tipo.currentData() and not self.archivo:
             self.seleccionar_archivo()
+        if not self.numero_elegido:
+            estado = CON_NUMERO if self.combo_tipo.currentData() else OCULTO
+            self.combo_numero.setCurrentIndex(self.combo_numero.findData(estado))
         self.describir()
     
     def seleccionar_archivo(self):
@@ -256,7 +262,10 @@ class ModulesDialog(QDialog):
     
     def agregar_modulo(self, modulo):
         """Agrega un módulo a la lista"""
-        widget = ModuloWidget(normalizar_modulo(modulo), self.secuencia())
+        nuevo = not modulo
+        widget = ModuloWidget(
+            normalizar_modulo({"numero_oculto": True} if nuevo else modulo), self.secuencia(), nuevo=nuevo
+        )
         widget.eliminar.connect(self.eliminar_modulo)
         self.layout_modulos.addWidget(widget)
         self.modulos.append(widget)

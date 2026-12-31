@@ -28,9 +28,8 @@ from .pdf_loader import (
 )
 from .pdf_utils import (
     COLORES_LINEAS, add_cover_pages, apply_module_insertions, calculate_numbering_range,
-    crear_cara, cantidad_de_modulo, pagina_blanca
+    compute_position, crear_cara, cantidad_de_modulo, numero_en_libro, pagina_blanca
 )
-from .simulation_utils import pagina_simulada
 from .vector_pages import FuenteVectorial, NoSePuedeIncrustar, incrustar
 
 # El nombre de la clase no coincide con el del formato: viene de un esquema anterior
@@ -200,6 +199,41 @@ def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_h
     )
 
 
+@dataclass(frozen=True)
+class PaginaSimulada:
+    """Una página en su lugar de la hoja. Medidas en pt, desde abajo a la izquierda"""
+    numero: int  # En el libro
+    tipo: str  # Ver simulation_utils.ETIQUETAS; None si es del PDF
+    x: float
+    y: float
+    ancho: float
+    alto: float
+    giro: int  # Antihorario
+    impreso: tuple  # (texto, x, y) del número que se imprime, dentro de la página; None si no lleva
+
+
+@dataclass(frozen=True)
+class CaraSimulada:
+    ancho: float
+    alto: float
+    paginas: list
+    lineas: list  # (tipo, x1, y1, x2, y2)
+
+
+class _Testigo:
+    """Ocupa el lugar de una página al imponer, y anota dónde la pusieron (ver draw_image)"""
+    
+    def __init__(self, size, anotar, giro=0):
+        self.size, self.anotar, self.giro = size, anotar, giro
+    
+    def rotate(self, angulo, expand=False):
+        size = self.size[::-1] if angulo % 180 else self.size
+        return _Testigo(size, self.anotar, self.giro + angulo)
+    
+    def dibujar(self, canvas, x, y, ancho, alto):
+        self.anotar(canvas.getPageNumber(), x, y, ancho, alto, self.giro)
+
+
 class VistaHojas:
     """Arma, de a una, las hojas impuestas para la vista de impresión"""
     
@@ -207,12 +241,12 @@ class VistaHojas:
         """
         Args:
             paginas: Páginas del libro original
-            simulada: True para mostrar números en lugar del contenido
+            simulada: True si se va a usar caras_simuladas, y no crear
             calidad: Una de CALIDADES
             crear: Función que genera las tapas (ver preparar_paginas)
         """
         self.documento, self.ajuste = documento, ajuste
-        self.opciones, self.simulada, self.calidad = opciones, simulada, calidad
+        self.opciones, self.calidad = opciones, calidad
         self.proporcion = proporcion(opciones.formato)
         ancho = calidad.pagina_en_hoja[0]
         self.pagina_en_hoja = ancho, round(ancho * self.proporcion)
@@ -221,21 +255,18 @@ class VistaHojas:
         self.paginas, self.reales = preparar_paginas(paginas, opciones, crear)
         
         self.cantidad = contar_hojas(len(self.paginas), opciones.armado, opciones.firma)
-        self.apaisada = ARMADOS[opciones.armado].apaisada
+        ancho, alto = HOJAS_LIBRO[opciones.hoja].medidas
+        self.forma_hoja = ancho / alto if ARMADOS[opciones.armado].apaisada else alto / ancho  # Alto / ancho
     
     def crear(self, indice):
         """Retorna (anverso, reverso) de una hoja, desde 0"""
         with tempfile.TemporaryDirectory() as carpeta:
             pdf = os.path.join(carpeta, "hoja.pdf")
-            if self.simulada:
-                conseguir = self._simular
-            else:
-                # Primero averiguar qué páginas lleva, para convertirlas todas juntas
-                usadas, vacia = {}, Image.new("RGB", (1, 1))
-                self._dibujar(indice, pdf, lambda pagina, i: usadas.update({i: pagina}) or vacia)
-                imagenes = self._conseguir_paginas(usadas)
-                conseguir = lambda pagina, i: imagenes[i]
-            self._dibujar(indice, pdf, conseguir, COLORES_LINEAS)
+            # Primero averiguar qué páginas lleva, para convertirlas todas juntas
+            usadas, vacia = {}, Image.new("RGB", (1, 1))
+            self._dibujar(indice, pdf, lambda pagina, i: usadas.update({i: pagina}) or vacia)
+            imagenes = self._conseguir_paginas(usadas)
+            self._dibujar(indice, pdf, lambda pagina, i: imagenes[i], COLORES_LINEAS)
             # En pantalla todas las hojas se ven del mismo tamaño: una más grande no necesita más puntos
             reduccion = HOJAS_LIBRO["a4"].medidas[0] / HOJAS_LIBRO[self.opciones.hoja].medidas[0]
             return tuple(convert_from_path(pdf, dpi=round(self.calidad.dpi_hojas * reduccion)))
@@ -245,8 +276,41 @@ class VistaHojas:
             PaginasBajoDemanda(self.paginas, conseguir), self.reales, self.opciones, pdf, colores, indice
         )
     
-    def _simular(self, pagina, i):
-        return pagina_simulada(i + 1, *self.pagina_en_hoja, pagina.info.get("tipo_pagina"))
+    def caras_simuladas(self):
+        """
+        Todas las caras de las hojas, en orden, sin contenido: qué página va en cada lugar. Las
+        ubica el mismo código que hace el PDF.
+        """
+        opciones, armado = self.opciones, ARMADOS[self.opciones.armado]
+        ancho, alto = HOJAS_LIBRO[opciones.hoja].medidas
+        if armado.apaisada:
+            ancho, alto = alto, ancho
+        numeracion, caras = preparar_numeracion(opciones, self.paginas), [[] for _ in range(self.cantidad * 2)]
+        
+        def conseguir(pagina, i):
+            def anotar(cara, x, y, w, h, giro):
+                texto, impreso = numero_en_libro(i + 1, self.reales, numeracion), None
+                if texto:
+                    medidas = (h, w) if giro % 180 else (w, h)
+                    impreso = texto, *compute_position(numeracion.pos_mode, *medidas, numeracion.margin)
+                caras[cara - 1].append(
+                    PaginaSimulada(i + 1, pagina.info.get("tipo_pagina"), x, y, w, h, giro, impreso)
+                )
+            return _Testigo(self.pagina_en_hoja, anotar)
+        
+        with tempfile.TemporaryDirectory() as carpeta:
+            self._dibujar(None, os.path.join(carpeta, "hojas.pdf"), conseguir)
+        
+        columnas, filas = armado.piezas
+        lineas = []
+        if opciones.linea_corte:
+            lineas += [("corte", ancho * i / columnas, 0, ancho * i / columnas, alto) for i in range(1, columnas)]
+            lineas += [("corte", 0, alto * i / filas, ancho, alto * i / filas) for i in range(1, filas)]
+        if opciones.linea_doblez and armado.dobla_al_ancho:
+            lineas += [("doblez", ancho * (i + 0.5) / columnas, 0, ancho * (i + 0.5) / columnas, alto) for i in range(columnas)]
+        elif opciones.linea_doblez:
+            lineas += [("doblez", 0, alto * (i + 0.5) / filas, ancho, alto * (i + 0.5) / filas) for i in range(filas)]
+        return [CaraSimulada(ancho, alto, paginas, lineas) for paginas in caras]
     
     def _conseguir_paginas(self, usadas):
         tamano = self.pagina_en_hoja

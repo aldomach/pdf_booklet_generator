@@ -5,11 +5,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QRadioButton, QButtonGroup,
     QSpinBox, QGroupBox, QPushButton, QBoxLayout, QCheckBox
 )
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from core.pdf_utils import COLORES_LINEAS
 from ui import preferencias
 from ui.widgets.custom_widgets import ResetSlider
+from .simulated_sheet import dibujar_cara
 
 
 def comprimir_hoja(caras):
@@ -215,30 +216,34 @@ class SheetViewer(QWidget):
     def is_simulation_active(self):
         return self.rad_simulation.isChecked()
         
-    def mostrar_hojas(self, hojas, cantidad, apaisadas):
+    def mostrar_hojas(self, hojas, cantidad, forma):
         """
-        Muestra las hojas; cada una se arma recién cuando queda a la vista.
+        Muestra las hojas; cada una se arma recién cuando queda a la vista. Reusa los recuadros
+        que ya están: es más rápido, y así no se mueve ni parpadea lo que se estaba mirando.
         
         Args:
-            hojas: ColaVisible que las consigue: índice -> lo que retorna comprimir_hoja
+            hojas: Quien las consigue: ColaVisible, índice -> lo que retorna comprimir_hoja; o
+                   HojasSimuladas
+            forma: Alto / ancho de la hoja
         """
-        barra = self.scroll_area.verticalScrollBar()
-        lugar = barra.value()
-        # Lo que se veía queda hasta que llega lo nuevo, para que no parpadee con cada cambio
-        anteriores = [item.pixmap if item.apaisada == apaisadas else None for item in self.items]
-        self.clean_layout()
         if self.hojas:
             self.hojas.cerrar()
         self.hojas = hojas
-        hojas.llego.connect(self.hoja_llego)
-        for i in range(cantidad):
-            for cara, nombre in enumerate(("Anverso", "Reverso")):
-                item = SheetItemWidget(f"Hoja {i + 1} - {nombre}", hojas, i, cara, apaisadas, self.zoom_level)
-                item.pixmap = anteriores[len(self.items)] if len(self.items) < len(anteriores) else None
-                self.items.append(item)
-                self.grid_layout.addWidget(item, i, cara)
-    
-        QTimer.singleShot(0, lambda: barra.setValue(lugar))  # Cuando Qt ya sabe cuánto miden
+        if hasattr(hojas, "llego"):
+            hojas.llego.connect(self.hoja_llego)
+        while len(self.items) > cantidad * 2:
+            item = self.items.pop()
+            self.grid_layout.removeWidget(item)
+            item.deleteLater()
+        for item in self.items:
+            item.reiniciar(hojas, forma)
+        for i in range(len(self.items), cantidad * 2):
+            hoja, cara = divmod(i, 2)
+            item = SheetItemWidget(
+                f"Hoja {hoja + 1} - {('Anverso', 'Reverso')[cara]}", hojas, hoja, cara, forma, self.zoom_level
+            )
+            self.items.append(item)
+            self.grid_layout.addWidget(item, hoja, cara)
     
     def soltar_las_que_no_se_ven(self):
         for item in self.items:
@@ -252,21 +257,14 @@ class SheetViewer(QWidget):
     
     def on_update_clicked(self):
         self.update_requested.emit()
-            
-    def clean_layout(self):
-        # Remove all widgets
-        self.items = []
-        while self.grid_layout.count():
-            item = self.grid_layout.takeAt(0)
-            widget = item.widget()
-            if widget:
-                widget.deleteLater()
+
 
 class SheetItemWidget(QWidget):
     """Widget wrapper para mostrar imagen centrada y controlada por zoom"""
-    def __init__(self, title, hojas, indice, cara, apaisada, zoom=0.5):
+    def __init__(self, title, hojas, indice, cara, forma, zoom=0.5):
         super().__init__()
-        self.hojas, self.indice, self.cara, self.apaisada = hojas, indice, cara, apaisada
+        self.hojas, self.indice, self.cara = hojas, indice, cara
+        self.simulada = None  # CaraSimulada, en lugar de una imagen
         self.lista = False
         self.title = title
         self.zoom = zoom
@@ -294,7 +292,17 @@ class SheetItemWidget(QWidget):
         self.layout.addWidget(self.lbl_img)
         
         # Hasta que esté lista, un recuadro vacío con su forma
-        self.proporcion = 595 / 842 if apaisada else 842 / 595
+        self.proporcion = forma
+    
+    def reiniciar(self, hojas, forma):
+        """Pasa a mostrar otra versión de la hoja. La anterior queda a la vista hasta que llegue"""
+        if abs(forma - self.proporcion) > 0.001:
+            self.pixmap = self.simulada = None
+            self.lbl_img.clear()
+        self.hojas, self.proporcion, self.lista = hojas, forma, False
+        if self.pixmap is None:
+            self.update_image()
+        self.update()
     
     def paintEvent(self, event):
         # Solo se dibuja lo que está a la vista: es el momento de pedir la hoja
@@ -307,13 +315,17 @@ class SheetItemWidget(QWidget):
         caras = self.hojas.obtener(self.indice)
         if caras:
             self.lista = True
-            self.pixmap = QPixmap()
-            self.pixmap.loadFromData(caras[self.cara], "PNG")
+            cara = caras[self.cara]
+            if isinstance(cara, bytes):
+                self.simulada, self.pixmap = None, QPixmap()
+                self.pixmap.loadFromData(cara, "PNG")
+            else:
+                self.simulada = cara
             self.update_image()
     
     def soltar(self):
         """Libera la imagen; al volver a verse se abre de nuevo. Conserva su tamaño, para no mover las demás"""
-        self.lista, self.pixmap = False, None
+        self.lista, self.pixmap, self.simulada = False, None, None
         self.lbl_img.clear()
         
     def set_zoom(self, zoom):
@@ -344,6 +356,11 @@ class SheetItemWidget(QWidget):
         # Pero si es menor, mantenerlo chico (no estirar a full width)
         final_w = min(target_w, available_w)
         
+        if self.simulada:
+            self.pixmap = dibujar_cara(self.simulada, final_w, self.devicePixelRatioF())
+            self.lbl_img.setPixmap(self.pixmap)
+            self.lbl_img.setFixedSize(final_w, round(final_w * self.proporcion))
+            return
         if not self.pixmap:
             self.lbl_img.setFixedSize(final_w, round(final_w * self.proporcion))
             return

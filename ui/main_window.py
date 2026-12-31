@@ -41,6 +41,7 @@ from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusion
 from ui.viewers import ReadingWindow
 from ui.widgets.custom_widgets import ColumnaDesplazable
 from ui.viewers.sheet_viewer import comprimir_hoja
+from ui.viewers.simulated_sheet import HojasSimuladas
 from ui.widgets import (
     PDFSection, BookletSection, OutputSection,
     PagesSection, PreviewSection
@@ -58,7 +59,6 @@ class MainWindow(QMainWindow):
         self.lectura = None  # ReadingWindow, mientras está abierta
         self.espera_hojas = QTimer(self)
         self.espera_hojas.setSingleShot(True)
-        self.espera_hojas.setInterval(400)
         self.espera_hojas.timeout.connect(self.actualizar_hojas_solas)
         self.file_path = ""
         self.blank_insertion_config = BlankInsertionConfig()
@@ -557,6 +557,7 @@ class MainWindow(QMainWindow):
                 anteriores = [n for n in range(1, pagina + (lado == "despues")) if n not in self.excluidas()]
                 pagina, lado = (len(anteriores), "despues") if anteriores else (1, "antes")
             modulo = {"cantidad": cantidad, "pagina": pagina, "lado": lado, "inversa": bool(vecino and vecino["inversa"])}
+            modulo["numero_oculto"] = not con_archivo  # Lo común en una página en blanco: cuenta, pero no se imprime
             if con_archivo:
                 modulo["archivo"] = elegir_archivo_a_insertar(self.lectura or self)
                 if not modulo["archivo"]:
@@ -1142,11 +1143,14 @@ class MainWindow(QMainWindow):
             self.paginas_base(), opciones,
             is_simulated, CALIDADES[self.calidad], self.crear_cara_recordada
         )
-        hojas = ColaVisible(
-            self.trabajos, "hojas", "Armando las hojas",
-            lambda indices: {i: comprimir_hoja(vista.crear(i)) for i in indices}, por_tanda=2, parent=self
-        )
-        self.preview_section.sheet_viewer.mostrar_hojas(hojas, vista.cantidad, vista.apaisada)
+        if is_simulated:
+            hojas = HojasSimuladas(vista)
+        else:
+            hojas = ColaVisible(
+                self.trabajos, "hojas", "Armando las hojas",
+                lambda indices: {i: comprimir_hoja(vista.crear(i)) for i in indices}, por_tanda=2, parent=self
+            )
+        self.preview_section.sheet_viewer.mostrar_hojas(hojas, vista.cantidad, vista.forma_hoja)
         self.estado_hojas_mostrado = self.estado_hojas()
         self.revisar_vista_hojas()
     
@@ -1177,7 +1181,8 @@ class MainWindow(QMainWindow):
         visor, vieja = self.preview_section.sheet_viewer, self.estado_hojas() != self.estado_hojas_mostrado
         visor.set_desactualizada(vieja)
         if vieja and visor.se_actualiza_sola():
-            self.espera_hojas.start()  # Con cada cambio empieza de nuevo: se rehace al terminar de elegir
+            # Con cada cambio empieza de nuevo: se rehace al terminar de elegir. La simulación es inmediata
+            self.espera_hojas.start(20 if visor.is_simulation_active() else 400)
     
     def actualizar_hojas_solas(self):
         visor = self.preview_section.sheet_viewer

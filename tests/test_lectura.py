@@ -298,6 +298,8 @@ class TestNumeroDeCadaPagina(PruebaVentana):
     def test_blancas_insertadas(self):
         self.visor.ir_a_pagina(4)
         elegir_en_menu(self.visor, "Insertar una hoja en blanco")
+        self.assertEqual(self.numeros()[3:7], ["4", None, None, "7"])  # Así empiezan
+        self.elegir(5, "Se imprime")
         self.assertEqual(self.numeros()[3:7], ["4", "5", "6", "7"])
         titulo = self.elegir(5, "No se imprime, pero cuenta")
         self.assertEqual(titulo, "Número de las 2 páginas insertadas juntas")

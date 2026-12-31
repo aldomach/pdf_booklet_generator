@@ -210,7 +210,7 @@ def reemplazar_entre_restantes(modulos, lugar, total):
             despues.append(ubicar(modulo, donde - 1))
         else:
             antes.append(ubicar(modulo, donde))
-    return antes + [ubicar(normalizar_modulo({}), lugar)] + despues
+    return antes + [ubicar(normalizar_modulo({"numero_oculto": True}), lugar)] + despues
 
 
 def cantidad_de_modulo(modulo):

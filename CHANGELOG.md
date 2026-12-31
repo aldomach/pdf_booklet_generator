@@ -14,6 +14,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - "Abrir guardado...", junto al de seleccionar el PDF, reemplaza a "Abrir proyecto" y "Abrir configuración": si el archivo trae un libro, pregunta si seguir con él o usar solo sus opciones. "Recordar carpeta" vale para los dos botones
 - Clic al lado de la tapa o de la contratapa: muestra el libro en 3D desde ese lado; otro clic vuelve al libro, por el lado que quedó a la vista
 - Elegir en cada página si su número se imprime, si solo cuenta o si ni cuenta: con "Editar acá", el clic derecho o la ventana de numeración. También en las páginas insertadas
+- La vista de impresión simulada se dibuja directo en pantalla, sin crear un PDF: aparece y se actualiza al instante
+- Las páginas en blanco nuevas cuentan, pero no imprimen su número; se puede cambiar en cada una
 - "Editar acá" y el clic derecho también insertan una hoja en blanco (2 páginas), siempre como frente y dorso de una misma hoja
 - Clic derecho en una página del libro: insertar antes o después, excluirla o reemplazarla
 - Las dos "Etiqueta de cuaderno" muestran la biografía con la foto del autor, y usan Arial
