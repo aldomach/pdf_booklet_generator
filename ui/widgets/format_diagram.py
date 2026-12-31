@@ -66,7 +66,8 @@ class FormatDiagram(QWidget):
             )
         p.drawText(QRectF(0, alto + 4 + 2 * renglon, self.width(), renglon), Qt.AlignmentFlag.AlignCenter, voltear)
     
-    def _hoja(self, p, r, armado):
+    @staticmethod
+    def _hoja(p, r, armado):
         """La hoja impresa, con una de sus piezas resaltada"""
         columnas, filas = armado.piezas
         w, h = r.width() / columnas, r.height() / filas
@@ -74,7 +75,7 @@ class FormatDiagram(QWidget):
         p.fillRect(QRectF(r.left(), r.top(), w, h), QColor(PIEZA))
         p.setPen(QPen(QColor(BORDE), 1))
         p.drawRect(r)
-        p.setPen(self._linea("doblez"))
+        p.setPen(FormatDiagram._linea("doblez"))
         if armado.dobla_al_ancho:
             for c in range(columnas):
                 x = r.left() + (c + 0.5) * w
@@ -83,7 +84,7 @@ class FormatDiagram(QWidget):
             for f in range(filas):
                 y = r.top() + (f + 0.5) * h
                 p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
-        p.setPen(self._linea("corte"))
+        p.setPen(FormatDiagram._linea("corte"))
         for c in range(1, columnas):
             p.drawLine(QPointF(r.left() + c * w, r.top()), QPointF(r.left() + c * w, r.bottom()))
         for f in range(1, filas):
@@ -126,3 +127,65 @@ class FormatDiagram(QWidget):
         p.drawLine(QPointF(x - 8, y), QPointF(x + 8, y))
         p.drawLine(QPointF(x + 8, y), QPointF(x + 3, y - 4))
         p.drawLine(QPointF(x + 8, y), QPointF(x + 3, y + 4))
+
+
+class StackDiagram(QWidget):
+    """En qué orden se apilan las partes: la hoja con ellas numeradas, y el montón que forman"""
+    
+    def __init__(self, formato, hoja, parent=None):
+        super().__init__(parent)
+        self.armado, self.papel = ARMADOS[clave_armado(formato, hoja)], HOJAS_LIBRO[hoja]
+        self.setMinimumSize(340, 230)
+        self.setAccessibleDescription("Las partes se apilan de izquierda a derecha y de arriba a abajo, la primera encima")
+    
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        columnas, filas = self.armado.piezas
+        ancho, alto = self.papel.medidas[::-1] if self.armado.apaisada else self.papel.medidas
+        renglon = self.fontMetrics().height() + 6
+        escala = min((self.width() * 0.5 - 20) / ancho, (self.height() - renglon - 10) / alto)
+        w, h = ancho * escala / columnas, alto * escala / filas
+        x, y = (self.width() * 0.5 - ancho * escala) / 2, (self.height() - renglon - alto * escala) / 2
+        FormatDiagram._hoja(p, QRectF(x, y, ancho * escala, alto * escala), self.armado)
+        letra = p.font()
+        letra.setBold(True)
+        letra.setPixelSize(max(13, round(min(w, h) * 0.45)))
+        p.setFont(letra)
+        p.setPen(QColor("black"))
+        for i in range(columnas * filas):
+            fila, columna = divmod(i, columnas)
+            lugar = QRectF(x + columna * w, y + fila * h, w, h)
+            # Un círculo tapa la línea de doblez, para que el número se lea
+            lado = letra.pixelSize() * 1.3
+            circulo = QRectF(lugar.center().x() - lado / 2, lugar.center().y() - lado / 2, lado, lado)
+            p.setBrush(QColor(PAPEL))
+            p.setPen(QPen(QColor(BORDE), 1))
+            p.drawEllipse(circulo)
+            p.setPen(QColor("black"))
+            p.drawText(circulo, Qt.AlignmentFlag.AlignCenter, str(i + 1))
+        
+        # El montón, visto un poco de arriba: de la última, abajo, a la primera
+        cantidad, corrido = columnas * filas, 9
+        ancho_parte = min(w * 1.3, self.width() * 0.5 - 30 - corrido * cantidad)
+        alto_parte = ancho_parte * h / w
+        izquierda = self.width() * 0.5 + (self.width() * 0.5 - ancho_parte - corrido * (cantidad - 1)) / 2
+        arriba = (self.height() - renglon - alto_parte - corrido * (cantidad - 1)) / 2
+        letra.setPixelSize(13)
+        for i in reversed(range(cantidad)):
+            parte = QRectF(izquierda + i * corrido, arriba + i * corrido, ancho_parte, alto_parte)
+            p.setBrush(QColor(PIEZA if i == 0 else PAPEL))
+            p.setPen(QPen(QColor(BORDE), 1))
+            p.drawRect(parte)
+        letra.setPixelSize(max(13, round(min(ancho_parte, alto_parte) * 0.45)))
+        p.setFont(letra)
+        p.setPen(QColor("black"))
+        p.drawText(QRectF(izquierda, arriba, ancho_parte, alto_parte), Qt.AlignmentFlag.AlignCenter, "1")
+        p.setFont(self.font())
+        p.setPen(self.palette().windowText().color())
+        FormatDiagram._flecha(p, self.width() * 0.5, (self.height() - renglon) / 2)
+        for i, texto in enumerate(("Partes de cada hoja", "Apiladas: la 1, encima")):
+            p.drawText(
+                QRectF(i * self.width() / 2, self.height() - renglon, self.width() / 2, renglon),
+                Qt.AlignmentFlag.AlignCenter, texto
+            )

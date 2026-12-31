@@ -34,7 +34,7 @@ class BookletSection(QGroupBox):
         self.btn_ayuda.setAutoRaise(True)
         self.btn_ayuda.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxQuestion))
         self.btn_ayuda.setIconSize(QSize(20, 20))
-        self.btn_ayuda.setToolTip("Ver todos los tamaños y cómo se arman")
+        self.btn_ayuda.setToolTip("Cómo imprimir, cortar y doblar este libro, y todos los tamaños (F1)")
         self.btn_ayuda.setAccessibleName("Ayuda")
         self.btn_ayuda.clicked.connect(self.help_requested.emit)
         self.type_combo = QComboBox()

@@ -142,3 +142,71 @@ def pasos(formato, hoja="a4"):
         "No se corta" if piezas == 1 else f"Cortar en {piezas}",
         "Doblar al medio" if piezas == 1 else "Apilar y doblar todo junto"
     )
+
+
+def instrucciones(formato, hoja, firma, paginas=0, separadas=False, tapas_aparte=False):
+    """
+    Todo lo que hay que hacer con el PDF para llegar al libro: lista de (qué hacer, cómo).
+    
+    Args:
+        firma: Páginas por cuadernillo
+        paginas: Las del libro, con el relleno; 0 si todavía no se sabe
+        separadas: Si el anverso y el reverso se guardan en dos PDF
+        tapas_aparte: Si las tapas van en un pliego
+    """
+    armado, nombre = ARMADOS[clave_armado(formato, hoja)], HOJAS_LIBRO[hoja].nombre
+    piezas, por_cuadernillo = armado.cantidad_piezas, max(1, firma // armado.paginas_por_hoja)
+    cuadernillos = -(-paginas // firma) if paginas else 0
+    hojas = sum(-(-min(firma, paginas - i) // armado.paginas_por_hoja) for i in range(0, paginas, firma))
+    borde = "corto" if armado.apaisada else "largo"
+    
+    def contar(cantidad, cosa):
+        return f"{cantidad} {cosa}" + ("" if cantidad == 1 else "s")
+    
+    imprimir = f"En hoja {nombre}, al 100 % o «tamaño real», nunca «ajustar a la página». "
+    if separadas:
+        imprimir += (
+            "Primero el PDF del anverso; después volvé a poner esas hojas y mandá el del reverso. Cada impresora las "
+            "toma distinto: probá antes con una sola hoja, hasta que el dorso quede derecho."
+        )
+    else:
+        imprimir += (
+            f"Doble faz, volteando por el borde {borde}. Si la impresora no hace doble faz, marcá «Anverso y reverso "
+            "por separado» al crear el PDF. Conviene probar antes con una sola hoja."
+        )
+    lista = [("Imprimir", imprimir)]
+    
+    total = f" Este libro lleva {contar(hojas, 'hoja')} en {contar(cuadernillos, 'cuadernillo')}." if paginas else ""
+    if por_cuadernillo == 1:
+        separar = f"Con el patrón elegido, cada hoja es un cuadernillo.{total}"
+    else:
+        separar = f"Con el patrón elegido, cada {por_cuadernillo} hojas forman un cuadernillo.{total}"
+        separar += " El último puede tener menos." if cuadernillos != 1 else ""
+    lista.append(("Separar los cuadernillos", f"{separar} Dejá las hojas en el orden en que salieron, con la página 1 a la vista."))
+    
+    juntas = "la hoja" if por_cuadernillo == 1 else "juntas todas las hojas de un cuadernillo"
+    if piezas > 1:
+        lista.append((f"Cortar en {piezas}", f"Cortá {juntas}, por las líneas de corte."))
+        lista.append((
+            "Apilar las partes",
+            "Como se lee la hoja: de izquierda a derecha y de arriba a abajo. La primera queda encima y las demás van "
+            "debajo, sin girarlas ni darlas vuelta. Así ya están en orden. Si alguna salió vacía, se tira."
+        ))
+        lista.append(("Doblar", "Todo el cuadernillo junto, al medio, con la página 1 (o la tapa) hacia afuera."))
+    else:
+        lista.append(("Doblar", f"Doblá {juntas} al medio, con la página 1 (o la tapa) hacia afuera."))
+    
+    solo = "Con un solo cuadernillo alcanza con abrochar en el doblez."
+    varios = (
+        "van uno al lado del otro, en orden y con los dobleces del mismo lado, y se cosen o se pegan por ahí. No se "
+        "meten uno adentro de otro."
+    )
+    unir = solo if cuadernillos == 1 else f"Los cuadernillos {varios}" if cuadernillos else f"{solo} Si son varios, {varios}"
+    lista.append(("Unir", unir))
+    if tapas_aparte:
+        lista.append((
+            "Poner la tapa",
+            "El pliego de tapa se imprime de un solo lado, al 100 %. Se corta por las marcas llenas, se dobla por las "
+            "punteadas y se pega al lomo."
+        ))
+    return lista

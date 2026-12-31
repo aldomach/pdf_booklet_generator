@@ -8,7 +8,7 @@ from core import pdf_to_images
 from core.booklet_builder import CLASES, PAGINAS_POR_HOJA, OpcionesLibro, comparar_patrones, contar_hojas, dibujar_hojas
 from pypdf import PdfReader
 from reportlab.lib.pagesizes import A3
-from core.formatos import ARMADOS, HOJAS_LIBRO, medida_libro, nombre_libro, patrones, proporcion
+from core.formatos import ARMADOS, HOJAS_LIBRO, instrucciones, medida_libro, nombre_libro, patrones, proporcion
 from core.image_utils import contar_paginas_pdf
 
 
@@ -112,6 +112,23 @@ class TestTodasLasHojas(unittest.TestCase):
                             for i in range(0, len(caras), por_cuadernillo):
                                 leidas += armar_cuadernillo(caras[i:i + por_cuadernillo], opciones.armado)
                             self.assertEqual(leidas, list(range(1, total + 1)))
+    
+    def test_instrucciones(self):
+        """Los pasos dicen lo mismo que se simula, para cada libro"""
+        for hoja, datos in HOJAS_LIBRO.items():
+            for formato in datos.formatos:
+                for firma in {n for _, n in patrones(formato, hoja)}:
+                    armado = ARMADOS[OpcionesLibro(formato, firma, hoja=hoja).armado]
+                    for paginas in (0, 4, 100):
+                        pasos = instrucciones(formato, hoja, firma, paginas)
+                        titulos, texto = [t for t, _ in pasos], " ".join(como for _, como in pasos)
+                        self.assertEqual("Apilar las partes" in titulos, armado.cantidad_piezas > 1)
+                        self.assertIn("borde corto" if armado.apaisada else "borde largo", texto)
+                        if paginas:
+                            hojas = contar_hojas(paginas, OpcionesLibro(formato, firma, hoja=hoja).armado, firma)
+                            self.assertRegex(texto, rf"lleva {hojas} hojas? en {-(-paginas // firma)} cuadernillo")
+        self.assertIn("reverso", instrucciones("A5", "a4", 8, separadas=True)[0][1])
+        self.assertEqual(instrucciones("A5", "a4", 8, tapas_aparte=True)[-1][0], "Poner la tapa")
     
     def test_nombres(self):
         self.assertEqual(nombre_libro("A5"), "Libro (A5) (14,8 × 21 cm)")

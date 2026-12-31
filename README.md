@@ -51,7 +51,7 @@ El mismo comando en Linux crea el programa para Linux (`dist/PDFBooklet/PDFBookl
 
 Imprimir doble faz **al 100 %**, sin "ajustar a la página".
 
-El dibujo de "Opciones de Booklet" muestra los pasos del libro elegido, y el botón **?**, los de todos. En hoja A4:
+El dibujo de "Opciones de Booklet" muestra los pasos del libro elegido, y el botón **?** (o F1), las instrucciones completas de ese libro y un resumen de todos. En hoja A4:
 
 | Tipo | Voltear por | Cortar | Doblar |
 |---|---|---|---|

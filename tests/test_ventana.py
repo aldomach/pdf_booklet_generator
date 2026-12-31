@@ -1419,6 +1419,25 @@ class TestMemoriaYVentanas(PruebaVentana):
             with self.subTest(dialogo=type(dialogo).__name__):
                 self.assertTrue(dialogo.windowFlags() & Qt.WindowType.WindowMaximizeButtonHint)
     
+    def test_ayuda_del_libro_elegido(self):
+        """Abre con los pasos del libro que está elegido, y se dibuja en todos"""
+        from PySide6.QtWidgets import QLabel
+        v, textos = self.ventana, []
+        v.pdf_section.abrir(self.pdf)
+        
+        def mirar(dialogo):
+            dialogo.show()
+            dialogo.grab()
+            textos.append(" ".join(e.text() for e in dialogo.findChildren(QLabel)))
+        
+        with mock.patch.object(modulo.BookletHelpDialog, "exec", mirar):
+            for tipo in range(v.booklet_section.type_combo.count()):
+                v.booklet_section.set_type_index(tipo)
+                v.show_booklet_help()
+        self.assertNotIn("Apilar las partes", textos[0])
+        self.assertTrue(all("Apilar las partes" in texto for texto in textos[1:]))
+        self.assertIn("Este libro lleva 1 hoja en 1 cuadernillo.", textos[1])
+    
     def test_las_pestanas_siguen_el_tema(self):
         """Al cambiar de tema con la ventana abierta, todo lo de adentro toma los colores nuevos"""
         v = self.ventana

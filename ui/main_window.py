@@ -282,6 +282,10 @@ class MainWindow(QMainWindow):
         
         menu_ayuda = menu_bar.addMenu("Ayuda")
         
+        accion_armar = QAction("Cómo imprimir y armar el libro...", self)
+        accion_armar.setShortcut("F1")
+        accion_armar.triggered.connect(lambda: self.show_booklet_help())
+        menu_ayuda.addAction(accion_armar)
         accion_acerca = QAction("Acerca de", self)
         accion_acerca.triggered.connect(self.mostrar_acerca_de)
         menu_ayuda.addAction(accion_acerca)
@@ -775,13 +779,13 @@ class MainWindow(QMainWindow):
         
         def terminar(mensaje):
             seccion.set_generando(False)
-            self.preview_section.trabajos.avisar("✔ " + mensaje.replace("\n", " · "))
+            self.preview_section.trabajos.avisar("✔ " + mensaje.replace("\n", " · ") + " · Cómo armarlo: F1")
             if abrir:
                 # Al abrirse ya se ve que terminó: no hace falta otro aviso
                 for ruta in salida.archivos():
                     QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(ruta)))
             else:
-                QMessageBox.information(self, "Completado", mensaje)
+                QMessageBox.information(self, "Completado", mensaje + "\n\nCómo imprimirlo y armarlo: menú Ayuda, o F1.")
         
         def fallar(error):
             seccion.set_generando(False)
@@ -1049,8 +1053,12 @@ class MainWindow(QMainWindow):
             self.booklet_section.set_pattern_index(dlg.result)
     
     def show_booklet_help(self):
-        """Muestra el diálogo de ayuda de formatos de booklet"""
-        dialog = BookletHelpDialog(self, self.booklet_section.get_hoja())
+        """Muestra cómo imprimir y armar el libro elegido"""
+        dialog = BookletHelpDialog(
+            self, self.booklet_section.get_hoja(), self.booklet_section.get_formato(), self.booklet_section.get_firma(),
+            paginas=self.total_paginas_final, separadas=self.output_section.is_split_enabled(),
+            tapas_aparte=self.output_section.son_tapas_aparte()
+        )
         dialog.exec()
     
     def mostrar_acerca_de(self):
