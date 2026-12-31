@@ -36,6 +36,7 @@ from ui.cover_output import SalidaTapas
 from ui.file_dialogs import carpeta_inicial, guardar_como
 from ui.page_source import ColaVisible, FuentePaginas
 from ui.dialogs.parts_dialog import PartsDialog
+from ui.dialogs.page_order_dialog import PageOrderDialog
 from ui.dialogs.pattern_dialog import PatternDialog
 from ui.dialogs.modules_dialog import ModulesDialog, elegir_archivo_a_insertar, paginas_de_modulo
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
@@ -123,6 +124,7 @@ class MainWindow(QMainWindow):
         self.pdf_section.file_selected.connect(self.on_file_selected)
         self.pdf_section.adjustment_requested.connect(self.on_adjustment_requested)
         self.pdf_section.guardado_pedido.connect(self.abrir_guardado)
+        self.pdf_section.ordenar_pedido.connect(self.ordenar_paginas)
         
         # Opciones de Booklet
         self.booklet_section = BookletSection()
@@ -246,6 +248,7 @@ class MainWindow(QMainWindow):
             ("Nuevo", "Ctrl+N", lambda: self.nuevo()),
             None,
             ("Abrir PDF...", "Ctrl+O", lambda: self.pdf_section.seleccionar_archivo()),
+            ("Ordenar páginas...", "", lambda: self.ordenar_paginas()),
             None,
             ("Generar PDF Booklet", "Ctrl+G", lambda: self.procesar_pdf()),
             ("Generar PDF (sobrescribir)", "Ctrl+Shift+G", lambda: self.procesar_pdf(sobrescribir=True)),
@@ -721,6 +724,25 @@ class MainWindow(QMainWindow):
         self.revisar_vista_hojas()
     
     # Diálogos de configuración
+    def ordenar_paginas(self):
+        """Arma la base del libro con páginas de uno o varios PDF. El resultado es otro PDF, que queda abierto"""
+        exclusion, insercion = self.pages_exclusion_config, self.blank_insertion_config
+        numeros = self.page_numbering_config
+        quedan = ["las páginas excluidas"] * bool(exclusion.exclusion_text.strip())
+        quedan += ["las páginas insertadas"] * bool(insercion.modules)
+        se_borran = ["los ajustes de «Ajustar PDF»"] * (self.adjustment_config != SIN_AJUSTES)
+        se_borran += ["los números quitados en cada página"] * bool(numeros.ocultas or numeros.sin_contar)
+        dlg = PageOrderDialog(self.trabajos, self.file_path, self.archivos_protegidos(), quedan, se_borran, self)
+        if not dlg.exec() or not self.pdf_section.abrir(dlg.ruta) or not dlg.borrar:
+            return
+        exclusion.from_dict({})
+        insercion.modules = []
+        self.pages_section.set_exclusion_enabled(False)
+        self.pages_section.set_modules_enabled(False)
+        self.actualizar_contador_paginas()
+        self.update_preview()
+        self.olvidar_cambios()  # Eran del otro PDF
+    
     def abrir_config_exclusion(self):
         """Abre el diálogo de configuración de exclusión de páginas"""
         with self.cambio_de_paginas("cambios en la exclusión"):

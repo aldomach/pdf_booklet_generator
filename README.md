@@ -10,6 +10,7 @@ Versión 2.0.0 · Autor: [https://www.aldo.net.ar](https://www.aldo.net.ar)
 
 - **Cuatro tamaños:** A5 (hoja doblada), A6, A7 y A8 (hoja cortada y doblada), con cuadernillos del tamaño que elijas. En hoja A3 salen libros A4, A5, A6 y A7; en carta y oficio, medios, cuartos, octavos y dieciseisavos. También libros apaisados (más anchos que altos).
 - **Tapa, contratapa y lomo:** con una imagen, un PDF o una plantilla. Las plantillas llevan título, autor, sinopsis, biografía con foto, editorial, código QR, ISBN y más; con casillas se elige qué va en cada parte.
+- **Ordenar páginas:** arrastrarlas para cambiar su orden y traer páginas de varios PDF, para armar la base del libro.
 - **Páginas:** excluir, insertar en blanco o de otros archivos, y numerar.
 - **Salidas:** el libro, anverso y reverso por separado, un pliego de tapa para envolver el libro, y un PDF para gráfica con sangrado y marcas de corte.
 - **Texto nítido:** opción que conserva el texto original, sin convertirlo en imagen. El archivo pesa mucho menos y se crea en segundos.
@@ -47,7 +48,7 @@ El mismo comando en Linux crea el programa para Linux (`dist/PDFBooklet/PDFBookl
 
 ## Uso rápido
 
-1. **Seleccionar PDF.**
+1. **Seleccionar PDF.** Si hay que cambiar el orden o juntar varios, **Ordenar páginas...** crea uno nuevo; conviene hacerlo antes que lo demás.
 2. Elegir la **hoja** de la impresora, el **libro** y el **patrón** (cuántas hojas lleva cada cuadernillo). "Comparar..." muestra cómo queda con cada uno.
 3. Tildar lo que haga falta en **Páginas** y completar cada "Config".
 4. Revisar la vista previa. En "Páginas del Libro", el botón **Editar acá** (o el clic derecho en una página) inserta o excluye páginas en ese lugar, e "Ir a..." lleva a una página del libro.

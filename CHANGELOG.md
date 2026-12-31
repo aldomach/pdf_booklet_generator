@@ -9,6 +9,9 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Sin publicar]
 
+### Agregado
+- "Ordenar páginas...", junto a "Seleccionar PDF": arrastrar las páginas para cambiar su orden, traer otras de más PDF, girarlas o quitarlas. Crea un PDF nuevo, que queda abierto como libro; los originales no cambian
+
 ---
 
 ## [2.0.0] - 2026-12-31

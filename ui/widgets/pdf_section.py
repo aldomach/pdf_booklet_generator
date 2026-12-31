@@ -22,6 +22,7 @@ class PDFSection(QGroupBox):
     file_selected = Signal(str, int)  # file_path, total_pages
     adjustment_requested = Signal()   # Señal para solicitar ajuste
     guardado_pedido = Signal()
+    ordenar_pedido = Signal()
     
     def __init__(self, parent=None):
         super().__init__("Abrir", parent)
@@ -44,6 +45,12 @@ class PDFSection(QGroupBox):
         )
         self.btn_guardado.clicked.connect(self.guardado_pedido.emit)
         row.addWidget(self.btn_guardado)
+        self.btn_ordenar = QPushButton("Ordenar páginas...")
+        self.btn_ordenar.setToolTip(
+            "Cambiar el orden de las páginas, y traer otras de más PDF, para armar la base del libro"
+        )
+        self.btn_ordenar.clicked.connect(self.ordenar_pedido.emit)
+        row.addWidget(self.btn_ordenar)
         row.addStretch()
         
         row = QHBoxLayout()

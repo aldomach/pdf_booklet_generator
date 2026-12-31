@@ -31,6 +31,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 | RF-022 | Imprimir o guardar las tapas y el lomo sin crear el libro, desde su ventana o la principal (pedido 2026-12-30) | Salen a tamaño real; si la hoja elegida es chica, avisa |
 | RF-023 | Libro en 3D (pedido 2026-12-30) | Ancho, alto y grosor en proporción real: el grosor es el del lomo o, sin lomo, el que suman las hojas según el papel elegido |
 | RF-024 | Instrucciones de armado dentro de la app (pedido 2026-12-30) | Cambian con el libro, el patrón y la cantidad de páginas, y coinciden con el armado simulado |
+| RF-025 | Ordenar páginas de uno o varios PDF para armar la base del libro (aprobado 2026-12-31) | Se arrastran entre franjas: desde otro PDF se copian. Crea un PDF nuevo con las páginas originales, sin perder calidad, y lo abre. Avisa si hay opciones que van por número de página |
 | SEG-001 | No dañar el PDF original | El archivo de origen nunca se modifica |
 
 ## Fuera de alcance
