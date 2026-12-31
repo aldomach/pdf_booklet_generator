@@ -95,6 +95,7 @@ class LienzoLibro(QWidget):
         self.update()
     
     def terminar(self):
+        self.animacion.stop()
         self.anteriores = None
         self.escaladas.clear()
         self.update()
@@ -126,6 +127,10 @@ class LienzoLibro(QWidget):
         self.caras_3d = caras
         self.setCursor(Qt.CursorShape.OpenHandCursor if caras else Qt.CursorShape.PointingHandCursor)
         self.terminar()
+    
+    def se_ve_la_tapa(self):
+        """En 3D, si está más de frente la tapa que la contratapa"""
+        return math.cos(math.radians(self.angulos[0])) > 0
     
     def margen(self):
         return max(MARGEN_MINIMO, min(MARGEN_MAXIMO, self.disponible.height() * 0.045))

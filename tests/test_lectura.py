@@ -343,6 +343,26 @@ class TestNumerosYLomo(PruebaVentana):
                 QTest.mouseRelease(lienzo, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
                 self.assertTrue(visor.btn_3d.isChecked())
                 clic(0.5)
+        # Si se giró, vuelve del lado que quedó a la vista; un giro chico no alcanza
+        for entrada, mesa, giro, salida in (
+            (ultima, 0.95, 20, 0), (0, 0.05, 170, ultima), (ultima, 0.95, 100, ultima), (0, 0.05, 280, 0)
+        ):
+            with self.subTest(entrada=entrada, giro=giro):
+                visor.ir_a_abertura(entrada)
+                lienzo.terminar()
+                clic(mesa)
+                lienzo.angulos = giro, 10
+                clic(0.5)
+                self.assertEqual(visor.current_spread, salida)
+                self.assertFalse(lienzo.esta_animando())
+                self.assertEqual(visor.info_label.text(), "Contratapa" if salida else "Tapa")
+        # Desde el medio del libro no se pierde la página
+        visor.ir_a_abertura(2)
+        lienzo.terminar()
+        visor.btn_3d.click()
+        lienzo.angulos = 170, 10
+        clic(0.5)
+        self.assertEqual(visor.current_spread, 2)
         # Del lado de la página sigue pasando la hoja
         visor.go_first()
         lienzo.terminar()

@@ -218,7 +218,7 @@ class AdvancedViewer(QWidget):
         self.lienzo.pedida.connect(self.on_hoja_pedida)
         self.lienzo.menu_pedido.connect(self.on_menu_pedido)
         self.lienzo.mesa_apretada.connect(lambda: self.ver_en_3d(True))
-        self.lienzo.clic_en_3d.connect(self.cerrar_afuera)
+        self.lienzo.clic_en_3d.connect(self.on_clic_en_3d)
         self.lienzo.extremo_pedido.connect(lambda sentido: self.go_last() if sentido > 0 else self.go_first())
         self.lienzo.zoom_pedido.connect(lambda cambio: self.slider_zoom.setValue(self.slider_zoom.value() + cambio))
         self.scroll_area = QScrollArea()
@@ -310,6 +310,18 @@ class AdvancedViewer(QWidget):
             al_final = self.total_spreads > 1 and self.current_spread == self.total_spreads - 1
             self.lienzo.angulos = ANGULOS_ATRAS if al_final else ANGULOS
         self.ver_cerrado(self.btn_3d)
+    
+    def on_clic_en_3d(self):
+        """
+        Vuelve al libro. Si estaba cerrado, del lado que quedó a la vista después de girarlo; si se
+        entró desde el medio, a la página donde se estaba
+        """
+        cerrado = self.current_spread in (0, self.total_spreads - 1)
+        al_principio = self.lienzo.se_ve_la_tapa()
+        self.cerrar_afuera()
+        if cerrado:
+            self.current_spread = 0 if al_principio else self.total_spreads - 1  # Sin dar vuelta hojas
+            self.update_display()
     
     def mostrar_tapas(self):
         """Pasa al lienzo lo que corresponde al botón marcado"""
