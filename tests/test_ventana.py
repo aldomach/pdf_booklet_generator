@@ -1,4 +1,5 @@
 """La ventana principal: abrir, generar, guardar y recuperar"""
+import copy
 import io
 import json
 import os
@@ -806,7 +807,7 @@ class TestDatosDelLibro(PruebaVentana):
     
     def menu(self, dialogo, clave="imagen"):
         """Abre el menú de una imagen: {texto: acción}"""
-        dialogo.botones_imagen[clave][0].click()
+        (dialogo.btn_archivo if clave == "cara" else dialogo.botones_imagen[clave][0]).click()
         self.addCleanup(dialogo.menu_imagen.close)
         return {a.text(): a for a in dialogo.menu_imagen.actions() if a.text()}
     
@@ -844,6 +845,67 @@ class TestDatosDelLibro(PruebaVentana):
         config.from_dict(d.result)
         self.assertNotIn("otras_imagenes", config.to_dict(include_files=False)["libro"])
     
+    def test_imagenes_desde_cada_cara(self):
+        """Tapa, contratapa y lomo muestran las mismas imágenes; la casilla vale solo para esa cara"""
+        ruta = self.imagen("una.png")
+        d = self.dialogo({"tapa": {"origen": "plantilla", "plantilla": {"plantilla": "miniaturas"}}})
+        for cara in ("tapa", "contratapa", "lomo"):
+            d.elegir_cara(cara)
+            if cara != "lomo":
+                d.radio_plantilla.setChecked(True)
+            self.assertFalse(d.grupo_imagenes.isHidden())
+            self.assertTrue(d.grupo_imagenes.isEnabled() and d.contenido.isEnabled())  # El lomo no está agregado
+            self.assertTrue(d.casillas_en_cara["imagen"].text().endswith(cara))
+            self.assertEqual(d.casillas_en_cara["foto_autor"].isEnabled(), cara == "contratapa")
+        self.assertFalse(d.grupo_lomo.isEnabled())
+        with self.elegir_para_abrir(ruta):
+            d.botones_en_cara["imagen"][0].click()
+        self.assertEqual(d.datos["imagen"], ruta)
+        self.assertEqual(d.botones_imagen["imagen"][0].text(), d.botones_en_cara["imagen"][0].text())
+        d.casillas_en_cara["imagen"].setChecked(False)
+        self.assertEqual(sorted(d.datos["lugares"]["imagen"]), ["contratapa", "tapa"])
+        self.assertFalse(d.casillas["imagen", "lomo"].isChecked())
+        d.elegir_cara("tapa")
+        self.assertTrue(d.casillas_en_cara["imagen"].isChecked())
+        d.botones_en_cara["imagen"][1].click()
+        self.assertIsNone(d.datos["imagen"])
+        d.radio_archivo.setChecked(True)
+        self.assertTrue(d.grupo_imagenes.isHidden())
+    
+    def test_imagen_del_libro_como_tapa_entera(self):
+        """Con "Usar una imagen o PDF" se ofrecen las del libro y la portada de internet, solo para esa cara"""
+        libro, autor, traida = self.imagen("libro.png"), self.imagen("autor.png"), self.imagen("Uno - tapa.png")
+        d = self.dialogo()
+        d.elegir_cara("tapa")
+        d.set_imagen(libro)
+        d.set_imagen(autor, "foto_autor")
+        d.busqueda.update(libro={
+            "obra": {"covers": [7]}, "autores": [], "ediciones": [], "wikipedia": {}
+        }, edicion=-1, miniaturas={})
+        fijas = ["Portada encontrada en internet", "Imagen del libro", "Foto del autor", "Elegir un archivo o PDF..."]
+        self.assertEqual(list(self.menu(d, "cara")), fijas)
+        antes = copy.deepcopy(d.datos)
+        with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", lambda imagenes, _: {u: traida for u in imagenes}):
+            self.menu(d, "cara")["Portada encontrada en internet"].trigger()
+            self.assertFalse(d.btn_archivo.isEnabled())
+            d.elegir_cara("contratapa")  # Aunque se cambie de cara, va a la que la pidió
+            self.assertTrue(d.btn_archivo.isEnabled())
+            esperar(self.ventana, lambda: d.caras["tapa"]["archivo"])
+        self.assertEqual((d.caras["tapa"]["archivo"], d.caras["contratapa"]["archivo"]), (traida, None))
+        self.assertEqual(d.datos, antes)
+        self.assertEqual(list(self.menu(d, "cara")), fijas)  # Ya descargada, sirve también para la otra
+        self.menu(d, "cara")["Portada encontrada en internet"].trigger()
+        self.assertEqual(d.caras["contratapa"]["archivo"], traida)
+        d.elegir_cara("tapa")
+        d.ajuste.mover(10, 5)
+        ajuste = dict(d.caras["tapa"]["adjustment"])
+        self.menu(d, "cara")["Imagen del libro"].trigger()
+        self.assertEqual((d.caras["tapa"]["archivo"], d.caras["tapa"]["adjustment"]), (libro, {}))
+        self.menu(d, "cara")["Portada encontrada en internet"].trigger()
+        self.assertEqual(d.caras["tapa"]["adjustment"], ajuste)  # Vuelve como estaba
+        self.menu(d, "cara")["Olvidar las otras"].trigger()
+        self.assertEqual(d.caras["tapa"]["otros_archivos"], [])
+    
     def test_foto_del_autor_a_mano(self):
         """Como la imagen: las que ya se usaron, la de internet o un archivo; cada una con su lista"""
         una, otra, traida = (self.ruta(n) for n in ("una.png", "otra.png", "Uno - autor.png"))
@@ -858,7 +920,7 @@ class TestDatosDelLibro(PruebaVentana):
             "obra": {}, "autores": [], "ediciones": [], "wikipedia": {"foto": "https://ejemplo.com/f.jpg"}
         }, edicion=-1, miniaturas={})
         self.assertEqual(list(self.menu(d, "foto_autor")), ["Foto encontrada en internet", "Elegir un archivo..."])
-        self.assertNotIn("Tapa encontrada en internet", self.menu(d))
+        self.assertNotIn("Portada encontrada en internet", self.menu(d))
         with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", lambda imagenes, _: {d: traida for d in imagenes}):
             self.menu(d, "foto_autor")["Foto encontrada en internet"].trigger()
             esperar(self.ventana, lambda: d.datos["foto_autor"] == traida)
@@ -892,7 +954,7 @@ class TestDatosDelLibro(PruebaVentana):
         with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", lambda imagenes, carpeta: pedidas.extend(imagenes) or {
             direccion: ruta for direccion in imagenes
         }):
-            self.menu(d)["Tapa encontrada en internet"].trigger()
+            self.menu(d)["Portada encontrada en internet"].trigger()
             esperar(self.ventana, lambda: d.datos["imagen"])
         self.assertEqual(d.datos["imagen"], ruta)
         self.assertIn("/9.jpg", pedidas[0])  # La de la edición elegida
@@ -904,10 +966,10 @@ class TestDatosDelLibro(PruebaVentana):
             raise OSError("sin conexión")
         os.remove(ruta)
         with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", fallar):
-            self.menu(d)["Tapa encontrada en internet"].trigger()
+            self.menu(d)["Portada encontrada en internet"].trigger()
             esperar(self.ventana, lambda: self.avisos)
         self.assertEqual(self.avisos[-1][1], "No se pudo traer")
-        self.assertEqual(d.botones_imagen["imagen"][0].text(), "Seleccionar...")
+        self.assertEqual(d.botones_imagen["imagen"][0].text(), "Seleccionar...  ▾")
     
     def test_al_abrir_los_datos_se_ve_la_imagen(self):
         """La cara sin archivo propio pasa a usar la plantilla; la que tiene uno queda como está"""
@@ -1023,15 +1085,16 @@ class TestDatosDelLibro(PruebaVentana):
         dialogo.show()
         with self.elegir_para_abrir(local):
             dialogo.seleccionar_archivo()
-        self.assertTrue(dialogo.combo_recordados.isHidden())
+        self.assertNotIn("▾", dialogo.btn_archivo.text())  # No hay otra para elegir
         dialogo.ajuste.mover(10, 5)
         ajuste = dict(dialogo.caras["tapa"]["adjustment"])
         self.buscar(dialogo, {}, {"tapa": internet})
         self.assertEqual(dialogo.caras["tapa"]["archivo"], internet)
         dialogo.elegir_cara("tapa")
-        self.assertFalse(dialogo.combo_recordados.isHidden())
-        self.assertEqual([dialogo.combo_recordados.itemData(i) for i in range(2)], [internet, local])
-        dialogo.on_recordado_elegido(1)
+        self.assertIn("▾", dialogo.btn_archivo.text())
+        opciones = self.menu(dialogo, "cara")
+        self.assertEqual(list(opciones), ["local.png", "Olvidar las otras", "Elegir un archivo o PDF..."])
+        opciones["local.png"].trigger()
         self.assertEqual(dialogo.caras["tapa"]["archivo"], local)
         self.assertEqual(dialogo.caras["tapa"]["adjustment"], ajuste)
         self.assertEqual([o["archivo"] for o in dialogo.caras["tapa"]["otros_archivos"]], [internet])
@@ -1052,7 +1115,8 @@ class TestDatosDelLibro(PruebaVentana):
         sin_rutas = otra.blank_insertion_config.to_dict(include_files=False)
         self.assertNotIn("otros_archivos", sin_rutas["tapa"])
         nuevo = self.dialogo(otra.blank_insertion_config.get_config_dict())
-        nuevo.btn_olvidar.click()
+        nuevo.elegir_cara("tapa")
+        nuevo.guardar("otros_archivos", [])
         self.assertEqual(nuevo.caras["tapa"]["otros_archivos"], [])
         self.assertEqual(nuevo.caras["tapa"]["archivo"], local)
     

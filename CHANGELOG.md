@@ -10,6 +10,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
+- La imagen y la foto del autor también se eligen desde Tapa, Contratapa y Lomo, con una casilla para mostrarlas en esa cara
+- "Usar una imagen o PDF" ofrece en una sola lista la portada encontrada en internet, la imagen del libro, la foto del autor y las que ya se usaron en esa cara
 - La imagen de la plantilla y la foto del autor se eligen de una lista: las que ya se usaron en el libro, la encontrada en internet o un archivo; para la imagen, también la foto del autor
 - "Abrir guardado...", junto al de seleccionar el PDF, reemplaza a "Abrir proyecto" y "Abrir configuración": si el archivo trae un libro, pregunta si seguir con él o usar solo sus opciones. "Recordar carpeta" vale para los dos botones
 - Clic al lado de la tapa o de la contratapa: muestra el libro en 3D desde ese lado; otro clic vuelve al libro, por el lado que quedó a la vista
