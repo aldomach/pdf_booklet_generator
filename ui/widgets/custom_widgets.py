@@ -1,6 +1,6 @@
-from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget
-from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtWidgets import QFrame, QPushButton, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QPointF, QSize, Qt
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 
 from core.image_transform_utils import aplanar
 
@@ -48,6 +48,46 @@ def tono_de_imagen(boton):
 def permitir_maximizar(dialogo):
     """Agrega el botón de maximizar, que las ventanas de diálogo no traen"""
     dialogo.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+
+
+class BotonAgrandar(QPushButton):
+    """Cuatro esquinas, como en los videos. Queda fijo arriba a la derecha de un QScrollArea, sobre lo que muestra"""
+    LADO, MARGEN = 34, 10
+    
+    def __init__(self, area):
+        super().__init__(area)
+        self.area = area
+        self.setFixedSize(self.LADO, self.LADO)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        area.viewport().installEventFilter(self)
+        self.ubicar()
+    
+    def ubicar(self):
+        visible = self.area.viewport().geometry()  # Sin la barra para desplazarse
+        self.move(visible.right() + 1 - self.LADO - self.MARGEN, visible.top() + self.MARGEN)
+        self.raise_()
+    
+    def eventFilter(self, objeto, evento):
+        if evento.type() in (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
+            self.ubicar()
+        return super().eventFilter(objeto, evento)
+    
+    def paintEvent(self, evento):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # Oscuro con borde claro: se distingue sobre la mesa, sobre una hoja y en los dos temas
+        p.setPen(QPen(QColor(255, 255, 255, 150), 1))
+        p.setBrush(self.palette().highlight() if self.underMouse() else QColor(25, 25, 25, 215))
+        p.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 6, 6)
+        p.setPen(QPen(Qt.GlobalColor.white, 2.4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        centro, lejos, largo = self.LADO / 2, 8, 5
+        for x in (-1, 1):
+            for y in (-1, 1):
+                p.drawPolyline([
+                    QPointF(centro + x * (lejos - largo), centro + y * lejos), QPointF(centro + x * lejos, centro + y * lejos),
+                    QPointF(centro + x * lejos, centro + y * (lejos - largo))
+                ])
 
 
 class ColumnaDesplazable(QScrollArea):

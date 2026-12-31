@@ -63,6 +63,26 @@ class TestLectura(PruebaVentana):
     def esperar_hoja(self):
         esperar(self.ventana, lambda: self.visor.lienzo.anteriores is None)
     
+    def test_icono_en_la_vista(self):
+        """Arriba a la derecha de cada vista, sin tapar la barra; no está cuando ya se está leyendo"""
+        seccion = self.ventana.preview_section
+        self.ventana.show()
+        for i, visor in enumerate((seccion.viewer, seccion.sheet_viewer)):
+            seccion.tabs.setCurrentIndex(i)
+            for ancho in (1300, 950):
+                self.ventana.resize(ancho, 750)
+                app.processEvents()
+                boton, visible = seccion.botones_leer[i + 1], visor.scroll_area.viewport().geometry()
+                self.assertTrue(boton.isVisible() and visible.contains(boton.geometry()))
+                self.assertLess(visible.right() - boton.geometry().right(), 15)
+            QTest.mouseClick(boton, Qt.MouseButton.LeftButton)
+            self.assertIsNotNone(self.ventana.lectura)
+            self.assertEqual(seccion.tabs.currentIndex(), i)  # Sigue en la misma pestaña
+            self.assertFalse(boton.isVisible())
+            self.ventana.lectura.close()
+            app.processEvents()
+            self.assertTrue(boton.isVisible())
+    
     def test_ventana_grande(self):
         """Son las mismas pestañas: van a la ventana grande y vuelven, en la misma página"""
         seccion = self.ventana.preview_section

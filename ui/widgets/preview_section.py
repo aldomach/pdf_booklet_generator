@@ -15,7 +15,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from ui.viewers import AdvancedViewer
 from ui.viewers.sheet_viewer import SheetViewer
-from ui.widgets.custom_widgets import resaltar_pestanas
+from ui.widgets.custom_widgets import BotonAgrandar, resaltar_pestanas
 from ui.widgets.task_panel import TaskPanel
 from core.booklet_builder import CALIDADES
 
@@ -95,6 +95,15 @@ class PreviewSection(QGroupBox):
         self.sheet_viewer.update_requested.connect(self.on_sheet_update_requested)
         self.tabs.addTab(self.sheet_viewer, "Vista de Impresión (Hojas)")
         
+        # El modo lectura, a mano en las dos vistas
+        self.botones_leer = [self.viewer.btn_leer]
+        for visor in (self.viewer, self.sheet_viewer):
+            boton = BotonAgrandar(visor.scroll_area)
+            boton.setToolTip("Modo lectura (F11)")
+            boton.setAccessibleName("Modo lectura")
+            boton.clicked.connect(self.viewer.lectura_pedida.emit)
+            self.botones_leer.append(boton)
+        
         self.tabs.currentChanged.connect(self.on_tab_changed)
         
         layout.addWidget(self.tabs)
@@ -116,7 +125,8 @@ class PreviewSection(QGroupBox):
         """Pasa las pestañas y el avance a otra ventana, con un botón más en la esquina"""
         layout.addWidget(self.tabs, 1)
         layout.addWidget(self.trabajos)
-        self.viewer.btn_leer.hide()
+        for leer in self.botones_leer:
+            leer.hide()
         self.fila_esquina.addWidget(boton)
         self.tabs.show()
         self.viewer.lienzo.setFocus()
@@ -127,7 +137,8 @@ class PreviewSection(QGroupBox):
         boton.setParent(None)
         self.layout().addWidget(self.tabs)
         self.layout().addWidget(self.trabajos)
-        self.viewer.btn_leer.show()
+        for leer in self.botones_leer:
+            leer.show()
         self.set_preview_enabled(self.habilitada)
 
     def set_calidad(self, clave):
