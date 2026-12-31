@@ -7,13 +7,14 @@ import os
 from PIL import Image
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel, QPushButton,
-    QComboBox, QCheckBox, QFileDialog, QLineEdit, QRadioButton, QSpinBox, QDialogButtonBox, QScrollArea, QWidget, QFrame
+    QComboBox, QFileDialog, QLineEdit, QRadioButton, QSpinBox, QDialogButtonBox, QScrollArea, QWidget, QFrame
 )
 from PySide6.QtCore import Qt, Signal
 
 from core.image_utils import contar_paginas_pdf
+from config.page_numbering import ESTADOS_NUMERO
 from core.page_ranges import leer_rangos
-from core.pdf_utils import normalizar_modulo, posicion_de_modulo
+from core.pdf_utils import estado_de_modulo, normalizar_modulo, poner_estado_modulo, posicion_de_modulo
 from ui.file_dialogs import filtro
 from ui.widgets.custom_widgets import permitir_maximizar
 
@@ -103,10 +104,13 @@ class ModuloWidget(QFrame):
         fila = QHBoxLayout()
         self.label_resultado = QLabel()
         fila.addWidget(self.label_resultado, 1)
-        self.check_numero = QCheckBox("Llevan número")
-        self.check_numero.setToolTip("Sin tildar, estas páginas no muestran número ni cuentan")
-        self.check_numero.setChecked(modulo["con_numero"])
-        fila.addWidget(self.check_numero)
+        fila.addWidget(QLabel("Su número:"))
+        self.combo_numero = QComboBox()
+        for clave, texto in ESTADOS_NUMERO:
+            self.combo_numero.addItem(texto[0].lower() + texto[1:], clave)
+        self.combo_numero.setToolTip("Lo común en una página en blanco es que cuente, pero que no se imprima")
+        self.combo_numero.setCurrentIndex(self.combo_numero.findData(estado_de_modulo(modulo)))
+        fila.addWidget(self.combo_numero)
         layout.addLayout(fila)
         
         self.spin_cantidad.setValue(modulo["cantidad"])
@@ -124,9 +128,9 @@ class ModuloWidget(QFrame):
             "cantidad": self.spin_cantidad.value(),
             "pagina": self.spin_pagina.value(),
             "lado": self.combo_lado.currentData(),
-            "inversa": self.combo_desde.currentData(),
-            "con_numero": self.check_numero.isChecked()
+            "inversa": self.combo_desde.currentData()
         }
+        poner_estado_modulo(modulo, self.combo_numero.currentData())
         if self.combo_tipo.currentData():
             modulo.update(archivo=self.archivo, paginas=self.texto_paginas.text().strip())
         return modulo

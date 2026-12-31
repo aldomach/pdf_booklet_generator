@@ -11,7 +11,7 @@ App de escritorio que convierte un PDF en un booklet listo para imprimir en A4 o
 | RF-002 | Relleno automático: el mínimo que permite el armado físico | Múltiplo de 4 en todos los formatos; las piezas sobrantes se descartan; contratapa siempre última. Las blancas que agrega el usuario no tienen límite ni cuentan para esta regla |
 | RF-003 | Excluir páginas | No aparecen en el libro; se eligen por texto, en miniaturas o desde el visor |
 | RF-004 | Insertar blancas o páginas de otros archivos, tapa y contratapa | Aparecen en la posición pedida, contada sobre el PDF original desde el inicio o desde el final |
-| RF-005 | Numeración configurable | Tapas, sus blancas y el relleno no se numeran ni cuentan; las páginas insertadas sí. `{COUNT}` es el último número impreso. El número sale derecho en todos los formatos |
+| RF-005 | Numeración configurable | Tapas, sus blancas y el relleno no se numeran ni cuentan; las páginas insertadas sí. En cada página se puede elegir: se imprime; no se imprime, pero cuenta; o ni se imprime ni cuenta (2026-12-30). `{COUNT}` es el último número impreso. El número sale derecho en todos los formatos |
 | RF-006 | Anverso y reverso por separado | Dos PDF, sin archivo sobrante |
 | RF-007 | Vista previa de libro y de hojas | Coincide con el PDF generado |
 | RF-008 | Configuraciones y proyectos | Recuperan todas las opciones; el proyecto, también los archivos. Al guardar y al abrir se eligen las partes; las no marcadas no cambian (2026-12-30). Uno incompatible se avisa y no cambia nada. Se abren con un solo botón; si trae un PDF, se elige seguir con ese libro o usar solo sus opciones |

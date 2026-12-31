@@ -7,8 +7,9 @@ from PySide6.QtWidgets import (
     QScrollArea, QMenu, QLineEdit, QBoxLayout
 )
 from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PySide6.QtGui import QActionGroup, QColor, QFont, QFontMetricsF, QPainter
 from PIL import Image
+from config.page_numbering import CON_NUMERO, ESTADOS_NUMERO, OCULTO, SIN_CONTAR
 from core.pdf_loader import PaginaPdf, es_del_libro
 from core.pdf_utils import compute_position, numero_en_libro
 from core.simulation_utils import pagina_cargando
@@ -31,6 +32,7 @@ class AdvancedViewer(QWidget):
     page_exclusion_requested = Signal(int)  # page_number
     reemplazo_pedido = Signal(int)  # página del PDF que se cambia por una en blanco
     lectura_pedida = Signal()
+    numero_pedido = Signal(object, str)  # {"pagina"} del PDF o {"modulo"} insertado, y uno de ESTADOS_NUMERO
     insercion_pedida = Signal(object, bool, int)  # lugar (ver lugar_entre), de un archivo, cuántas si son blancas
     
     def __init__(self, parent=None):
@@ -526,6 +528,39 @@ class AdvancedViewer(QWidget):
             destino.addAction(f"Reemplazar {cual} por una en blanco (página {pagina_pdf} del PDF)").triggered.connect(
                 lambda _, p=pagina_pdf: self.reemplazo_pedido.emit(p)
             )
+        destino.addSeparator()
+        for lado, numero in (("izquierda", self.current_left_page_num), ("derecha", self.current_right_page_num)):
+            if numero and solo in (None, lado):
+                self.agregar_menu_numero(destino, numero, "" if solo else f" (la de la {lado})")
+    
+    def agregar_menu_numero(self, destino, lugar, aclaracion):
+        """Submenú para elegir si una página lleva número. Las tapas, sus blancas y el relleno nunca llevan"""
+        pagina, titulo = self.pages[lugar - 1], f"Número de la página {lugar}{aclaracion}"
+        modulo = pagina.info.get("modulo")
+        if modulo is not None:
+            cual = {"modulo": modulo}
+            estado = SIN_CONTAR if pagina.info["sin_numero"] else OCULTO if pagina.info["numero_oculto"] else CON_NUMERO
+            juntas = sum(otra.info.get("modulo") == modulo for otra in self.pages)
+            if juntas > 1:
+                titulo = f"Número de las {juntas} páginas insertadas juntas"
+        elif isinstance(pagina, PaginaPdf):
+            cual, estado = {"pagina": pagina.numero}, self.numeracion.estado_de(pagina.numero) if self.numeracion else CON_NUMERO
+        else:
+            return
+        if any(menu.title() == titulo for menu in self.submenus):
+            return  # Las dos que se ven se insertaron juntas
+        numeradas = bool(self.numeracion and self.numeracion.enabled)
+        menu = QMenu(titulo if numeradas else "Número de página (la numeración está apagada)", destino)
+        menu.setEnabled(numeradas)
+        destino.addMenu(menu)
+        self.submenus.append(menu)
+        grupo = QActionGroup(menu)
+        for clave, texto in ESTADOS_NUMERO:
+            accion = menu.addAction(texto)
+            accion.setCheckable(True)
+            accion.setChecked(clave == estado)
+            grupo.addAction(accion)
+            accion.triggered.connect(lambda _, e=clave: self.numero_pedido.emit(cual, e))
     
     def lugares_para_insertar(self, solo=None):
         """

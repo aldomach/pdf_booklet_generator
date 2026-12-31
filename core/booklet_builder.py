@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from pdf2image import convert_from_path
 from PIL import Image
 
+from config.page_numbering import CON_NUMERO, OCULTO, SIN_CONTAR
 from .booklet_a4 import BookletA4
 from .booklet_a5 import BookletA5
 from .booklet_a7 import BookletA7
@@ -171,7 +172,15 @@ def comparar_patrones(total_pdf, opciones, firmas):
 def preparar_numeracion(opciones, paginas):
     """Copia la numeración, sumando a lo que se omite las tapas, sus blancas y lo que no lleva número"""
     numeracion = copy.deepcopy(opciones.numeracion)
-    numeracion.saltear = {i for i, pagina in enumerate(paginas, 1) if pagina.info.get("sin_numero")}
+    numeracion.saltear, numeracion.no_imprimir = set(), set()
+    for i, pagina in enumerate(paginas, 1):
+        estado = CON_NUMERO
+        if isinstance(pagina, PaginaPdf) and es_del_libro(pagina.numero):
+            estado = numeracion.estado_de(pagina.numero)
+        if pagina.info.get("sin_numero") or estado == SIN_CONTAR:
+            numeracion.saltear.add(i)
+        elif pagina.info.get("numero_oculto") or estado == OCULTO:
+            numeracion.no_imprimir.add(i)
     if opciones.tapas:
         primeras, ultimas = calculate_numbering_range(opciones.tapas["tapa"], opciones.tapas["contratapa"])
         numeracion.omit_first += primeras

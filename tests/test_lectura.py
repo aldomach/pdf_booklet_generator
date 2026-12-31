@@ -4,6 +4,10 @@ import unittest
 
 from core.pdf_utils import numero_en_libro
 from tests.test_ventana import PruebaVentana, elegir_en_menu
+from pypdf import PdfReader
+from reportlab.pdfgen import canvas
+from ui.dialogs import PageNumberingDialog
+from ui.dialogs.modules_dialog import ModulesDialog
 from tests.ayudas import app, crear_pdf, esperar
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QMouseEvent
@@ -239,6 +243,113 @@ class TestInsertarEnElLugar(PruebaVentana):
             elegir_en_menu(visor, "Antes de la página 2", "...")
         self.assertEqual([p.info.get("modulo") for p in visor.pages[:5]], [None, 0, 0, 0, None])
         self.assertEqual([texto for texto, _ in visor.lugares_para_insertar()], ["Antes de la página 2 (la de la izquierda)"])
+
+
+class TestNumeroDeCadaPagina(PruebaVentana):
+    def setUp(self):
+        super().setUp()
+        vacio = self.ruta("vacio.pdf")
+        c = canvas.Canvas(vacio)
+        for _ in range(8):
+            c.showPage()
+        c.save()
+        self.v, self.visor = self.ventana, self.ventana.preview_section.viewer
+        self.v.pdf_section.abrir(vacio)
+        self.v.pages_section.set_numbering_enabled(True)
+    
+    def elegir(self, pagina, texto, lado=None):
+        """Elige como lo haría el usuario, en la página del libro"""
+        self.visor.ir_a_pagina(pagina)
+        self.visor.armar_menu_editar(lado)
+        menu = next(m for m in self.visor.submenus if m.title().startswith("Número") and (
+            f"página {pagina}" in m.title() or "juntas" in m.title()
+        ))
+        next(a for a in menu.actions() if a.text() == texto).trigger()
+        return menu.title()
+    
+    def numeros(self):
+        """Lo que se ve en cada página del libro, y lo que sale en el PDF: tiene que ser lo mismo"""
+        vista = [numero_en_libro(i, self.visor.reales, self.visor.numeracion) for i in range(1, self.visor.reales + 1)]
+        self.v.output_section.check_grafica.setChecked(True)  # Páginas sueltas y en orden
+        self.generar(sobrescribir=True)
+        impresas = [p.extract_text().strip() or None for p in PdfReader(self.ruta("vacio_grafica.pdf")).pages]
+        self.assertEqual(impresas[:len(vista)], vista)
+        libro = " ".join(p.extract_text() for p in PdfReader(self.ruta("vacio_booklet.pdf")).pages).split()
+        self.assertEqual(sorted(libro, key=int), [n for n in vista if n])
+        return vista
+    
+    def test_ocultar_o_no_contar(self):
+        self.elegir(1, "No se imprime ni cuenta")
+        self.elegir(2, "No se imprime ni cuenta")
+        self.elegir(3, "No se imprime, pero cuenta")
+        self.elegir(6, "No se imprime, pero cuenta", "izquierda")
+        self.assertEqual(self.numeros(), [None, None, None, "2", "3", None, "5", "6"])
+        config = self.v.page_numbering_config
+        self.assertEqual((config.ocultas, config.sin_contar), ([3, 6], [1, 2]))
+        self.elegir(2, "Se imprime")
+        self.assertEqual(self.numeros(), [None, "1", None, "3", "4", None, "6", "7"])
+        self.assertEqual(self.v.accion_deshacer.text(), "Deshacer: cambiar el número de una página")
+        self.v.accion_deshacer.trigger()
+        self.assertEqual(config.sin_contar, [1, 2])
+        # Cuando se corre de lugar, sigue siendo la misma página
+        self.v.on_exclusion_from_preview(4)
+        self.assertEqual(self.numeros(), [None, None, None, "2", None, "4", "5"])
+    
+    def test_blancas_insertadas(self):
+        self.visor.ir_a_pagina(4)
+        elegir_en_menu(self.visor, "Insertar una hoja en blanco")
+        self.assertEqual(self.numeros()[3:7], ["4", "5", "6", "7"])
+        titulo = self.elegir(5, "No se imprime, pero cuenta")
+        self.assertEqual(titulo, "Número de las 2 páginas insertadas juntas")
+        self.assertEqual(self.numeros()[3:7], ["4", None, None, "7"])
+        self.elegir(5, "No se imprime ni cuenta")
+        self.assertEqual(self.numeros()[3:7], ["4", None, None, "5"])
+        self.v.accion_deshacer.trigger()
+        self.assertEqual(self.numeros()[3:7], ["4", None, None, "7"])
+        # La ventana de insertar lo muestra y lo conserva
+        dialogo = ModulesDialog({"modules": self.v.blank_insertion_config.modules}, self.v, 8)
+        dialogo.accept()
+        self.assertTrue(dialogo.result["modules"][0]["numero_oculto"])
+    
+    def test_sin_numeracion_se_avisa(self):
+        self.v.pages_section.set_numbering_enabled(False)
+        self.visor.armar_menu_editar("derecha")
+        menu = self.visor.submenus[-1]
+        self.assertFalse(menu.isEnabled())
+        self.assertIn("apagada", menu.title())
+        self.v.pages_section.set_covers_enabled(True)  # La tapa nunca lleva
+        self.visor.go_first()
+        self.visor.armar_menu_editar("derecha")
+        self.assertFalse(any("Número" in m.title() for m in self.visor.submenus))
+    
+    def test_se_escribe_y_se_guarda(self):
+        config = self.v.page_numbering_config
+        dialogo = PageNumberingDialog(config, self.v, 8)
+        dialogo.edit_ocultas.setText("3-5, 1")
+        dialogo.edit_sin_contar.setText("1, -1")
+        dialogo.accept()
+        self.assertEqual((config.ocultas, config.sin_contar), ([3, 4, 5], [1, 8]))
+        dialogo = PageNumberingDialog(config, self.v, 8)
+        self.assertEqual(dialogo.edit_ocultas.text(), "3-5")
+        dialogo.edit_ocultas.setText("nada")
+        dialogo.accept()
+        self.assertEqual(self.avisos[-1][0], "warning")
+        self.assertEqual(config.ocultas, [3, 4, 5])
+        
+        with self.elegir_para_guardar(self.ruta("p.json")):
+            self.v.guardar_proyecto_como()
+        otra = self.nueva_ventana()
+        with self.elegir_para_abrir(self.ruta("p.json")):
+            otra.abrir_guardado()
+        self.assertEqual((otra.page_numbering_config.ocultas, otra.page_numbering_config.sin_contar), ([3, 4, 5], [1, 8]))
+        # En otro libro no: son de aquellas páginas
+        otra.pdf_section.abrir(self.pdf)
+        self.assertEqual(otra.page_numbering_config.ocultas, [])
+        self.partes = ("numeracion",)
+        with self.elegir_para_abrir(self.ruta("p.json")):
+            otra.abrir_guardado()
+        self.assertTrue(otra.page_numbering_config.enabled)
+        self.assertEqual(otra.page_numbering_config.ocultas, [])
 
 
 class TestNumerosYLomo(PruebaVentana):

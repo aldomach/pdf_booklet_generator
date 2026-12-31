@@ -25,7 +25,7 @@ ESQUEMA = {
     "numbering": {
         "enabled": bool, "pattern": str, "font_name": str, "font_size": NUMERO, "angle": NUMERO,
         "omit_first": int, "omit_last": int, "start_number": int, "color_rgba": list,
-        "pos_mode": int, "margin": NUMERO
+        "pos_mode": int, "margin": NUMERO, "ocultas": list, "sin_contar": list
     },
     "pages_exclusion": {"enabled": bool, "exclusion_text": str, "excluded_pages": list},
     "archivo": str

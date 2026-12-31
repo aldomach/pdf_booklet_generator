@@ -4,6 +4,13 @@ Configuración de numeración de páginas
 from PySide6.QtGui import QColor
 
 
+# Qué hacer con el número de una página: (clave, texto para el usuario)
+CON_NUMERO, OCULTO, SIN_CONTAR = "con", "oculto", "sin"
+ESTADOS_NUMERO = (
+    (CON_NUMERO, "Se imprime"), (OCULTO, "No se imprime, pero cuenta"), (SIN_CONTAR, "No se imprime ni cuenta")
+)
+
+
 class PageNumberingConfig:
     """Almacena la configuración de numeración de páginas"""
     
@@ -21,6 +28,18 @@ class PageNumberingConfig:
         self.margin = 10
         # Lugares del libro (desde 1) que no llevan número ni cuentan; se calcula al armarlo
         self.saltear = ()
+        # Los que cuentan, pero no lo muestran; también se calcula
+        self.no_imprimir = ()
+        # Lo elegido para páginas del PDF original, por su número
+        self.ocultas, self.sin_contar = [], []
+    
+    def estado_de(self, pagina):
+        """Qué se hace con el número de una página del PDF original: una clave de ESTADOS_NUMERO"""
+        return SIN_CONTAR if pagina in self.sin_contar else OCULTO if pagina in self.ocultas else CON_NUMERO
+    
+    def poner_estado(self, pagina, estado):
+        for clave, paginas in ((OCULTO, self.ocultas), (SIN_CONTAR, self.sin_contar)):
+            paginas[:] = sorted({*paginas, pagina} if estado == clave else {*paginas} - {pagina})
     
     def to_dict(self):
         """Convierte la configuración a un diccionario"""
@@ -40,7 +59,9 @@ class PageNumberingConfig:
                 self.color.alpha()
             ),
             "pos_mode": self.pos_mode,
-            "margin": self.margin
+            "margin": self.margin,
+            "ocultas": list(self.ocultas),
+            "sin_contar": list(self.sin_contar)
         }
     
     def from_dict(self, data):
@@ -61,3 +82,6 @@ class PageNumberingConfig:
         
         self.pos_mode = data.get("pos_mode", 7)
         self.margin = data.get("margin", 10)
+        self.ocultas, self.sin_contar = (
+            sorted({n for n in data.get(clave, []) if type(n) is int and n > 0}) for clave in ("ocultas", "sin_contar")
+        )

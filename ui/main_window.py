@@ -28,7 +28,7 @@ from core.image_transform_utils import SIN_AJUSTES, limpiar_ajuste
 from core.formatos import HOJAS_LIBRO, medida_cara, medida_libro, proporcion
 from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
-from core.pdf_utils import crear_cara, normalizar_modulo, reemplazar_entre_restantes
+from core.pdf_utils import crear_cara, normalizar_modulo, poner_estado_modulo, reemplazar_entre_restantes
 from ui import preferencias
 from ui.background import Trabajos
 from ui.cover_output import SalidaTapas
@@ -161,6 +161,7 @@ class MainWindow(QMainWindow):
         self.preview_section.viewer.lectura_pedida.connect(self.abrir_lectura)
         self.preview_section.viewer.insercion_pedida.connect(self.on_insercion_desde_vista)
         self.preview_section.viewer.reemplazo_pedido.connect(self.on_reemplazo_desde_vista)
+        self.preview_section.viewer.numero_pedido.connect(self.on_numero_desde_vista)
         self.preview_section.sheet_preview_requested.connect(self.on_sheet_preview_requested)
         self.preview_section.page_count_changed.connect(self.on_manual_page_count_changed)
         self.preview_section.sheet_viewer.opciones_cambiadas.connect(self.revisar_vista_hojas)
@@ -363,6 +364,7 @@ class MainWindow(QMainWindow):
         self.total_paginas_original = total_pages
         self.releer_exclusion()
         self.adjustment_config = dict(SIN_AJUSTES)
+        self.page_numbering_config.ocultas, self.page_numbering_config.sin_contar = [], []  # Eran del otro PDF
         
         # Nada se convierte todavía: cada vista pide lo que muestra
         if self.fuente:
@@ -398,13 +400,14 @@ class MainWindow(QMainWindow):
     
     # Deshacer
     def estado_paginas(self):
-        """Copia de lo que se puede deshacer: páginas excluidas e insertadas"""
+        """Copia de lo que se puede deshacer: páginas excluidas, insertadas y las que no llevan número"""
         exclusion, insercion = self.pages_exclusion_config, self.blank_insertion_config
         return {
             "excluir": self.pages_section.is_exclusion_enabled(),
             "texto": exclusion.exclusion_text, "excluidas": list(exclusion.excluded_pages),
             "insertar": self.pages_section.is_modules_enabled(),
-            "modulos": [normalizar_modulo(modulo) for modulo in insercion.modules], "sobre": insercion.modulos_sobre
+            "modulos": [normalizar_modulo(modulo) for modulo in insercion.modules], "sobre": insercion.modulos_sobre,
+            "ocultas": list(self.page_numbering_config.ocultas), "sin_contar": list(self.page_numbering_config.sin_contar)
         }
     
     @contextmanager
@@ -436,6 +439,8 @@ class MainWindow(QMainWindow):
         try:
             exclusion.exclusion_text, exclusion.excluded_pages = estado["texto"], list(estado["excluidas"])
             insercion.modules, insercion.modulos_sobre = copy.deepcopy(estado["modulos"]), estado["sobre"]
+            self.page_numbering_config.ocultas = list(estado["ocultas"])
+            self.page_numbering_config.sin_contar = list(estado["sin_contar"])
             self.pages_section.set_exclusion_enabled(estado["excluir"])
             self.pages_section.set_modules_enabled(estado["insertar"])
             self.update_preview()
@@ -524,6 +529,16 @@ class MainWindow(QMainWindow):
             else:
                 self.on_exclusion_from_preview(pagina)
                 self.on_insercion_desde_vista({"pagina": pagina, "lado": "antes"}, False)
+    
+    def on_numero_desde_vista(self, cual, estado):
+        """Cambia si el número de una página se imprime y si cuenta (ver AdvancedViewer.numero_pedido)"""
+        with self.cambio_de_paginas("cambiar el número de una página"):
+            if "modulo" in cual:
+                poner_estado_modulo(self.blank_insertion_config.modules[cual["modulo"]], estado)
+            else:
+                self.page_numbering_config.poner_estado(cual["pagina"], estado)
+        self.mostrar_paginas()
+        self.revisar_vista_hojas()
     
     def on_insercion_desde_vista(self, lugar, con_archivo, cantidad=1):
         """Inserta páginas en un lugar del libro (ver AdvancedViewer.lugar_entre)"""
@@ -672,8 +687,8 @@ class MainWindow(QMainWindow):
     
     def abrir_config_numeracion(self):
         """Abre el diálogo de configuración de numeración"""
-        dlg = PageNumberingDialog(self.page_numbering_config, self)
-        dlg.exec()
+        with self.cambio_de_paginas("cambios en la numeración"):
+            PageNumberingDialog(self.page_numbering_config, self, self.total_paginas_original).exec()
         self.mostrar_paginas()
         self.revisar_vista_hojas()
     
@@ -1035,7 +1050,11 @@ class MainWindow(QMainWindow):
                 self.pdf_faltante = datos["archivo"]
         if "datos" in partes:
             self.ultima_busqueda.clear()  # Era de otro libro
+        propias = list(self.page_numbering_config.ocultas), list(self.page_numbering_config.sin_contar)
         self.aplicar_opciones(combinar(self.reunir_opciones(True), datos, partes))
+        if "pdf" not in partes:
+            # Las del archivo son de las páginas de otro PDF
+            self.page_numbering_config.ocultas, self.page_numbering_config.sin_contar = propias
         if "archivos" in partes:
             for lugar, clave in self.blank_insertion_config.archivos():
                 encontrado = buscar_archivo(lugar[clave], carpeta)

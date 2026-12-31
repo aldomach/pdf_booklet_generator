@@ -12,6 +12,7 @@ def pdf_to_images(pdf_path, dpi=150):
     return convert_from_path(pdf_path, dpi=dpi)
 
 
+from config.page_numbering import CON_NUMERO, OCULTO, SIN_CONTAR
 from .formatos import MEDIDA_A4
 from .image_transform_utils import apply_image_adjustments
 from .pdf_loader import PaginaPdf
@@ -86,7 +87,7 @@ def texto_numero(page_number, total_pages, config):
         total_pages: Cuántas hay desde la primera hasta la última que se numera
     """
     lugar = page_number + config.omit_first
-    if not config.enabled or lugar in config.saltear:
+    if not config.enabled or lugar in config.saltear or lugar in config.no_imprimir:
         return None
     # Las páginas sin número tampoco cuentan
     en_rango = [n for n in config.saltear if config.omit_first < n <= config.omit_first + total_pages]
@@ -168,13 +169,23 @@ def normalizar_modulo(modulo):
     Completa un módulo guardado. Las versiones anteriores usaban "despues_de", y 0 era "antes de
     la primera" (o después de la última, si era inversa).
     """
-    completo = {"cantidad": 1, "pagina": 1, "lado": "despues", "inversa": False, "con_numero": True, **modulo}
+    completo = {"cantidad": 1, "pagina": 1, "lado": "despues", "inversa": False, "con_numero": True, "numero_oculto": False, **modulo}
     if "despues_de" in completo:
         pagina = completo.pop("despues_de")
         completo["pagina"] = max(1, pagina)
         if pagina == 0:
             completo["lado"] = "despues" if completo["inversa"] else "antes"
     return completo
+
+
+def estado_de_modulo(modulo):
+    """Qué se hace con el número de las páginas de un módulo: una clave de ESTADOS_NUMERO"""
+    modulo = normalizar_modulo(modulo)
+    return SIN_CONTAR if not modulo["con_numero"] else OCULTO if modulo["numero_oculto"] else CON_NUMERO
+
+
+def poner_estado_modulo(modulo, estado):
+    modulo["con_numero"], modulo["numero_oculto"] = estado != SIN_CONTAR, estado == OCULTO
 
 
 def reemplazar_entre_restantes(modulos, lugar, total):
@@ -228,6 +239,7 @@ def apply_module_insertions(pages, modules):
             nuevas = [pagina_blanca(size) for _ in range(module["cantidad"])]
         for pagina in nuevas:
             pagina.info["sin_numero"] = not module["con_numero"]
+            pagina.info["numero_oculto"] = module["numero_oculto"]
             pagina.info["modulo"] = indice
         agregadas.setdefault(lugar, []).extend(nuevas)
     

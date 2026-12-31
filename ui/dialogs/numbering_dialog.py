@@ -4,19 +4,24 @@ Diálogo de configuración de numeración de páginas
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QFormLayout,
     QLineEdit, QSpinBox, QRadioButton, QPushButton, QLabel,
-    QDialogButtonBox, QGridLayout, QColorDialog, QTextEdit
+    QDialogButtonBox, QGridLayout, QColorDialog, QTextEdit, QMessageBox
 )
+from core.page_ranges import escribir_rangos, leer_rangos
 from ui.widgets.custom_widgets import permitir_maximizar
 
 
 class PageNumberingDialog(QDialog):
     """Diálogo para configurar la numeración de páginas"""
     
-    def __init__(self, config, parent=None):
+    def __init__(self, config, parent=None, total=0):
+        """
+        Args:
+            total: Páginas del PDF abierto, para elegir algunas; 0 si no hay
+        """
         super().__init__(parent)
         permitir_maximizar(self)
         self.setWindowTitle("Configurar Numeración de Página")
-        self.config = config
+        self.config, self.total = config, total
         
         self.color = self.config.color
         main_layout = QVBoxLayout()
@@ -75,6 +80,18 @@ class PageNumberingDialog(QDialog):
         self.start_number_spin.setRange(1, 9999)
         self.start_number_spin.setValue(self.config.start_number)
         range_layout.addRow("Empezar a contar desde:", self.start_number_spin)
+        
+        self.edit_ocultas, self.edit_sin_contar = (QLineEdit(escribir_rangos(paginas)) for paginas in (
+            config.ocultas, config.sin_contar
+        ))
+        for texto, campo, ayuda in (
+            ("Cuentan, sin imprimirlo:", self.edit_ocultas, "Lo común en portadas, comienzos de capítulo y páginas en blanco"),
+            ("Ni se imprime ni cuentan:", self.edit_sin_contar, "Para láminas u hojas agregadas que no son parte del texto")
+        ):
+            campo.setPlaceholderText("Páginas del PDF, por ejemplo: 1-3, 8")
+            campo.setToolTip(ayuda + ".\nTambién se elige en la vista del libro, con «Editar acá» o el clic derecho")
+            campo.setEnabled(total > 0)
+            range_layout.addRow(texto, campo)
         
         # Agregar nota explicativa
         note_label = QLabel(
@@ -164,6 +181,15 @@ class PageNumberingDialog(QDialog):
     
     def accept(self):
         """Guarda los valores y acepta el diálogo"""
+        if self.total:
+            (ocultas, errores), (sin_contar, otros) = (
+                leer_rangos(campo.text(), self.total) for campo in (self.edit_ocultas, self.edit_sin_contar)
+            )
+            if errores or otros:
+                QMessageBox.warning(self, "Páginas", "\n".join(errores + otros))
+                return
+            self.config.sin_contar = sin_contar
+            self.config.ocultas = [n for n in ocultas if n not in sin_contar]
         self.config.pattern = self.pattern_edit.text()
         self.config.font_name = self.font_edit.text()
         self.config.font_size = self.font_size_spin.value()
