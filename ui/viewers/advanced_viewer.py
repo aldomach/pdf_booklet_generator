@@ -142,7 +142,7 @@ class AdvancedViewer(QWidget):
         # ============================================================
         self.info_label = QLabel("Página 0 de 0")
         self.info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.info_label.setStyleSheet("font-weight: bold; font-size: 10pt;")
+        self.info_label.setStyleSheet("font-size: 9pt; border: none; padding: 0 4px;")
         self.info_label.setFixedHeight(25)
         toolbar_layout.addWidget(self.info_label)
         
