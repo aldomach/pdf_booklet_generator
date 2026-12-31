@@ -826,7 +826,7 @@ class TestDatosDelLibro(PruebaVentana):
         self.menu(d)["Foto del autor"].trigger()
         self.assertEqual((d.datos["imagen"], d.datos["ajuste_imagen"]), (rutas["autor"], {}))
         opciones = self.menu(d)
-        self.assertEqual(list(opciones), ["otra.png", "cara.png", "Elegir un archivo..."])  # La actual no se ofrece
+        self.assertEqual(list(opciones), ["Foto del autor (en uso)", "otra.png", "cara.png", "Elegir un archivo..."])
         opciones["otra.png"].trigger()
         self.assertEqual(d.datos["imagen"], rutas["otra"])
         d.set_imagen(None)
@@ -919,13 +919,28 @@ class TestDatosDelLibro(PruebaVentana):
         d.busqueda.update(libro={
             "obra": {}, "autores": [], "ediciones": [], "wikipedia": {"foto": "https://ejemplo.com/f.jpg"}
         }, edicion=-1, miniaturas={})
-        self.assertEqual(list(self.menu(d, "foto_autor")), ["Foto encontrada en internet", "Elegir un archivo..."])
+        self.assertEqual(
+            list(self.menu(d, "foto_autor")), ["Foto encontrada en internet", "una.png (en uso)", "Elegir un archivo..."]
+        )
         self.assertNotIn("Portada encontrada en internet", self.menu(d))
         with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", lambda imagenes, _: {d: traida for d in imagenes}):
             self.menu(d, "foto_autor")["Foto encontrada en internet"].trigger()
             esperar(self.ventana, lambda: d.datos["foto_autor"] == traida)
         self.assertEqual(d.datos["imagen"], otra)  # La de la tapa no se toca
-        self.assertEqual(list(self.menu(d, "foto_autor")), ["una.png", "Elegir un archivo..."])
+        # Ya traída, sigue en la lista: también desde las caras, y aunque se la haya traído al buscar el libro
+        for cara in ("tapa", "contratapa", "lomo"):
+            d.elegir_cara(cara)
+            d.botones_en_cara["foto_autor"][0].click()
+            self.assertEqual(
+                [a.text() for a in d.menu_imagen.actions() if a.text()],
+                ["Foto encontrada en internet (en uso)", "una.png", "Elegir un archivo..."]
+            )
+            d.menu_imagen.close()
+        d.datos["otras_fotos"] = []
+        self.assertEqual(
+            list(self.menu(d, "foto_autor")), ["Foto encontrada en internet (en uso)", "Elegir un archivo..."]
+        )
+        d.datos["otras_fotos"] = [una]
         self.menu(d, "foto_autor")["una.png"].trigger()
         self.assertEqual((d.datos["foto_autor"], d.datos["otras_fotos"], d.datos["otras_imagenes"]), (una, [traida], []))
     
@@ -960,7 +975,7 @@ class TestDatosDelLibro(PruebaVentana):
         self.assertIn("/9.jpg", pedidas[0])  # La de la edición elegida
         self.assertTrue(d.botones_imagen["imagen"][0].isEnabled())
         d.set_imagen(None)
-        self.assertEqual(list(self.menu(d)), ["Uno - tapa.png", "Elegir un archivo..."])
+        self.assertEqual(list(self.menu(d)), ["Portada encontrada en internet", "Elegir un archivo..."])
         
         def fallar(*_):
             raise OSError("sin conexión")
@@ -1085,15 +1100,13 @@ class TestDatosDelLibro(PruebaVentana):
         dialogo.show()
         with self.elegir_para_abrir(local):
             dialogo.seleccionar_archivo()
-        self.assertNotIn("▾", dialogo.btn_archivo.text())  # No hay otra para elegir
         dialogo.ajuste.mover(10, 5)
         ajuste = dict(dialogo.caras["tapa"]["adjustment"])
         self.buscar(dialogo, {}, {"tapa": internet})
         self.assertEqual(dialogo.caras["tapa"]["archivo"], internet)
         dialogo.elegir_cara("tapa")
-        self.assertIn("▾", dialogo.btn_archivo.text())
         opciones = self.menu(dialogo, "cara")
-        self.assertEqual(list(opciones), ["local.png", "Olvidar las otras", "Elegir un archivo o PDF..."])
+        self.assertEqual(list(opciones), ["internet.png (en uso)", "local.png", "Olvidar las otras", "Elegir un archivo o PDF..."])
         opciones["local.png"].trigger()
         self.assertEqual(dialogo.caras["tapa"]["archivo"], local)
         self.assertEqual(dialogo.caras["tapa"]["adjustment"], ajuste)

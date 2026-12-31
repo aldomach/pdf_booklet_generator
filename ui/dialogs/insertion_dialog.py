@@ -662,7 +662,7 @@ class BlankInsertionDialog(QDialog):
         self.mostrando = False
 
     def _mostrar_imagen(self, boton, destino, archivo, vacio):
-        """Pone en un botón la imagen que tiene; la flecha avisa que hay otras para elegir"""
+        """Pone en un botón la imagen que tiene; la flecha avisa que abre una lista"""
         texto = vacio
         if archivo:  # Un nombre larguísimo ensancharía la ventana
             nombre = boton.fontMetrics().elidedText(os.path.basename(archivo), Qt.TextElideMode.ElideMiddle, 170)
@@ -1022,35 +1022,39 @@ class BlankInsertionDialog(QDialog):
         self.menu_imagen.popup(boton.mapToGlobal(boton.rect().bottomLeft()))
 
     def opciones_imagen(self, destino):
-        """Lo que se puede elegir sin buscar un archivo: lista de (ícono, texto, ayuda, función)"""
+        """
+        Lo que se puede elegir sin buscar un archivo, con la que está puesta: lista de (ícono, texto, ayuda, función)
+        """
         en_cara = destino in CARAS
         poner = self.usar_en_cara if en_cara else lambda clave, ruta: self.set_imagen(ruta, clave)
         actual = self.caras[destino]["archivo"] if en_cara else self.datos[destino]
-        opciones, puestas = [], {actual}
+        opciones, puestas = [], set()
 
         def agregar(ruta, texto=None):
             if ruta and ruta not in puestas and os.path.isfile(ruta):
                 puestas.add(ruta)
-                opciones.append(
-                    (self.miniatura(ruta), texto or os.path.basename(ruta), ruta, lambda: poner(destino, ruta))
-                )
+                texto = texto or os.path.basename(ruta)
+                if ruta == actual:  # Elegirla de nuevo no cambia nada: conserva su ajuste
+                    opciones.append((self.miniatura(ruta), f"{texto} (en uso)", ruta, lambda: None))
+                else:
+                    opciones.append((self.miniatura(ruta), texto, ruta, lambda: poner(destino, ruta)))
 
-        internet = self.imagen_de_internet(destino)
-        if internet:
-            que = "Foto encontrada" if destino == "foto_autor" else "Portada encontrada"
+        que = "Foto encontrada" if destino == "foto_autor" else "Portada encontrada"
+        for i, internet in enumerate(self.imagenes_de_internet(destino)):
             traida = self.busqueda.get("traidas", {}).get(internet["grande"])
-            if not traida or not os.path.isfile(traida):
+            if traida and os.path.isfile(traida):
+                agregar(traida, f"{que} en internet")
+            elif i == 0:
                 icono = self.busqueda["miniaturas"].get(internet["chica"], QIcon())
                 opciones.append((
                     icono, f"{que} en internet", "Se descarga a tu carpeta de imágenes",
-                    lambda: self.traer_imagen(internet["grande"], destino)
+                    lambda d=internet["grande"]: self.traer_imagen(d, destino)
                 ))
-            elif en_cara:
-                agregar(traida, f"{que} en internet")
         if en_cara:
             agregar(self.datos["imagen"], "Imagen del libro")
         if destino != "foto_autor":
             agregar(self.datos["foto_autor"], "Foto del autor")
+        agregar(actual)
         for ruta in self.usadas(destino):
             agregar(ruta)
         return opciones[:MAXIMO_RECORDADOS + 3]
@@ -1064,15 +1068,14 @@ class BlankInsertionDialog(QDialog):
             rutas += [ruta for cara in CARAS for ruta in (self.caras[cara]["archivo"], *self.usadas(cara))]
         return [ruta for ruta in rutas if ruta and not ruta.lower().endswith(".pdf")]
 
-    def imagen_de_internet(self, destino):
-        """La primera portada o foto del autor del último libro que se buscó, o None"""
+    def imagenes_de_internet(self, destino):
+        """Las portadas o las fotos del autor del último libro que se buscó"""
         libro = self.busqueda.get("libro")
         if not libro:
-            return None
+            return []
         ediciones, indice = libro["ediciones"], self.busqueda["edicion"]
         tapas, fotos = imagenes_de(libro, ediciones[indice] if 0 <= indice < len(ediciones) else {})
-        encontradas = fotos if destino == "foto_autor" else tapas
-        return encontradas[0] if encontradas else None
+        return fotos if destino == "foto_autor" else tapas
 
     def traer_imagen(self, direccion, destino):
         """Descarga una imagen encontrada y la pone en su destino"""
