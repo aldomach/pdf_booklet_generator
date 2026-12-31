@@ -137,6 +137,8 @@ def completar_datos(datos=None):
     completos = {
         "plantilla": None, "ajuste_imagen": {}, "otras_imagenes": [], "otras_fotos": [], **{clave: None for clave in IMAGENES},
         "tamano_texto": 20,
+        # En los libros guardados antes de esta opción, el diseño decidía si la imagen se recortaba
+        "imagen_entera": not (datos or {}).get("imagen"),
         **{campo: "" for campo in CAMPOS}, **(datos or {})
     }
     if completos["plantilla"] not in PLANTILLAS:
@@ -243,7 +245,7 @@ def componer_lomo(datos, ancho, sentido="sube", largo=MEDIDA_A4[1]):
                 p.translate(caja.center())
                 p.rotate(90 if sentido == "sube" else -90)
                 parada = QRectF(-caja.height() / 2, -caja.width() / 2, caja.height(), caja.width())
-                _dibujar_imagen(p, imagen, parada, e.get("modo") == "cubrir", d["ajuste_imagen"])
+                _dibujar_imagen(p, imagen, parada, _cubre(e, d), d["ajuste_imagen"])
                 p.restore()
         elif _contenido(e, d):
             tamano, entra = _texto(p, e, d, color, un_renglon=True)
@@ -320,7 +322,7 @@ def componer_cara(datos, cara, medida=MEDIDA_A4):
                 entra_todo = dibujar(p, _rect(*e["caja"]), contenido) and entra_todo
         elif e["tipo"] == "imagen":
             if imagen:
-                _dibujar_imagen(p, imagen, _rect(*e["caja"]), e.get("modo") == "cubrir", d["ajuste_imagen"])
+                _dibujar_imagen(p, imagen, _rect(*e["caja"]), _cubre(e, d), d["ajuste_imagen"])
         elif e["tipo"] == "columna":
             tamano, entra = _columna(p, e, d)
             entra_todo = entra_todo and entra
@@ -337,9 +339,16 @@ def componer_cara(datos, cara, medida=MEDIDA_A4):
 
 def elemento_imagen(datos, cara, medida=MEDIDA_A4):
     """Retorna el elemento de imagen de una cara, ya en su lugar, o None si la plantilla no la usa ahí"""
+    d = completar_datos(datos)
     return next((
-        _en_pagina(e, medida) for e in _elementos(completar_datos(datos), cara, True) if e["tipo"] == "imagen"
+        {**_en_pagina(e, medida), "modo": "cubrir" if _cubre(e, d) else "entera"}
+        for e in _elementos(d, cara, True) if e["tipo"] == "imagen"
     ), None)
+
+
+def _cubre(elemento, datos):
+    """Si con escala 1 la imagen llena su lugar y se recorta, o entra completa"""
+    return elemento.get("modo") == "cubrir" and not datos["imagen_entera"]
 
 
 def _datos_de_cara(datos, cara):

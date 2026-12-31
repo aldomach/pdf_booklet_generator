@@ -27,7 +27,7 @@ from core.cover_templates import (
     transformacion_imagen
 )
 from core.formatos import medida_cara
-from core.image_transform_utils import apply_image_adjustments, escala_para
+from core.image_transform_utils import apply_image_adjustments
 from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf, pisa_alguno
 from ui import preferencias
 from ui.background import Trabajos
@@ -81,9 +81,8 @@ PUNTOS_MINIMOS = 100  # Por pulgada: con menos, una imagen impresa se ve borrosa
 SIN_DATOS = {**dict.fromkeys((*CAMPOS, *IMAGENES_PLANTILLA), ""), **{clave: [] for clave in ANTERIORES.values()}}
 MAXIMO_RECORDADOS = 8  # Imágenes anteriores que guarda cada cara
 # Lo que comparten las tres caras, separado en lo que es del libro y lo que es del diseño
-DEL_LIBRO = (*CAMPOS, *IMAGENES_PLANTILLA, *ANTERIORES.values(), "ajuste_imagen", "lugares")
+DEL_LIBRO = (*CAMPOS, *IMAGENES_PLANTILLA, *ANTERIORES.values(), "ajuste_imagen", "imagen_entera", "lugares")
 DEL_ESTILO = ("plantilla", *COLORES, *LETRAS, "tamano_texto")
-RECORTE_ACEPTABLE = 1.12  # Hasta cuánto agrandar una tapa traída de internet para que llene la página
 
 
 def cara_inicial(cara):
@@ -765,6 +764,8 @@ class BlankInsertionDialog(QDialog):
         for clave in ("ajuste_imagen", "lugares"):
             if isinstance(nuevos.get(clave), dict):
                 self.datos[clave] = {**(self.datos[clave] if clave == "lugares" else {}), **nuevos[clave]}
+        if isinstance(nuevos.get("imagen_entera"), bool):
+            self.datos["imagen_entera"] = nuevos["imagen_entera"]
         self.mostrar_controles()
         self.actualizar_vista()
 
@@ -787,19 +788,11 @@ class BlankInsertionDialog(QDialog):
                         self.poner_archivo(cara, None)  # Era del libro anterior
                     self.caras[cara]["origen"] = "plantilla"
                 else:
-                    self.usar_imagen_completa(cara, eleccion)
+                    self.poner_archivo(cara, eleccion)
             nuevos = dialogo.result
             if dialogo.libro_nuevo:
                 nuevos = {**SIN_DATOS, **nuevos}
-            self.poner_datos({**nuevos, "ajuste_imagen": {}} if "imagen" in nuevos else nuevos)
-
-    def usar_imagen_completa(self, cara, archivo):
-        """Usa una imagen como cara entera; si tiene casi la forma de la página, la llena"""
-        self.poner_archivo(cara, archivo)
-        if self.imagenes[cara]:
-            escala = escala_para("cubrir", *self.imagenes[cara].size, *self.medida)
-            if escala <= RECORTE_ACEPTABLE:
-                self.caras[cara]["adjustment"] = {"scale": escala}
+            self.poner_datos({**nuevos, "ajuste_imagen": {}, "imagen_entera": True} if "imagen" in nuevos else nuevos)
 
     def abrir_datos(self):
         """Toma solo los datos del libro de cualquier archivo guardado con la app"""
@@ -831,7 +824,7 @@ class BlankInsertionDialog(QDialog):
             if not self.caras[cara]["archivo"] and PLANTILLAS:
                 self.caras[cara]["origen"] = "plantilla"
         # Son de otro libro: lo que no traen queda vacío, para no mezclarlos con los de este
-        self.poner_datos({**SIN_DATOS, **nuevos})
+        self.poner_datos({**SIN_DATOS, "imagen_entera": not nuevos.get("imagen"), **nuevos})
         if faltan:
             QMessageBox.warning(self, "Faltan archivos", "No se encontraron estas imágenes:\n" + "\n".join(faltan))
 
@@ -1086,7 +1079,7 @@ class BlankInsertionDialog(QDialog):
         self.recordar_imagen(archivo, clave)
         self.datos[clave] = archivo
         if clave == "imagen":
-            self.datos["ajuste_imagen"] = {}
+            self.datos.update(ajuste_imagen={}, imagen_entera=True)  # Empieza encajada, sin recortes
         self.mostrar_controles()
         self.actualizar_vista()
 

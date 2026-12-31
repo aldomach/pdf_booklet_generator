@@ -954,17 +954,33 @@ class TestDatosDelLibro(PruebaVentana):
         self.buscar(dialogo, {"foto_autor": cuadrada}, {"tapa": ruta, "contratapa": cuadrada})
         self.assertEqual(dialogo.caras["tapa"]["origen"], "archivo")
         self.assertEqual(dialogo.datos["foto_autor"], cuadrada)
-        from core.image_transform_utils import apply_image_adjustments
-        with Image.open(ruta) as imagen:
-            pagina = apply_image_adjustments(imagen, dialogo.caras["tapa"]["adjustment"])
-        for x in (0, pagina.width - 1):  # Llena la página: sin franjas blancas
-            self.assertLess(pagina.getpixel((x, pagina.height // 2))[1], 60)
-        self.assertEqual(dialogo.caras["contratapa"]["adjustment"], {})  # Llenarla cortaría demasiado
+        for cara in ("tapa", "contratapa"):  # Entran completas: agrandarlas es decisión del usuario
+            self.assertEqual(dialogo.caras[cara]["adjustment"], {})
         self.assertIn("imagen de tapa es chica", dialogo.label_aviso.text())
         self.assertNotIn("imagen de contratapa es chica", dialogo.label_aviso.text())
         # Buscar de nuevo no propone cambiar lo que ya tiene archivo
         self.assertEqual(self.buscar(dialogo, {}, {})[-1], {"tapa": "archivo", "contratapa": "archivo"})
         self.assertEqual(dialogo.caras["tapa"]["archivo"], ruta)
+    
+    def test_la_imagen_empieza_encajada(self):
+        foto = self.ruta("f.png")
+        Image.new("RGB", (900, 300), "blue").save(foto)
+        # Un libro guardado antes de esta opción sigue igual, hasta que se le cambia la imagen
+        viejo = {"plantilla": "imagen", "titulo": "Viejo", "imagen": foto}
+        dialogo = self.dialogo({"tapa": {"plantilla": viejo, "origen": "plantilla"}})
+        self.assertFalse(dialogo.datos["imagen_entera"])
+        dialogo.elegir_cara("tapa")
+        self.assertTrue(dialogo.medidas_imagen()[-1])
+        dialogo.set_imagen(foto)
+        self.assertTrue(dialogo.datos["imagen_entera"])
+        self.assertFalse(dialogo.medidas_imagen()[-1])
+        self.assertEqual(dialogo.datos["ajuste_imagen"], {})
+        dialogo.ajuste.ajustar("cubrir")  # Con el botón se puede llenar igual
+        self.assertGreater(dialogo.datos["ajuste_imagen"]["scale"], 2)
+        dialogo.ajuste.ajustar("encajar")
+        self.assertAlmostEqual(dialogo.datos["ajuste_imagen"]["scale"], 1)
+        dialogo.accept()
+        self.assertTrue(dialogo.result["tapa"]["plantilla"]["imagen_entera"])
     
     def test_buscar_otro_libro_borra_lo_cargado(self):
         foto = self.ruta("f.png")
@@ -974,7 +990,7 @@ class TestDatosDelLibro(PruebaVentana):
             dialogo.campos["autor"].setText("Anterior")
             dialogo.campos["biografia"].setPlainText("De otro")
             dialogo.set_imagen(foto)
-            dialogo.usar_imagen_completa("tapa", foto)
+            dialogo.poner_archivo("tapa", foto)
             dialogo.datos["color_fondo"] = "#123456"
             self.buscar(dialogo, {"titulo": "Nuevo"}, {"tapa": "plantilla"}, nuevo)
             self.assertEqual(dialogo.campos["titulo"].text(), "Nuevo")

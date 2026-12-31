@@ -9,6 +9,7 @@ from PIL import Image, ImageChops
 from pypdf import PdfReader
 from config import PageNumberingConfig
 from config.blank_insertion import BlankInsertionConfig
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QPageSize
 from core.barcodes import CODIGO_G, CODIGO_L, barras_ean13, normalizar_isbn
 from core import cover_templates, pdf_to_images, plantillas_basicas
@@ -27,6 +28,38 @@ PUNTOS_POR_MM = 72 / 25.4
 
 def es(color, imagen, x, y):
     return max(abs(a - b) for a, b in zip(imagen.getpixel((int(x), int(y))), color)) < 40
+
+
+class TestImagenEncajada(unittest.TestCase):
+    def test_en_todas_las_plantillas(self):
+        """Una imagen nueva entra completa y centrada en su lugar; en un libro de antes queda como estaba"""
+        ruta = os.path.join(carpeta_temporal(self), "foto.png")
+        for size in ((300, 900), (900, 300)):
+            Image.new("RGB", size, "red").save(ruta)
+            for plantilla in cover_templates.PLANTILLAS:
+                nuevos = cover_templates.completar_datos({"plantilla": plantilla})
+                self.assertTrue(nuevos["imagen_entera"])
+                nuevos["imagen"] = ruta
+                antes = {"plantilla": plantilla, "imagen": ruta}
+                for cara in ("tapa", "contratapa"):
+                    elemento = cover_templates.elemento_imagen(nuevos, cara)
+                    if not elemento:
+                        continue
+                    with self.subTest(size=size, plantilla=plantilla, cara=cara):
+                        self.assertEqual(elemento["modo"], "entera")
+                        _, _, w, h = elemento["caja"]
+                        marco = QRectF(0, 0, w, h)
+                        lugar = cover_templates.transformacion_imagen(
+                            *size, marco, nuevos["ajuste_imagen"], elemento["modo"] == "cubrir"
+                        ).mapRect(QRectF(-size[0] / 2, -size[1] / 2, *size))
+                        self.assertTrue(marco.adjusted(-0.01, -0.01, 0.01, 0.01).contains(lugar))
+                        original = next(
+                            e for e in cover_templates.PLANTILLAS[plantilla][cara] if e["tipo"] == "imagen"
+                        )
+                        self.assertEqual(cover_templates.elemento_imagen(antes, cara)["modo"], original.get("modo", "entera"))
+                        imagen, *_ = cover_templates.componer_cara(nuevos, cara)
+                        anterior, *_ = cover_templates.componer_cara(antes, cara)
+                        self.assertEqual(imagen == anterior, original.get("modo") != "cubrir")
 
 
 class TestAjustes(unittest.TestCase):

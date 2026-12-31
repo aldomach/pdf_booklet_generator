@@ -124,6 +124,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - El PDF final pesa cerca de un 20 % menos, con el mismo dibujo
 
 ### Cambiado
+- Las imágenes de tapa y contratapa empiezan encajadas: enteras, sin recortes. Para llenar el espacio está el botón "Cubrir". Los libros ya guardados no cambian
 - Los botones que eligen una imagen tienen un tono apenas distinto
 - La ventana principal se acomoda según su ancho: en una pantalla grande, los controles van a la izquierda y la vista previa a la derecha, a todo lo alto
 - Libros que se cortan (A6, A7, A8 y equivalentes): las páginas van en otro lugar de la hoja, para que al cortar y apilar las partes queden en orden. Antes había que ordenarlas por número y, en A7 y A8, dar vuelta la mitad. **No mezclar hojas impresas con una versión anterior**

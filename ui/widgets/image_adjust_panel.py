@@ -78,7 +78,7 @@ class ImageAdjustPanel(QWidget):
         modos = QHBoxLayout()
         self.botones_modo = {}
         for modo, nombre, ayuda in (
-            ("encajar", "Encajar", "La imagen entra completa"),
+            ("encajar", "Encajar", "La imagen entra completa, sin recortes. Así empieza siempre"),
             ("cubrir", "Cubrir", "La imagen llena la página; lo que sobra se recorta"),
             ("ancho", "Al ancho", "Ocupa todo el ancho"), ("alto", "Al alto", "Ocupa todo el alto")
         ):

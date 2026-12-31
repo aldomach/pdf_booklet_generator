@@ -18,7 +18,7 @@ Las medidas están en milímetros sobre una A4 (210 × 297). `caja` es `[izquier
 |---|---|
 | `rectangulo` | `caja`, `color`, `opacidad` (0 a 1) |
 | `marco` | `margen`, `grosor`, `color` |
-| `imagen` | `caja`, `modo`: `entera` o `cubrir` |
+| `imagen` | `caja`, `modo`: `entera` o `cubrir` (solo en libros guardados antes del 2026-12-31; una imagen nueva siempre empieza entera) |
 | `qr`, `isbn` | `caja`. Se dibujan solo si el usuario los completó |
 | `columna` | `caja`, `alinear`, `separacion` (mm) y `textos`: varios textos uno debajo del otro, salteando los vacíos. Si no entran, se achican todos. Cada uno lleva lo mismo que `texto`, menos `caja` y `alinear`; con `"foto": true` va al lado la foto del autor |
 | `texto` | `campo` (o `campos`, para poner varios en el mismo renglón), `caja`, `tamano`, `alinear`, `color`, `fuente`, `negrita`, `cursiva` |
