@@ -17,6 +17,7 @@ from config.blank_insertion import IMAGENES_PLANTILLA, LOMO_INICIAL, libro_de, u
 from config.partes import hay_datos, recortar
 from config.project_config import ArchivoIncompatible, ProjectConfig, buscar_archivo
 from core.barcodes import normalizar_isbn
+from core.book_search import guardar_imagenes, imagenes_de
 from core.cover_sheet import (
     ESCALA_FORMATO, GROSOR_PAPEL, anchos_lomo, ancho_lomo_activo, opciones_de_hoja
 )
@@ -31,10 +32,10 @@ from core.image_utils import abrir_pagina_pdf, contar_paginas_pdf, pisa_alguno
 from ui import preferencias
 from ui.background import Trabajos
 from ui.cover_output import SalidaTapas
-from ui.dialogs.book_search_dialog import BookSearchDialog
+from ui.dialogs.book_search_dialog import BookSearchDialog, carpeta_imagenes
 from ui.file_dialogs import carpeta_inicial, filtro, guardar_como
 from ui.widgets.cover_faces_view import CoverFacesView
-from ui.widgets.custom_widgets import pil_a_pixmap, permitir_maximizar, resaltar_pestanas
+from ui.widgets.custom_widgets import pil_a_pixmap, permitir_maximizar, resaltar_pestanas, tono_de_imagen
 from ui.widgets.image_adjust_panel import ImageAdjustPanel
 from ui.widgets.output_section import llenar_combo_hojas
 from ui.widgets.palette_picker import PalettePicker
@@ -338,6 +339,7 @@ class BlankInsertionDialog(QDialog):
         self.grupo_archivo = QGroupBox("Archivo")
         form = QFormLayout(self.grupo_archivo)
         self.btn_archivo = QPushButton()
+        tono_de_imagen(self.btn_archivo)
         self.btn_archivo.clicked.connect(self.seleccionar_archivo)
         form.addRow(self.btn_archivo)
         self.combo_recordados = QComboBox()
@@ -463,6 +465,7 @@ class BlankInsertionDialog(QDialog):
         """Botones para elegir y quitar una imagen"""
         fila = QHBoxLayout()
         elegir, quitar = QPushButton(), QPushButton("Quitar")
+        tono_de_imagen(elegir)
         elegir.clicked.connect(lambda: self.on_elegir_imagen(clave))
         quitar.clicked.connect(lambda: self.set_imagen(None, clave))
         fila.addWidget(elegir, 1)
@@ -549,9 +552,7 @@ class BlankInsertionDialog(QDialog):
             archivo = self.datos[clave]
             elegir.setText(os.path.basename(archivo) if archivo else "Seleccionar...")
             quitar.setEnabled(bool(archivo))
-        self.botones_imagen["imagen"][0].setToolTip(
-            "Un archivo, o la misma foto del autor" if self.datos["foto_autor"] else ""
-        )
+        self.botones_imagen["imagen"][0].setToolTip("Un archivo, la foto del autor o una de las que ya usaste")
         self.btn_colores.setEnabled(bool(self.datos["imagen"]))
         self.btn_letras.setEnabled(any(self.datos[c] != letra for c, letra in letras_de(self.datos["plantilla"]).items()))
         if PLANTILLAS:
@@ -677,9 +678,13 @@ class BlankInsertionDialog(QDialog):
                 campo = self.campos[clave]
                 (campo.setPlainText if isinstance(campo, QPlainTextEdit) else campo.setText)(nuevos[clave])
                 self.datos[clave] = nuevos[clave]  # Un renglón no admite saltos de línea, pero el dato sí
+        if "imagen" in nuevos:
+            self.recordar_imagen(nuevos["imagen"])
         for clave in IMAGENES_PLANTILLA:
             if clave in nuevos:
                 self.datos[clave] = nuevos[clave] or None
+        if isinstance(nuevos.get("otras_imagenes"), list):
+            self.datos["otras_imagenes"] = [ruta for ruta in nuevos["otras_imagenes"] if isinstance(ruta, str)]
         for clave in ("ajuste_imagen", "lugares"):
             if isinstance(nuevos.get(clave), dict):
                 self.datos[clave] = {**(self.datos[clave] if clave == "lugares" else {}), **nuevos[clave]}
@@ -708,7 +713,7 @@ class BlankInsertionDialog(QDialog):
                     self.usar_imagen_completa(cara, eleccion)
             nuevos = dialogo.result
             if dialogo.libro_nuevo:
-                nuevos = {**{clave: "" for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}, **nuevos}
+                nuevos = {**{clave: "" for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}, "otras_imagenes": [], **nuevos}
             self.poner_datos({**nuevos, "ajuste_imagen": {}} if "imagen" in nuevos else nuevos)
 
     def usar_imagen_completa(self, cara, archivo):
@@ -749,7 +754,7 @@ class BlankInsertionDialog(QDialog):
             if not self.caras[cara]["archivo"] and PLANTILLAS:
                 self.caras[cara]["origen"] = "plantilla"
         # Son de otro libro: lo que no traen queda vacío, para no mezclarlos con los de este
-        self.poner_datos({**{clave: "" for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}, **nuevos})
+        self.poner_datos({**{clave: "" for clave in (*CAMPOS, *IMAGENES_PLANTILLA)}, "otras_imagenes": [], **nuevos})
         if faltan:
             QMessageBox.warning(self, "Faltan archivos", "No se encontraron estas imágenes:\n" + "\n".join(faltan))
 
@@ -772,7 +777,7 @@ class BlankInsertionDialog(QDialog):
         """Avisa y retorna True si guardar en esa ruta pisaría un archivo del libro"""
         en_uso = [
             *self.protegidos, *(self.datos[clave] for clave in IMAGENES_PLANTILLA),
-            *(self.caras[cara]["archivo"] for cara in CARAS),
+            *self.datos["otras_imagenes"], *(self.caras[cara]["archivo"] for cara in CARAS),
             *(otro["archivo"] for cara in CARAS for otro in self.caras[cara].get("otros_archivos") or [])
         ]
         if not pisa_alguno([ruta], en_uso):
@@ -900,17 +905,84 @@ class BlankInsertionDialog(QDialog):
             self.actualizar_vista()
 
     def on_elegir_imagen(self, clave):
-        """Pide el archivo; para la principal, si hay foto del autor, ofrece antes usar esa"""
-        if clave == "imagen" and self.datos["foto_autor"]:
-            boton = self.botones_imagen[clave][0]
-            self.menu_imagen = QMenu(boton)
-            self.menu_imagen.addAction("Usar la foto del autor").triggered.connect(
-                lambda: self.set_imagen(self.datos["foto_autor"])
-            )
-            self.menu_imagen.addAction("Elegir un archivo...").triggered.connect(lambda: self.seleccionar_imagen())
-            self.menu_imagen.popup(boton.mapToGlobal(boton.rect().bottomLeft()))
-        else:
+        """Pide el archivo; para la imagen principal ofrece antes las que ya están a mano"""
+        if clave != "imagen" or not self.armar_menu_imagen():
             self.seleccionar_imagen(clave)
+            return
+        boton = self.botones_imagen[clave][0]
+        self.menu_imagen.popup(boton.mapToGlobal(boton.rect().bottomLeft()))
+
+    def imagenes_a_mano(self):
+        """Las que ya se usaron en este libro y se pueden volver a elegir, sin la actual ni la foto del autor"""
+        de_las_caras = [
+            uso["archivo"] for cara in CARAS for uso in (self.caras[cara], *(self.caras[cara].get("otros_archivos") or []))
+        ]
+        return [
+            ruta for ruta in dict.fromkeys([*self.datos["otras_imagenes"], *de_las_caras])
+            if ruta and ruta not in (self.datos["imagen"], self.datos["foto_autor"])
+            and not ruta.lower().endswith(".pdf") and os.path.isfile(ruta)
+        ][:MAXIMO_RECORDADOS]
+
+    def armar_menu_imagen(self):
+        """Prepara el menú de la imagen. Retorna False si no hay nada para ofrecer además de buscar un archivo"""
+        self.menu_imagen = QMenu(self)
+        foto = self.datos["foto_autor"]
+        if foto and foto != self.datos["imagen"]:
+            self.menu_imagen.addAction(self.miniatura(foto), "Foto del autor").triggered.connect(
+                lambda: self.set_imagen(foto)
+            )
+        for ruta in self.imagenes_a_mano():
+            accion = self.menu_imagen.addAction(self.miniatura(ruta), os.path.basename(ruta).replace("&", "&&"))
+            accion.setToolTip(ruta)
+            accion.triggered.connect(lambda _, r=ruta: self.set_imagen(r))
+        self.menu_imagen.setToolTipsVisible(True)
+        tapa = self.tapa_de_internet()
+        if tapa:
+            self.menu_imagen.addAction(
+                self.busqueda["miniaturas"].get(tapa["chica"], QIcon()), "Tapa encontrada en internet"
+            ).triggered.connect(lambda: self.traer_tapa(tapa["grande"]))
+        if self.menu_imagen.isEmpty():
+            return False
+        self.menu_imagen.addSeparator()
+        self.menu_imagen.addAction("Elegir un archivo...").triggered.connect(lambda: self.seleccionar_imagen())
+        return True
+
+    def tapa_de_internet(self):
+        """La primera tapa del último libro que se buscó, si todavía no se trajo; o None"""
+        libro = self.busqueda.get("libro")
+        if not libro:
+            return None
+        ediciones, indice = libro["ediciones"], self.busqueda["edicion"]
+        tapas, _ = imagenes_de(libro, ediciones[indice] if 0 <= indice < len(ediciones) else {})
+        if not tapas:
+            return None
+        traida = self.busqueda.get("tapas_traidas", {}).get(tapas[0]["grande"])
+        return None if traida and os.path.isfile(traida) else tapas[0]
+
+    def traer_tapa(self, direccion):
+        """Descarga una tapa y la usa como imagen de la plantilla"""
+        boton, titulo = self.botones_imagen["imagen"][0], self.datos["titulo"].strip() or "Libro"
+        boton.setEnabled(False)
+        boton.setText("Trayendo la tapa...")
+
+        def soltar():
+            boton.setEnabled(True)
+            self.mostrar_controles()
+
+        def terminar(rutas):
+            self.busqueda.setdefault("tapas_traidas", {}).update(rutas)
+            boton.setEnabled(True)
+            self.set_imagen(rutas[direccion])
+
+        def fallar(error):
+            soltar()
+            QMessageBox.warning(self, "No se pudo traer", str(error))
+
+        carpeta = carpeta_imagenes()
+        self.trabajos.empezar(
+            "tapa_internet", "Trayendo la tapa",
+            lambda _hilo: guardar_imagenes({direccion: f"{titulo} - tapa"}, carpeta), terminar, fallar, soltar
+        )
 
     def seleccionar_imagen(self, clave="imagen"):
         """Selecciona una imagen de la plantilla: la principal o la foto del autor"""
@@ -920,7 +992,16 @@ class BlankInsertionDialog(QDialog):
         if self.recordar_carpeta("imagenes", archivo):
             self.set_imagen(archivo, clave)
 
+    def recordar_imagen(self, nueva):
+        """Antes de cambiar la imagen de la plantilla, guarda la que estaba para poder volver a ella"""
+        anteriores = [self.datos["imagen"], *self.datos["otras_imagenes"]]
+        self.datos["otras_imagenes"] = [
+            ruta for ruta in dict.fromkeys(anteriores) if ruta and ruta != nueva
+        ][:MAXIMO_RECORDADOS]
+
     def set_imagen(self, archivo, clave="imagen"):
+        if clave == "imagen":
+            self.recordar_imagen(archivo)
         self.datos[clave] = archivo
         if clave == "imagen":
             self.datos["ajuste_imagen"] = {}
@@ -1089,6 +1170,7 @@ class BlankInsertionDialog(QDialog):
             self.columnas.setSizes([max(260, self.columnas.width() - ancho), ancho])
 
     def done(self, resultado):
+        self.trabajos.cancelar("tapa_internet")
         recuerdo = preferencias.abrir()
         if self.acomodada:
             recuerdo.setValue("tapas/ventana", self.saveGeometry())

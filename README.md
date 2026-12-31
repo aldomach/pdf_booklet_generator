@@ -44,7 +44,7 @@ El mismo comando en Linux crea el programa para Linux (`dist/PDFBooklet/PDFBookl
 1. **Seleccionar PDF.**
 2. Elegir la **hoja** de la impresora, el **libro** y el **patrón** (cuántas hojas lleva cada cuadernillo). "Comparar..." muestra cómo queda con cada uno.
 3. Tildar lo que haga falta en **Páginas** y completar cada "Config".
-4. Revisar la vista previa. En "Páginas del Libro", el botón **Editar acá** inserta o excluye páginas en ese lugar, e "Ir a..." lleva a una página del libro.
+4. Revisar la vista previa. En "Páginas del Libro", el botón **Editar acá** (o el clic derecho en una página) inserta o excluye páginas en ese lugar, e "Ir a..." lleva a una página del libro.
 5. **Generar PDF Booklet.** Se guarda al lado del original, como `nombre_booklet.pdf`.
 
 ### Imprimir y armar

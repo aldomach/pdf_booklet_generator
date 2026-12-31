@@ -34,6 +34,17 @@ def resaltar_pestanas(pestanas):
     )
 
 
+def tono_de_imagen(boton):
+    """Un celeste suave para los botones que eligen una imagen. Es transparente: sirve en claro y en oscuro"""
+    boton.setStyleSheet(
+        "QPushButton { background: rgba(60, 140, 200, 45); border: 1px solid rgba(60, 140, 200, 130);"
+        " border-radius: 4px; padding: 4px 10px; }"
+        "QPushButton:hover { background: rgba(60, 140, 200, 80); }"
+        "QPushButton:pressed { background: rgba(60, 140, 200, 115); }"
+        "QPushButton:disabled { background: transparent; border-color: rgba(128, 128, 128, 90); color: gray; }"
+    )
+
+
 def permitir_maximizar(dialogo):
     """Agrega el botón de maximizar, que las ventanas de diálogo no traen"""
     dialogo.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)

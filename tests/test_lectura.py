@@ -6,6 +6,7 @@ from core.pdf_utils import numero_en_libro
 from tests.test_ventana import PruebaVentana, elegir_en_menu
 from tests.ayudas import app, crear_pdf, esperar
 from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
 from ui.viewers.book_3d import INCLINACION_MAXIMA, caras_visibles
 from ui.viewers.book_canvas import curvar_hoja
@@ -170,6 +171,42 @@ class TestInsertarEnElLugar(PruebaVentana):
                 visor.go_first()
                 self.assertEqual(insertar("Antes de la página 1"), 1)
                 self.assertEqual(self.libro()[:3], ["-", 1, "-"])
+    
+    def test_clic_derecho(self):
+        """Cada página ofrece solo lo suyo, y no se pasa la hoja"""
+        v, visor = self.ventana, self.ventana.preview_section.viewer
+        v.pdf_section.abrir(self.pdf)
+        visor.ir_a_pagina(2)
+        visor.lienzo.terminar()
+        lienzo = visor.lienzo
+        
+        def clic(x):
+            punto = QPointF(lienzo.width() * x, lienzo.height() / 2).toPoint()
+            QTest.mouseClick(lienzo, Qt.MouseButton.RightButton, pos=punto)
+            app.sendEvent(lienzo, QContextMenuEvent(QContextMenuEvent.Reason.Mouse, punto, lienzo.mapToGlobal(punto)))
+            visor.menu_pagina.close()
+            textos = [a.text() for menu in (visor.menu_pagina, *visor.submenus[:1]) for a in menu.actions() if a.text()]
+            return " | ".join(textos)
+        
+        izquierda, derecha = clic(0.3), clic(0.7)
+        self.assertEqual(visor.current_spread, 1)
+        for texto, si, no in ((izquierda, 2, 3), (derecha, 3, 2)):
+            self.assertIn(f"Excluir esta página (página {si} del PDF)", texto)
+            self.assertNotIn(f"página {no} del PDF", texto)
+            self.assertIn("Entre la página 2 y la página 3", texto)
+        self.assertIn("Antes de la página 2", izquierda)
+        self.assertNotIn("Después", izquierda)
+        self.assertIn("Después de la página 3", derecha)
+        visor.go_first()
+        visor.lienzo.terminar()
+        self.assertIn("página 1 del PDF", clic(0.1))  # Hay una sola, se apriete donde se apriete
+        clic(0.7)
+        next(a for a in visor.menu_pagina.actions() if a.text().startswith("Excluir")).trigger()
+        self.assertEqual(v.excluidas(), [1])
+        visor.btn_3d.click()
+        visor.menu_pagina.clear()
+        clic(0.5)
+        self.assertEqual(visor.menu_pagina.actions(), [])  # En 3D no hay páginas para editar
     
     def test_no_parte_lo_de_un_archivo(self):
         v, visor = self.ventana, self.ventana.preview_section.viewer

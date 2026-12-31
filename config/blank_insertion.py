@@ -18,6 +18,12 @@ def usa_plantilla(cara):
     return bool(cara.get("plantilla")) and cara.get("origen", "plantilla") == "plantilla"
 
 
+def quitar_imagenes(plantilla):
+    """Le saca a una plantilla las rutas de sus archivos"""
+    plantilla.update(dict.fromkeys(IMAGENES_PLANTILLA))
+    plantilla.pop("otras_imagenes", None)
+
+
 def libro_de(insercion):
     """
     Datos de la plantilla (libro y diseño), o None. Las caras los comparten; si en un archivo
@@ -81,14 +87,14 @@ class BlankInsertionConfig:
             data["modules"] = [m for m in data["modules"] if not m.get("archivo")]
             for cara in (tapa_copy, contratapa_copy, data["lomo"]):
                 if cara.get("plantilla"):
-                    cara["plantilla"].update({clave: None for clave in IMAGENES_PLANTILLA})
+                    quitar_imagenes(cara["plantilla"])
             data["tapa"] = tapa_copy
             data["contratapa"] = contratapa_copy
         
         if self.libro:
             data["libro"] = copy.deepcopy(self.libro)
             if not include_files:
-                data["libro"].update({clave: None for clave in IMAGENES_PLANTILLA})
+                quitar_imagenes(data["libro"])
         
         return data
     
@@ -128,6 +134,10 @@ class BlankInsertionConfig:
             for datos in self._plantillas():
                 if imagen and not datos.get(clave):
                     datos[clave] = imagen
+        otras = next((datos["otras_imagenes"] for datos in otra._plantillas() if datos.get("otras_imagenes")), [])
+        for datos in self._plantillas():
+            if otras and not datos.get("otras_imagenes"):
+                datos["otras_imagenes"] = list(otras)
     
     def _de_reserva(self):
         """Imágenes que una cara usó antes, guardadas para poder volver a ellas"""

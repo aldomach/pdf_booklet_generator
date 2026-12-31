@@ -187,6 +187,7 @@ class AdvancedViewer(QWidget):
         self.btn_editar = QPushButton("Editar acá")
         self.btn_editar.setStyleSheet("font-size: 9pt; padding: 3px 20px 3px 8px;")
         self.menu_editar, self.submenus = QMenu(self), []
+        self.menu_pagina = QMenu(self)  # El del clic derecho, solo con lo de esa página
         self.accion_deshacer = None  # La pone la ventana principal
         self.menu_editar.aboutToShow.connect(self.armar_menu_editar)
         self.btn_editar.setMenu(self.menu_editar)
@@ -214,6 +215,7 @@ class AdvancedViewer(QWidget):
         """Crea el lugar donde se ven las dos páginas"""
         self.lienzo = LienzoLibro()
         self.lienzo.pedida.connect(self.on_hoja_pedida)
+        self.lienzo.menu_pedido.connect(self.on_menu_pedido)
         self.lienzo.extremo_pedido.connect(lambda sentido: self.go_last() if sentido > 0 else self.go_first())
         self.lienzo.zoom_pedido.connect(lambda cambio: self.slider_zoom.setValue(self.slider_zoom.value() + cambio))
         self.scroll_area = QScrollArea()
@@ -443,46 +445,64 @@ class AdvancedViewer(QWidget):
         self.info_label.setText(self._describir_paginas())
         self.update_buttons()
     
-    def armar_menu_editar(self):
-        """Ofrece insertar entre las páginas que se ven, o excluir una de ellas"""
-        self.menu_editar.clear()
+    def on_menu_pedido(self, lado, donde):
+        """Clic derecho en una página"""
+        self.armar_menu_editar(lado)
+        self.menu_pagina.popup(donde)
+    
+    def armar_menu_editar(self, solo=None):
+        """
+        Ofrece insertar entre las páginas que se ven, o excluir una de ellas.
+        
+        Args:
+            solo: "izquierda" o "derecha" para armar menu_pagina, con lo de esa página; None para
+                  menu_editar, con las dos
+        """
+        destino = self.menu_pagina if solo else self.menu_editar
+        destino.clear()
         for menu in self.submenus:
             menu.deleteLater()
         self.submenus = []
         self.cerrar_afuera()  # Se edita lo que está a la vista
         if self.accion_deshacer:
-            self.menu_editar.addAction(self.accion_deshacer)
-            self.menu_editar.addSeparator()
+            destino.addAction(self.accion_deshacer)
+            destino.addSeparator()
         paginas = {
             lado: self.pages[numero - 1].numero
             for lado, numero in (("izquierda", self.current_left_page_num), ("derecha", self.current_right_page_num))
-            if numero and isinstance(self.pages[numero - 1], PaginaPdf) and es_del_libro(self.pages[numero - 1].numero)
+            if numero and solo in (None, lado) and isinstance(self.pages[numero - 1], PaginaPdf) and es_del_libro(self.pages[numero - 1].numero)
         }
-        if not paginas and not self.lugares_para_insertar():
-            self.menu_editar.addAction("Acá no hay páginas del PDF").setEnabled(False)
+        lugares = self.lugares_para_insertar(solo)
+        if not paginas and not lugares:
+            destino.addAction("Acá no hay páginas del PDF").setEnabled(False)
             return
-        lugares = self.lugares_para_insertar()
         for titulo, con_archivo in (("Insertar una página en blanco", False), ("Insertar páginas de un archivo", True)):
-            menu = QMenu(titulo, self.menu_editar)
-            self.menu_editar.addMenu(menu)
+            menu = QMenu(titulo, destino)
+            menu.setEnabled(bool(lugares))
+            destino.addMenu(menu)
             self.submenus.append(menu)
             for texto, lugar in lugares:
                 menu.addAction(texto + ("..." if con_archivo else "")).triggered.connect(
                     lambda _, l=lugar, c=con_archivo: self.insercion_pedida.emit(l, c)
                 )
-        self.menu_editar.addSeparator()
+        destino.addSeparator()
         for lado, pagina_pdf in paginas.items():
-            self.menu_editar.addAction(f"Excluir la de la {lado} (página {pagina_pdf} del PDF)").triggered.connect(
+            cual = "esta página" if solo else f"la de la {lado}"
+            destino.addAction(f"Excluir {cual} (página {pagina_pdf} del PDF)").triggered.connect(
                 lambda _, p=pagina_pdf: self.page_exclusion_requested.emit(p)
             )
-        self.menu_editar.addSeparator()
+        destino.addSeparator()
         for lado, pagina_pdf in paginas.items():
-            self.menu_editar.addAction(f"Reemplazar la de la {lado} por una en blanco (página {pagina_pdf} del PDF)").triggered.connect(
+            cual = "esta página" if solo else f"la de la {lado}"
+            destino.addAction(f"Reemplazar {cual} por una en blanco (página {pagina_pdf} del PDF)").triggered.connect(
                 lambda _, p=pagina_pdf: self.reemplazo_pedido.emit(p)
             )
     
-    def lugares_para_insertar(self):
-        """Lista de (texto, lugar) antes, entre y después de las páginas a la vista"""
+    def lugares_para_insertar(self, solo=None):
+        """
+        Lista de (texto, lugar) antes, entre y después de las páginas a la vista; con solo, los dos
+        que rodean a la de ese lado
+        """
         izquierda, derecha = self.current_left_page_num, self.current_right_page_num
         primera, ultima = izquierda or derecha, derecha or izquierda
         if not primera:
@@ -497,6 +517,8 @@ class AdvancedViewer(QWidget):
         if izquierda and derecha:
             opciones.append((f"Entre {nombre(izquierda)} y {nombre(derecha)}", self.lugar_entre(izquierda)))
         opciones.append((f"Después de {nombre(ultima, 'derecha')}", self.lugar_entre(ultima)))
+        if solo and len(opciones) == 3:
+            opciones = opciones[:2] if solo == "izquierda" else opciones[1:]
         return [(texto, lugar) for texto, lugar in opciones if lugar]
     
     def lugar_entre(self, numero):

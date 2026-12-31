@@ -803,23 +803,81 @@ class TestDatosDelLibro(PruebaVentana):
         self.assertEqual(dos.campos["autor"].text(), "")
         self.assertTrue(dos.casillas["titulo", "contratapa"].isChecked())
     
-    def test_la_foto_del_autor_como_imagen(self):
-        foto, otra = self.ruta("autor.png"), self.ruta("otra.png")
-        for ruta, color in ((foto, "blue"), (otra, "red")):
-            Image.new("RGB", (60, 80), color).save(ruta)
+    def menu(self, dialogo):
+        """Abre el menú de la imagen: {texto: acción}"""
+        dialogo.botones_imagen["imagen"][0].click()
+        self.addCleanup(dialogo.menu_imagen.close)
+        return {a.text(): a for a in dialogo.menu_imagen.actions() if a.text()}
+    
+    def test_imagenes_a_mano(self):
+        """Se puede ir y volver entre la foto del autor y las que ya se usaron, sin buscarlas de nuevo"""
+        rutas = {n: self.ruta(n + ".png") for n in ("autor", "otra", "cara")}
+        for ruta in rutas.values():
+            Image.new("RGB", (60, 80), "blue").save(ruta)
+        d = self.dialogo({"tapa": {"archivo": rutas["cara"], "origen": "archivo"}, "contratapa": {"archivo": self.pdf}})
+        d.set_imagen(rutas["autor"], "foto_autor")
+        with self.elegir_para_abrir(rutas["otra"]):
+            self.assertEqual(list(self.menu(d)), ["Foto del autor", "cara.png", "Elegir un archivo..."])  # Los PDF no sirven
+            d.menu_imagen.actions()[-1].trigger()
+        self.assertEqual(d.datos["imagen"], rutas["otra"])
+        d.datos["ajuste_imagen"] = {"scale": 2}
+        self.menu(d)["Foto del autor"].trigger()
+        self.assertEqual((d.datos["imagen"], d.datos["ajuste_imagen"]), (rutas["autor"], {}))
+        opciones = self.menu(d)
+        self.assertEqual(list(opciones), ["otra.png", "cara.png", "Elegir un archivo..."])  # La actual no se ofrece
+        opciones["otra.png"].trigger()
+        self.assertEqual(d.datos["imagen"], rutas["otra"])
+        d.set_imagen(None)
+        self.assertIn("otra.png", self.menu(d))
+        
+        # Se guarda con los datos, pero solo si se guardan las rutas; una borrada no se ofrece
+        with self.elegir_para_guardar(self.ruta("d.json")), self.elegir_para_abrir(self.ruta("d.json")):
+            d.guardar_datos()
+            e = self.dialogo()
+            e.abrir_datos()
+        self.assertIn("otra.png", self.menu(e))
+        os.remove(rutas["otra"])
+        self.assertNotIn("otra.png", self.menu(e))
+        config = self.ventana.blank_insertion_config
+        d.accept()
+        config.from_dict(d.result)
+        self.assertNotIn("otras_imagenes", config.to_dict(include_files=False)["libro"])
+    
+    def test_sin_nada_a_mano_va_directo_al_archivo(self):
         d = self.dialogo()
-        with self.elegir_para_abrir(otra):
-            d.botones_imagen["imagen"][0].click()  # Sin foto del autor va directo al archivo
-            self.assertEqual(d.datos["imagen"], otra)
-            d.set_imagen(foto, "foto_autor")
-            d.datos["ajuste_imagen"] = {"scale": 2}
+        foto = self.ruta("f.png")
+        Image.new("RGB", (60, 80), "blue").save(foto)
+        with self.elegir_para_abrir(foto):
             d.botones_imagen["imagen"][0].click()
-            usar, elegir = d.menu_imagen.actions()
-            usar.trigger()
-            self.assertEqual((d.datos["imagen"], d.datos["ajuste_imagen"]), (foto, {}))
-            elegir.trigger()
-            self.assertEqual((d.datos["imagen"], d.datos["foto_autor"]), (otra, foto))
-        d.menu_imagen.close()
+        self.assertEqual(d.datos["imagen"], foto)
+    
+    def test_tapa_encontrada_en_internet(self):
+        """Se ofrece la primera del último libro buscado; se trae al elegirla y después queda a mano"""
+        ruta = self.ruta("Uno - tapa.png")
+        Image.new("RGB", (60, 80), "green").save(ruta)
+        libro = {"obra": {"covers": [7]}, "autores": [], "ediciones": [{"covers": [5]}, {"covers": [9]}], "wikipedia": {}}
+        d = self.dialogo()
+        d.busqueda.update(libro=libro, edicion=1, miniaturas={})
+        pedidas = []
+        with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", lambda imagenes, carpeta: pedidas.extend(imagenes) or {
+            direccion: ruta for direccion in imagenes
+        }):
+            self.menu(d)["Tapa encontrada en internet"].trigger()
+            esperar(self.ventana, lambda: d.datos["imagen"])
+        self.assertEqual(d.datos["imagen"], ruta)
+        self.assertIn("/9.jpg", pedidas[0])  # La de la edición elegida
+        self.assertTrue(d.botones_imagen["imagen"][0].isEnabled())
+        d.set_imagen(None)
+        self.assertEqual(list(self.menu(d)), ["Uno - tapa.png", "Elegir un archivo..."])
+        
+        def fallar(*_):
+            raise OSError("sin conexión")
+        os.remove(ruta)
+        with mock.patch("ui.dialogs.insertion_dialog.guardar_imagenes", fallar):
+            self.menu(d)["Tapa encontrada en internet"].trigger()
+            esperar(self.ventana, lambda: self.avisos)
+        self.assertEqual(self.avisos[-1][1], "No se pudo traer")
+        self.assertEqual(d.botones_imagen["imagen"][0].text(), "Seleccionar...")
     
     def test_al_abrir_los_datos_se_ve_la_imagen(self):
         """La cara sin archivo propio pasa a usar la plantilla; la que tiene uno queda como está"""

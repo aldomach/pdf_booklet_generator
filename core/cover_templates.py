@@ -135,7 +135,7 @@ def _validar(plantilla):
 def completar_datos(datos=None):
     """Completa los datos faltantes; si la plantilla ya no existe, usa la primera"""
     completos = {
-        "plantilla": None, "ajuste_imagen": {}, **{clave: None for clave in IMAGENES},
+        "plantilla": None, "ajuste_imagen": {}, "otras_imagenes": [], **{clave: None for clave in IMAGENES},
         "tamano_texto": 20,
         **{campo: "" for campo in CAMPOS}, **(datos or {})
     }

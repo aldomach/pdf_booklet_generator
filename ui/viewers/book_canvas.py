@@ -3,7 +3,7 @@ Dibujo del libro abierto, con la hoja que se da vuelta; de las tapas desplegadas
 """
 import math
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSizeF, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRectF, QSizeF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter
 from PySide6.QtWidgets import QWidget
 
@@ -44,6 +44,7 @@ class LienzoLibro(QWidget):
     """Dibuja el libro abierto y la hoja que se está dando vuelta"""
     
     pedida = Signal(int)  # 1 para pasar la hoja, -1 para volver
+    menu_pedido = Signal(str, QPoint)  # Clic derecho: "izquierda" o "derecha", y dónde
     extremo_pedido = Signal(int)  # -1 para ir a la tapa, 1 a la contratapa
     zoom_pedido = Signal(int)
     
@@ -327,13 +328,25 @@ class LienzoLibro(QWidget):
     
     def mousePressEvent(self, evento):
         self.setFocus()
+        if evento.button() != Qt.MouseButton.LeftButton:
+            return
         if self.caras_3d:
             self.agarre = evento.position(), self.angulos
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
-        elif evento.button() == Qt.MouseButton.LeftButton:
-            ancho = self.pagina()[0]
-            lomo = self.width() / 2 + self._corrimiento(self.izquierda, self.derecha, ancho)
-            self.pedida.emit(1 if evento.position().x() >= lomo else -1)
+        else:
+            self.pedida.emit(1 if self._es_derecha(evento.position().x()) else -1)
+    
+    def _es_derecha(self, x):
+        """Si un punto está a la derecha del lomo"""
+        return x >= self.width() / 2 + self._corrimiento(self.izquierda, self.derecha, self.pagina()[0])
+    
+    def contextMenuEvent(self, evento):
+        if self.caras_3d or self.afuera or (self.izquierda is None and self.derecha is None):
+            return
+        derecha = self._es_derecha(evento.pos().x())
+        if (self.derecha if derecha else self.izquierda) is None:
+            derecha = not derecha  # Con el libro cerrado hay una sola página
+        self.menu_pedido.emit("derecha" if derecha else "izquierda", evento.globalPos())
     
     def mouseMoveEvent(self, evento):
         if self.agarre:

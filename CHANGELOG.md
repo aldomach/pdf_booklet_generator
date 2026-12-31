@@ -10,7 +10,8 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 ## [Sin publicar]
 
 ### Agregado
-- La imagen de la plantilla puede ser la foto del autor, sin buscar el archivo de nuevo
+- La imagen de la plantilla se elige de una lista: la foto del autor, las que ya se usaron en el libro, la tapa encontrada en internet o un archivo
+- Clic derecho en una página del libro: insertar antes o después, excluirla o reemplazarla
 - Las dos "Etiqueta de cuaderno" muestran la biografía con la foto del autor, y usan Arial
 - Tres diseños de tapa están también en el código: si se pierden o se dañan los archivos de `plantillas/`, igual se puede hacer una tapa
 - Instrucciones para imprimir, cortar, apilar, doblar y unir el libro elegido, con dibujos: botón "?", menú Ayuda o F1
@@ -114,6 +115,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - El PDF final pesa cerca de un 20 % menos, con el mismo dibujo
 
 ### Cambiado
+- Los botones que eligen una imagen tienen un tono apenas distinto
 - La ventana principal se acomoda según su ancho: en una pantalla grande, los controles van a la izquierda y la vista previa a la derecha, a todo lo alto
 - Libros que se cortan (A6, A7, A8 y equivalentes): las páginas van en otro lugar de la hoja, para que al cortar y apilar las partes queden en orden. Antes había que ordenarlas por número y, en A7 y A8, dar vuelta la mitad. **No mezclar hojas impresas con una versión anterior**
 - La ventana de tapas se abre en "Datos del libro"
