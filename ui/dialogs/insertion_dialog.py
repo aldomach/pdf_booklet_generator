@@ -200,12 +200,13 @@ class BlankInsertionDialog(QDialog):
         self.radio_plantilla.toggled.connect(self.on_origen_cambiado)
         layout_contenido.addWidget(self.radio_archivo)
         layout_contenido.addWidget(self.radio_plantilla)
-        layout_contenido.addWidget(self.crear_grupo_lomo())
-        layout_contenido.addWidget(self.crear_grupo_archivo())
+        # Arriba, lo que es igual en las tres: así no se mueve al pasar de una cara a otra. Lo propio, debajo
         self.btn_ir_a_datos = QPushButton("Completar los datos del libro...")
         self.btn_ir_a_datos.clicked.connect(lambda: self.elegir_pestana("libro"))
         layout_contenido.addWidget(self.btn_ir_a_datos)
         layout_contenido.addWidget(self.crear_grupo_estilo())
+        layout_contenido.addWidget(self.crear_grupo_lomo())
+        layout_contenido.addWidget(self.crear_grupo_archivo())
 
         self.grupo_ajuste = QGroupBox("Ajuste de la imagen")
         self.ajuste = ImageAdjustPanel()
@@ -518,10 +519,11 @@ class BlankInsertionDialog(QDialog):
         self.contenido.setEnabled(config["agregar"])
         self.radio_plantilla.setChecked(con_plantilla)
         self.radio_archivo.setChecked(not con_plantilla)
-        self.radio_plantilla.setEnabled(bool(PLANTILLAS))
-        for control in (
-            self.radio_archivo, self.radio_plantilla, self.grupo_ajuste, self.check_blancos, self.spin_blancos
-        ):
+        # En el lomo quedan a la vista, para que lo de abajo no se corra
+        self.radio_plantilla.setEnabled(bool(PLANTILLAS) and not es_lomo)
+        self.radio_archivo.setEnabled(not es_lomo)
+        self.radio_archivo.setToolTip("El lomo siempre se hace con la plantilla" if es_lomo else "")
+        for control in (self.grupo_ajuste, self.check_blancos, self.spin_blancos):
             control.setVisible(not es_lomo)
         self.grupo_lomo.setVisible(es_lomo)
         self.grupo_archivo.setVisible(not con_plantilla)

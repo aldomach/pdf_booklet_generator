@@ -1,5 +1,5 @@
 """
-Widget para la sección de selección de archivo PDF
+Widget para abrir archivos: el PDF, un proyecto o una configuración
 """
 import os
 import logging
@@ -16,36 +16,39 @@ SIN_ARCHIVO = "Ningún archivo elegido"
 
 
 class PDFSection(QGroupBox):
-    """Sección de selección de archivo PDF"""
+    """Sección para abrir el PDF, un proyecto o una configuración"""
     
     # Señales
     file_selected = Signal(str, int)  # file_path, total_pages
     adjustment_requested = Signal()   # Señal para solicitar ajuste
+    proyecto_pedido = Signal()
+    configuracion_pedida = Signal()
     
     def __init__(self, parent=None):
-        super().__init__("Archivo PDF", parent)
+        super().__init__("Abrir", parent)
         self.file_path = ""
         self.total_paginas_original = 0
         self.init_ui()
     
     def init_ui(self):
         """Inicializa la interfaz"""
-        # Dos mitades: al lado, o una debajo de la otra (ver set_angosta)
+        # Tres partes: al lado, o una debajo de la otra (ver set_angosta)
         self.fila = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
         row = QHBoxLayout()
         self.fila.addLayout(row)
         self.select_button = QPushButton("Seleccionar PDF")
         self.select_button.clicked.connect(self.seleccionar_archivo)
         row.addWidget(self.select_button)
-        
-        self.check_recordar = QCheckBox("Recordar carpeta")
-        self.check_recordar.setToolTip(
-            "Marcada: la próxima vez empieza en la carpeta del último PDF.\nSin marcar: empieza en Documentos."
-        )
-        self.check_recordar.setChecked(preferencias.abrir().value("pdf/recordar_carpeta", False, type=bool))
-        self.check_recordar.toggled.connect(self.on_recordar_cambiado)
-        row.addWidget(self.check_recordar)
+        self.btn_proyecto = QPushButton("Abrir proyecto...")
+        self.btn_proyecto.setToolTip("Un libro guardado: el PDF, las tapas y todas las opciones")
+        self.btn_proyecto.clicked.connect(self.proyecto_pedido.emit)
+        row.addWidget(self.btn_proyecto)
+        self.btn_configuracion = QPushButton("Abrir configuración...")
+        self.btn_configuracion.setToolTip("Opciones guardadas, para usarlas con el PDF que está abierto")
+        self.btn_configuracion.clicked.connect(self.configuracion_pedida.emit)
+        row.addWidget(self.btn_configuracion)
         row.addStretch()
+        
         row = QHBoxLayout()
         self.fila.addLayout(row, 1)
         
@@ -58,6 +61,17 @@ class PDFSection(QGroupBox):
         self.label_paginas_original = QLabel("Páginas originales: 0")
         self.label_paginas_original.setStyleSheet("color: #2b88d8; font-weight: bold;")
         row.addWidget(self.label_paginas_original)
+        
+        row = QHBoxLayout()
+        self.fila.addLayout(row)
+        self.check_recordar = QCheckBox("Recordar carpeta")
+        self.check_recordar.setToolTip(
+            "Marcada: al abrir, empieza en la carpeta del último PDF.\nSin marcar: empieza en Documentos."
+        )
+        self.check_recordar.setChecked(preferencias.abrir().value("pdf/recordar_carpeta", False, type=bool))
+        self.check_recordar.toggled.connect(self.on_recordar_cambiado)
+        row.addWidget(self.check_recordar)
+        row.addStretch()
         
         # Botón Ajustar PDF (inicialmente deshabilitado)
         self.btn_adjust = QPushButton("Ajustar PDF")
@@ -79,7 +93,7 @@ class PDFSection(QGroupBox):
         row.addWidget(self.btn_adjust)
     
     def set_angosta(self, angosta):
-        """Pone el nombre del PDF abajo, para que se lea en una columna"""
+        """Pone las partes en tres renglones, para que entren en una columna"""
         self.fila.setDirection(QBoxLayout.Direction.TopToBottom if angosta else QBoxLayout.Direction.LeftToRight)
     
     def carpeta_inicial(self):

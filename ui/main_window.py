@@ -112,6 +112,8 @@ class MainWindow(QMainWindow):
         self.pdf_section = PDFSection()
         self.pdf_section.file_selected.connect(self.on_file_selected)
         self.pdf_section.adjustment_requested.connect(self.on_adjustment_requested)
+        self.pdf_section.proyecto_pedido.connect(self.abrir_proyecto)
+        self.pdf_section.configuracion_pedida.connect(self.abrir_configuracion)
         
         # Opciones de Booklet
         self.booklet_section = BookletSection()
@@ -957,7 +959,9 @@ class MainWindow(QMainWindow):
     
     def abrir_configuracion(self):
         """Carga las partes que se elijan; lo demás queda como está"""
-        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir Configuración", "", "Config JSON (*.json)")
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Abrir Configuración", self.pdf_section.carpeta_inicial(), "Config JSON (*.json)"
+        )
         datos = self.leer_opciones(ruta) if ruta else None
         if datos is not None:
             sin_marcar = ("pdf",) if hay_datos(datos) else ("pdf", "datos")
@@ -990,7 +994,9 @@ class MainWindow(QMainWindow):
     
     def abrir_proyecto(self):
         """Carga las opciones y abre los archivos de un proyecto"""
-        ruta, _ = QFileDialog.getOpenFileName(self, "Abrir Proyecto", "", "Proyecto JSON (*.json)")
+        ruta, _ = QFileDialog.getOpenFileName(
+            self, "Abrir Proyecto", self.pdf_section.carpeta_inicial(), "Proyecto JSON (*.json)"
+        )
         datos = self.leer_opciones(ruta) if ruta else None
         if datos is None:
             return

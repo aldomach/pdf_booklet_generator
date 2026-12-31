@@ -1097,6 +1097,27 @@ class TestPestanasDeTapas(PruebaVentana):
         d.tabs.setCurrentIndex(1)
         self.assertEqual((d.pestana, d.selector_cara.currentIndex()), ("contratapa", 1))
     
+    def test_el_estilo_no_se_mueve(self):
+        """Al pasar de una cara a otra queda en el mismo lugar, también si el lomo no se agrega"""
+        from ui.dialogs import BlankInsertionDialog
+        plantilla = {"plantilla": "clasica", "titulo": "Uno"}
+        d = BlankInsertionDialog(
+            {cara: {"origen": "plantilla", "plantilla": plantilla} for cara in ("tapa", "contratapa")}, self.ventana,
+            trabajos=self.ventana.trabajos
+        )
+        d.show()
+        lugares = set()
+        for cara in ("tapa", "contratapa", "lomo"):
+            d.elegir_cara(cara)
+            app.processEvents()
+            lugares.add((d.grupo_estilo.mapTo(d.panel, QPoint(0, 0)).y(), d.grupo_estilo.height()))
+        self.assertEqual(len(lugares), 1)
+        self.assertFalse(d.radio_archivo.isEnabled())  # El lomo no puede ser un archivo
+        self.assertTrue(d.radio_plantilla.isChecked())
+        d.elegir_cara("tapa")
+        self.assertTrue(d.radio_archivo.isEnabled())
+        d.reject()
+    
     def test_ningun_control_queda_cortado(self):
         from PySide6.QtWidgets import QPushButton
         from ui.dialogs import BlankInsertionDialog
@@ -1205,6 +1226,21 @@ if __name__ == "__main__":
 
 
 class TestCarpetaInicial(PruebaVentana):
+    def test_abrir_desde_la_ventana(self):
+        """Los botones de proyecto y configuración abren, y empiezan en la carpeta recordada"""
+        v, vistas = self.ventana, []
+        v.pdf_section.check_recordar.setChecked(True)
+        v.pdf_section.abrir(self.pdf)
+        with self.elegir_para_guardar(self.ruta("p.json")):
+            v.guardar_proyecto_como()
+        otra = self.nueva_ventana()
+        with mock.patch.object(QFileDialog, "getOpenFileName", lambda *a: vistas.append(a[1:3]) or (self.ruta("p.json"), "")):
+            otra.pdf_section.btn_proyecto.click()
+            self.assertEqual(os.path.normpath(otra.file_path), os.path.normpath(self.pdf))
+            otra.pdf_section.btn_configuracion.click()
+        self.assertEqual([titulo for titulo, _ in vistas], ["Abrir Proyecto", "Abrir Configuración"])
+        self.assertEqual({os.path.normpath(carpeta) for _, carpeta in vistas}, {os.path.normpath(self.carpeta)})
+    
     def carpeta_al_elegir(self, ventana):
         carpetas = []
         with mock.patch.object(QFileDialog, "getOpenFileName", lambda *a: carpetas.append(a[2]) or ("", "")):
