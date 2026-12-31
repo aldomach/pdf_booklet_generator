@@ -94,6 +94,7 @@ Cada plantilla es un archivo en la carpeta `plantillas/`. El formato está en [p
 | Ctrl+O | Abrir PDF |
 | Ctrl+G | Generar |
 | Ctrl+Mayús+G | Generar y sobrescribir |
+| Ctrl+Shift+O | Abrir un proyecto o una configuración |
 | Ctrl+S | Guardar proyecto |
 | Ctrl+T | Cambiar entre tema claro y oscuro |
 

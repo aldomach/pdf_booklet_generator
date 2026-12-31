@@ -250,7 +250,7 @@ class TestNoPerderArchivos(PruebaVentana):
         otra = self.nueva_ventana()
         otra.pdf_section.abrir(crear_pdf(self.carpeta, 3, "otro.pdf"))
         with self.elegir_para_abrir(proyecto):
-            otra.abrir_proyecto()
+            otra.abrir_guardado()
         self.assertEqual(otra.file_path, "")  # No queda abierto un PDF que no es del proyecto
         esperar(otra)
         otra.guardar_proyecto()
@@ -262,7 +262,7 @@ class TestNoPerderArchivos(PruebaVentana):
         for ruta in (tapa, extra, self.pdf):
             os.rename(ruta + ".guardado", ruta)
         with self.elegir_para_abrir(proyecto):
-            otra.abrir_proyecto()
+            otra.abrir_guardado()
         self.assertEqual(otra.file_path, original["archivo"])
         self.assertEqual(otra.total_paginas_final, 12)  # 6 + 2 insertadas + tapas y sus blancas
     
@@ -280,7 +280,7 @@ class TestNoPerderArchivos(PruebaVentana):
         otra = self.nueva_ventana()
         otra.pdf_section.abrir(diez)
         with self.elegir_para_abrir(ruta):
-            otra.abrir_configuracion()
+            otra.abrir_guardado()
         self.assertEqual(otra.excluidas(), [2, 10])
     
     def test_avisa_si_falta_un_archivo(self):
@@ -516,7 +516,7 @@ class TestHoja(PruebaVentana):
         json.dump({"tipo": 1, "patron": 3}, open(ruta, "w"))
         self.ventana.booklet_section.set_hoja("a3")
         with self.elegir_para_abrir(ruta):
-            self.ventana.abrir_configuracion()
+            self.ventana.abrir_guardado()
         seccion = self.ventana.booklet_section
         self.assertEqual((seccion.get_hoja(), seccion.get_formato(), seccion.get_firma()), ("a4", "A6", 32))
 
@@ -557,7 +557,7 @@ class TestGuardar(PruebaVentana):
         
         otra = self.nueva_ventana()
         with self.elegir_para_abrir(ruta):
-            otra.abrir_configuracion()
+            otra.abrir_guardado()
         self.assertEqual(otra.reunir_opciones(False), self.ventana.reunir_opciones(False))
         self.assertTrue(otra.pages_section.is_numbering_enabled())
         self.assertEqual(self.avisos, [])
@@ -567,7 +567,7 @@ class TestGuardar(PruebaVentana):
         ruta = self.ruta("c.json")
         with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
             self.ventana.guardar_configuracion()
-            self.ventana.abrir_configuracion()
+            self.ventana.abrir_guardado()
         self.assertEqual(self.ventana.file_path, self.pdf)
         self.assertEqual(self.ventana.blank_insertion_config.tapa["archivo"], tapa)
         for clave in ("imagen", "foto_autor"):
@@ -589,7 +589,7 @@ class TestGuardar(PruebaVentana):
             shutil.move(self.ruta(nombre), movida)
         otra = self.nueva_ventana()
         with self.elegir_para_abrir(os.path.join(movida, "p.json")):
-            otra.abrir_proyecto()
+            otra.abrir_guardado()
         self.assertEqual(self.avisos, [])
         self.assertEqual(otra.total_paginas_original, 6)
         self.assertEqual(otra.booklet_section.get_pattern_index(), 1)
@@ -598,7 +598,7 @@ class TestGuardar(PruebaVentana):
         
         os.remove(os.path.join(movida, "tapa.png"))
         with self.elegir_para_abrir(os.path.join(movida, "p.json")):
-            otra.abrir_proyecto()
+            otra.abrir_guardado()
         self.assertEqual(self.avisos[-1][1], "Faltan archivos")
         self.assertEqual(self.avisos[-1][2].count("tapa.png"), 1)
     
@@ -607,7 +607,7 @@ class TestGuardar(PruebaVentana):
         for contenido in ("{", "[1, 2]", '{"otra": 1}', "", '"texto"'):
             with self.subTest(contenido=contenido), self.elegir_para_abrir(ruta):
                 open(ruta, "w").write(contenido)
-                self.ventana.abrir_configuracion()
+                self.ventana.abrir_guardado()
                 self.assertEqual(self.avisos.pop()[1], "Archivo incompatible")
     
     def test_archivo_parcialmente_incompatible(self):
@@ -618,7 +618,7 @@ class TestGuardar(PruebaVentana):
             with self.elegir_para_abrir(ruta), mock.patch.object(
                 QMessageBox, "question", lambda *a: preguntas.append(a[2]) or respuesta
             ):
-                self.ventana.abrir_configuracion()
+                self.ventana.abrir_guardado()
             self.assertIn("patrón", preguntas[0])
             self.assertIn("numeración", preguntas[0])
             self.assertEqual(self.ventana.booklet_section.get_type_index(), tipo)
@@ -636,7 +636,7 @@ class TestGuardar(PruebaVentana):
         }, open(ruta, "w"))
         self.ventana.pdf_section.abrir(self.pdf)
         with self.elegir_para_abrir(ruta):
-            self.ventana.abrir_configuracion()
+            self.ventana.abrir_guardado()
         self.assertEqual(self.avisos, [])
         self.assertEqual(self.ventana.total_paginas_final, 8)
         self.assertEqual(self.ventana.prepare_pages_for_booklet()[0][0].info["tipo_pagina"], "blanca")
@@ -655,7 +655,7 @@ class TestPartes(PruebaVentana):
     def abrir(self, ventana, nombre, *partes, proyecto=False):
         self.partes = partes or None
         with self.elegir_para_abrir(self.ruta(nombre)):
-            ventana.abrir_proyecto() if proyecto else ventana.abrir_configuracion()
+            ventana.abrir_guardado()
     
     def test_solo_los_datos_del_libro(self):
         tapa = self.configurar()
@@ -749,8 +749,8 @@ class TestPartes(PruebaVentana):
         otra = self.nueva_ventana()
         antes = otra.reunir_opciones(True)
         with mock.patch.object(modulo.PartsDialog, "exec", lambda d: False), self.elegir_para_abrir(self.ruta("c.json")):
-            otra.abrir_proyecto()
-            otra.abrir_configuracion()
+            otra.abrir_guardado()
+            otra.abrir_guardado()
         self.assertEqual(otra.reunir_opciones(True), antes)
     
     def test_no_pisa_el_pdf(self):
@@ -776,7 +776,7 @@ class TestDatosDelLibro(PruebaVentana):
         with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
             self.ventana.guardar_proyecto()
             otra = self.nueva_ventana()
-            otra.abrir_proyecto()
+            otra.abrir_guardado()
         nuevo = self.dialogo(otra.blank_insertion_config.get_config_dict())
         self.assertEqual(nuevo.campos["titulo"].text(), "Mío")
         self.assertFalse(nuevo.radio_plantilla.isChecked())
@@ -1000,7 +1000,7 @@ class TestDatosDelLibro(PruebaVentana):
             self.ventana.guardar_proyecto()
             os.remove(internet)
             otra = self.nueva_ventana()
-            otra.abrir_proyecto()
+            otra.abrir_guardado()
         self.assertEqual(self.avisos, [])
         self.assertEqual(otra.blank_insertion_config.tapa["otros_archivos"][0]["archivo"], internet)
         sin_rutas = otra.blank_insertion_config.to_dict(include_files=False)
@@ -1078,7 +1078,7 @@ class TestOtrasHojas(PruebaVentana):
         with self.elegir_para_guardar(ruta), self.elegir_para_abrir(ruta):
             self.ventana.guardar_proyecto()
             otra = self.nueva_ventana()
-            otra.abrir_proyecto()
+            otra.abrir_guardado()
         self.assertEqual(otra.booklet_section.get_formato(), "1/4 oficio apaisado")
 
 
@@ -1227,19 +1227,62 @@ if __name__ == "__main__":
 
 class TestCarpetaInicial(PruebaVentana):
     def test_abrir_desde_la_ventana(self):
-        """Los botones de proyecto y configuración abren, y empiezan en la carpeta recordada"""
+        """El botón de abrir lo guardado empieza en la carpeta recordada"""
         v, vistas = self.ventana, []
         v.pdf_section.check_recordar.setChecked(True)
         v.pdf_section.abrir(self.pdf)
         with self.elegir_para_guardar(self.ruta("p.json")):
             v.guardar_proyecto_como()
         otra = self.nueva_ventana()
-        with mock.patch.object(QFileDialog, "getOpenFileName", lambda *a: vistas.append(a[1:3]) or (self.ruta("p.json"), "")):
-            otra.pdf_section.btn_proyecto.click()
-            self.assertEqual(os.path.normpath(otra.file_path), os.path.normpath(self.pdf))
-            otra.pdf_section.btn_configuracion.click()
-        self.assertEqual([titulo for titulo, _ in vistas], ["Abrir Proyecto", "Abrir Configuración"])
-        self.assertEqual({os.path.normpath(carpeta) for _, carpeta in vistas}, {os.path.normpath(self.carpeta)})
+        with mock.patch.object(QFileDialog, "getOpenFileName", lambda *a: vistas.append(a[2]) or (self.ruta("p.json"), "")):
+            otra.pdf_section.btn_guardado.click()
+        self.assertEqual(os.path.normpath(otra.file_path), os.path.normpath(self.pdf))
+        self.assertEqual([os.path.normpath(carpeta) for carpeta in vistas], [os.path.normpath(self.carpeta)])
+    
+    def test_seguir_el_libro_o_usar_sus_opciones(self):
+        """Un archivo con PDF pregunta para qué se abre; uno sin PDF, no"""
+        v = self.ventana
+        v.pdf_section.abrir(self.pdf)
+        v.blank_insertion_config.libro = {"plantilla": "minimal", "titulo": "Uno"}
+        v.booklet_section.set_type_index(2)
+        v.on_exclusion_from_preview(2)
+        with self.elegir_para_guardar(self.ruta("p.json")):
+            v.guardar_proyecto_como()
+        with self.elegir_para_guardar(self.ruta("c.json")):
+            v.guardar_configuracion()
+        otro = crear_pdf(self.carpeta, 9, "otro.pdf")
+        
+        def abrir(nombre, modo=0):
+            ventana, vistos = self.nueva_ventana(), []
+            ventana.pdf_section.abrir(otro)
+            
+            def contestar(dialogo):
+                vistos.append([radio.text() for radio in dialogo.modos])
+                if modo:
+                    dialogo.modos[modo].setChecked(True)
+                return True
+            
+            with self.elegir_para_abrir(self.ruta(nombre)), mock.patch.object(modulo.PartsDialog, "exec", contestar):
+                ventana.abrir_guardado()
+            return ventana, vistos[0]
+        
+        ventana, modos = abrir("p.json")
+        self.assertEqual(modos, ["Seguir con ese libro", "Usar solo sus opciones, en el libro que tengo abierto"])
+        self.assertEqual(os.path.normpath(ventana.file_path), os.path.normpath(self.pdf))
+        self.assertEqual((ventana.excluidas(), ventana.ruta_proyecto), ([2], self.ruta("p.json")))
+        
+        ventana, _ = abrir("p.json", modo=1)
+        self.assertEqual(os.path.normpath(ventana.file_path), os.path.normpath(otro))
+        self.assertEqual(ventana.booklet_section.get_type_index(), 2)
+        self.assertEqual(ventana.excluidas(), [])  # Era de las páginas del otro libro
+        self.assertFalse((ventana.blank_insertion_config.libro or {}).get("titulo"))
+        self.assertIsNone(ventana.ruta_proyecto)  # Guardar no pisa el proyecto del que salieron
+        
+        ventana, modos = abrir("c.json")
+        self.assertEqual(modos, [])
+        self.assertEqual(ventana.booklet_section.get_type_index(), 2)
+        self.assertEqual(os.path.normpath(ventana.file_path), os.path.normpath(otro))
+        self.assertIsNone(ventana.ruta_proyecto)
     
     def carpeta_al_elegir(self, ventana):
         carpetas = []
@@ -1359,7 +1402,7 @@ class TestAjustesPorPagina(PruebaVentana):
             self.ventana.guardar_proyecto_como()
         otra = self.nueva_ventana()
         with self.elegir_para_abrir(self.ruta("p.json")):
-            otra.abrir_proyecto()
+            otra.abrir_guardado()
         self.assertEqual(otra.adjustment_config, config)
     
     def test_guardado_danado(self):

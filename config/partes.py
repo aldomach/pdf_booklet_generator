@@ -31,6 +31,15 @@ PARTES = {
 }
 
 
+# Lo que es de un libro en particular: no va si se quieren usar las opciones guardadas en otro
+PROPIAS_DEL_LIBRO = ("datos", "paginas", "exclusion", "archivos", "pdf")
+
+
+def es_proyecto(datos):
+    """Si un archivo guardado es un libro para seguir (con su PDF, aunque falte) y no solo opciones"""
+    return bool(datos.get("archivo")) or "pdf" in datos.get("partes", ())
+
+
 def _de_partes(libro, partes):
     """La parte de los datos de plantilla que corresponde: datos del libro, diseño o los dos"""
     return copy.deepcopy({

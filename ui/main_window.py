@@ -16,7 +16,7 @@ from PySide6.QtCore import QUrl, Qt, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
 from config.blank_insertion import libro_de
-from config.partes import PARTES, combinar, hay_datos, partes_de, recortar
+from config.partes import PARTES, PROPIAS_DEL_LIBRO, combinar, es_proyecto, hay_datos, partes_de, recortar
 from config.project_config import ArchivoIncompatible, buscar_archivo
 from core.booklet_builder import (
     CALIDADES, OpcionesLibro, SalidaLibro, VistaHojas, comparar_patrones, contar_paginas, guardar_libro, preparar_numeracion,
@@ -112,8 +112,7 @@ class MainWindow(QMainWindow):
         self.pdf_section = PDFSection()
         self.pdf_section.file_selected.connect(self.on_file_selected)
         self.pdf_section.adjustment_requested.connect(self.on_adjustment_requested)
-        self.pdf_section.proyecto_pedido.connect(self.abrir_proyecto)
-        self.pdf_section.configuracion_pedida.connect(self.abrir_configuracion)
+        self.pdf_section.guardado_pedido.connect(self.abrir_guardado)
         
         # Opciones de Booklet
         self.booklet_section = BookletSection()
@@ -238,11 +237,10 @@ class MainWindow(QMainWindow):
             ("Generar PDF Booklet", "Ctrl+G", lambda: self.procesar_pdf()),
             ("Generar PDF (sobrescribir)", "Ctrl+Shift+G", lambda: self.procesar_pdf(sobrescribir=True)),
             None,
-            ("Abrir Proyecto...", "Ctrl+Shift+O", lambda: self.abrir_proyecto()),
+            ("Abrir Guardado...", "Ctrl+Shift+O", lambda: self.abrir_guardado()),
             ("Guardar Proyecto", "Ctrl+S", lambda: self.guardar_proyecto()),
             ("Guardar Proyecto Como...", "Ctrl+Shift+S", lambda: self.guardar_proyecto_como()),
             None,
-            ("Abrir Configuración...", "", lambda: self.abrir_configuracion()),
             ("Guardar Configuración...", "", lambda: self.guardar_configuracion()),
             None,
             ("Salir", "Ctrl+Q", lambda: self.close())
@@ -902,7 +900,7 @@ class MainWindow(QMainWindow):
         self.update_preview()
         self.olvidar_cambios()
     
-    def elegir_partes(self, titulo, datos, partes, sin_marcar=()):
+    def elegir_partes(self, titulo, datos, partes, sin_marcar=(), modos=()):
         """Pregunta qué partes guardar o abrir. Retorna la lista, o None si se cancela"""
         detalles = {"datos": "" if hay_datos(datos) else "vacíos"}
         libro = libro_de(datos.get("blank_insertion", {})) or {}
@@ -912,7 +910,7 @@ class MainWindow(QMainWindow):
             detalles["pdf"] = os.path.basename(datos["archivo"])
         dialogo = PartsDialog(titulo, [
             (parte, PARTES[parte][0], detalles.get(parte, ""), parte not in sin_marcar) for parte in partes
-        ], self)
+        ], self, modos)
         return dialogo.elegidas() if dialogo.exec() else None
     
     def guardar_en(self, ruta, partes):
@@ -961,19 +959,6 @@ class MainWindow(QMainWindow):
             if ruta:
                 self.guardar_en(ruta, partes)
     
-    def abrir_configuracion(self):
-        """Carga las partes que se elijan; lo demás queda como está"""
-        ruta, _ = QFileDialog.getOpenFileName(
-            self, "Abrir Configuración", self.pdf_section.carpeta_inicial(), "Config JSON (*.json)"
-        )
-        datos = self.leer_opciones(ruta) if ruta else None
-        if datos is not None:
-            sin_marcar = ("pdf",) if hay_datos(datos) else ("pdf", "datos")
-            partes = self.elegir_partes("Abrir configuración", datos, partes_de(datos), sin_marcar)
-            if partes:
-                self.abrir_partes(ruta, datos, partes)
-                self.preview_section.trabajos.avisar(f"✔ Configuración cargada: {os.path.basename(ruta)}")
-    
     def guardar_proyecto(self):
         """Guarda el proyecto abierto, con las mismas partes; si es nuevo, pregunta dónde"""
         if self.ruta_proyecto:
@@ -996,30 +981,42 @@ class MainWindow(QMainWindow):
         self.ruta_proyecto, self.partes_proyecto = ruta, list(partes)
         self.setWindowTitle(f"{os.path.basename(ruta)} - Generador de Booklet PDF")
     
-    def abrir_proyecto(self):
-        """Carga las opciones y abre los archivos de un proyecto"""
+    def abrir_guardado(self):
+        """
+        Abre un proyecto o una configuración: son el mismo tipo de archivo. Si trae un PDF pregunta
+        si se quiere seguir con ese libro o solo usar sus opciones; siempre se eligen las partes.
+        """
         ruta, _ = QFileDialog.getOpenFileName(
-            self, "Abrir Proyecto", self.pdf_section.carpeta_inicial(), "Proyecto JSON (*.json)"
+            self, "Abrir guardado", self.pdf_section.carpeta_inicial(), "Proyecto o configuración (*.json)"
         )
         datos = self.leer_opciones(ruta) if ruta else None
         if datos is None:
             return
-        disponibles = partes_de(datos)
-        partes = self.elegir_partes("Abrir proyecto", datos, disponibles)
+        disponibles, sin_marcar, modos = partes_de(datos), (), ()
+        if "pdf" in disponibles:
+            en_otro = "en el libro que tengo abierto" if self.file_path else "en otro libro"
+            modos = (
+                ("Seguir con ese libro", disponibles),
+                (f"Usar solo sus opciones, {en_otro}", [p for p in disponibles if p not in PROPIAS_DEL_LIBRO])
+            )
+        elif not hay_datos(datos):
+            sin_marcar = ("datos",)
+        partes = self.elegir_partes("Abrir guardado", datos, disponibles, sin_marcar, modos)
         if not partes:
             return
-        entero = partes == disponibles
-        if entero:
+        seguir = es_proyecto(datos) and partes == [p for p in disponibles if p not in sin_marcar]
+        if seguir:
             self.pdf_faltante = None
         faltan = self.abrir_partes(ruta, datos, partes)
-        if entero:
+        if seguir:
             # Si se abrió solo una parte, guardar encima borraría el resto del proyecto
             self.set_ruta_proyecto(ruta, [p for p in PARTES if p in datos.get("partes", PARTES)])
         if faltan:
             QMessageBox.warning(
-                self, "Faltan archivos", "No se encontraron estos archivos del proyecto:\n" + "\n".join(sorted(set(faltan)))
+                self, "Faltan archivos", "No se encontraron estos archivos:\n" + "\n".join(sorted(set(faltan)))
             )
-        self.preview_section.trabajos.avisar(f"✔ Proyecto abierto: {os.path.basename(ruta)}")
+        que = "Proyecto abierto" if seguir else "Opciones cargadas"
+        self.preview_section.trabajos.avisar(f"✔ {que}: {os.path.basename(ruta)}")
     
     def abrir_partes(self, ruta, datos, partes):
         """Aplica las partes elegidas de un archivo guardado. Retorna los archivos que no se encontraron"""

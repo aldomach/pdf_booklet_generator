@@ -1,5 +1,5 @@
 """
-Widget para abrir archivos: el PDF, un proyecto o una configuración
+Widget para abrir archivos: el PDF, o algo guardado con la app
 """
 import os
 import logging
@@ -16,13 +16,12 @@ SIN_ARCHIVO = "Ningún archivo elegido"
 
 
 class PDFSection(QGroupBox):
-    """Sección para abrir el PDF, un proyecto o una configuración"""
+    """Sección para abrir el PDF, o un proyecto o una configuración"""
     
     # Señales
     file_selected = Signal(str, int)  # file_path, total_pages
     adjustment_requested = Signal()   # Señal para solicitar ajuste
-    proyecto_pedido = Signal()
-    configuracion_pedida = Signal()
+    guardado_pedido = Signal()
     
     def __init__(self, parent=None):
         super().__init__("Abrir", parent)
@@ -39,14 +38,12 @@ class PDFSection(QGroupBox):
         self.select_button = QPushButton("Seleccionar PDF")
         self.select_button.clicked.connect(self.seleccionar_archivo)
         row.addWidget(self.select_button)
-        self.btn_proyecto = QPushButton("Abrir proyecto...")
-        self.btn_proyecto.setToolTip("Un libro guardado: el PDF, las tapas y todas las opciones")
-        self.btn_proyecto.clicked.connect(self.proyecto_pedido.emit)
-        row.addWidget(self.btn_proyecto)
-        self.btn_configuracion = QPushButton("Abrir configuración...")
-        self.btn_configuracion.setToolTip("Opciones guardadas, para usarlas con el PDF que está abierto")
-        self.btn_configuracion.clicked.connect(self.configuracion_pedida.emit)
-        row.addWidget(self.btn_configuracion)
+        self.btn_guardado = QPushButton("Abrir guardado...")
+        self.btn_guardado.setToolTip(
+            "Un proyecto, para seguir con ese libro, o una configuración, para usar sus opciones en el que está abierto"
+        )
+        self.btn_guardado.clicked.connect(self.guardado_pedido.emit)
+        row.addWidget(self.btn_guardado)
         row.addStretch()
         
         row = QHBoxLayout()

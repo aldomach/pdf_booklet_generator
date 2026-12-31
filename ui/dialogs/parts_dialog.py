@@ -1,22 +1,32 @@
 """
 Elegir qué partes guardar o abrir de una configuración o un proyecto
 """
-from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QPushButton, QRadioButton, QVBoxLayout
 
 
 class PartsDialog(QDialog):
     """Lista de casillas; elegidas() retorna las claves marcadas"""
     
-    def __init__(self, titulo, partes, parent=None):
+    def __init__(self, titulo, partes, parent=None, modos=()):
         """
         Args:
             titulo: Empieza con el verbo del botón, como "Guardar proyecto"
             partes: Lista de (clave, nombre, detalle, marcada)
+            modos: Para marcar varias de una vez: lista de (texto, claves). Empieza elegido el primero
         """
         super().__init__(parent)
         self.setWindowTitle(titulo)
         accion = titulo.split()[0]
         layout = QVBoxLayout(self)
+        self.modos = []
+        for texto, claves in modos:
+            radio = QRadioButton(texto.replace("&", "&&"))
+            radio.setChecked(not self.modos)
+            radio.toggled.connect(lambda elegido, c=claves: elegido and self.marcar_solo(c))
+            self.modos.append(radio)
+            layout.addWidget(radio)
+        if modos:
+            layout.addSpacing(8)
         layout.addWidget(QLabel(f"¿Qué querés {accion.lower()}?"))
         self.casillas = {}
         for clave, nombre, detalle, marcada in partes:
@@ -48,6 +58,10 @@ class PartsDialog(QDialog):
     def marcar(self, valor):
         for casilla in self.casillas.values():
             casilla.setChecked(valor)
+    
+    def marcar_solo(self, claves):
+        for clave, casilla in self.casillas.items():
+            casilla.setChecked(clave in claves)
     
     def actualizar(self):
         self.btn_aceptar.setEnabled(bool(self.elegidas()))

@@ -11,7 +11,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Agregado
 - La imagen de la plantilla se elige de una lista: la foto del autor, las que ya se usaron en el libro, la tapa encontrada en internet o un archivo
-- Botones para abrir un proyecto o una configuración junto al de seleccionar el PDF; "Recordar carpeta" vale para los tres
+- "Abrir guardado...", junto al de seleccionar el PDF, reemplaza a "Abrir proyecto" y "Abrir configuración": si el archivo trae un libro, pregunta si seguir con él o usar solo sus opciones. "Recordar carpeta" vale para los dos botones
 - Clic al lado de la tapa o de la contratapa: muestra el libro en 3D desde ese lado; otro clic vuelve al libro, por el lado que quedó a la vista
 - Clic derecho en una página del libro: insertar antes o después, excluirla o reemplazarla
 - Las dos "Etiqueta de cuaderno" muestran la biografía con la foto del autor, y usan Arial
