@@ -33,6 +33,7 @@ from ui import preferencias
 from ui.background import Trabajos
 from ui.cover_output import SalidaTapas
 from ui.dialogs.book_search_dialog import BookSearchDialog, carpeta_imagenes
+from ui.messages import confirmar_restablecer
 from ui.file_dialogs import carpeta_inicial, filtro, guardar_como
 from ui.widgets.cover_faces_view import CoverFacesView
 from ui.widgets.custom_widgets import pil_a_pixmap, permitir_maximizar, resaltar_pestanas, tono_de_imagen
@@ -79,7 +80,21 @@ MEDIDA_VISTA = 1600
 PUNTOS_MINIMOS = 100  # Por pulgada: con menos, una imagen impresa se ve borrosa
 SIN_DATOS = {**dict.fromkeys((*CAMPOS, *IMAGENES_PLANTILLA), ""), **{clave: [] for clave in ANTERIORES.values()}}
 MAXIMO_RECORDADOS = 8  # Imágenes anteriores que guarda cada cara
+# Lo que comparten las tres caras, separado en lo que es del libro y lo que es del diseño
+DEL_LIBRO = (*CAMPOS, *IMAGENES_PLANTILLA, *ANTERIORES.values(), "ajuste_imagen", "lugares")
+DEL_ESTILO = ("plantilla", *COLORES, *LETRAS, "tamano_texto")
 RECORTE_ACEPTABLE = 1.12  # Hasta cuánto agrandar una tapa traída de internet para que llene la página
+
+
+def cara_inicial(cara):
+    """Configuración de una de PARTES antes de tocar nada"""
+    if cara == "lomo":
+        return {**LOMO_INICIAL, "origen": "plantilla"}
+    activar, cantidad, _ = BLANCOS[cara]
+    return {
+        "agregar": True, "archivo": None, "page_number": 1, "adjustment": {}, activar: True, cantidad: 1,
+        "otros_archivos": [], "origen": "archivo"
+    }
 
 
 class BlankInsertionDialog(QDialog):
@@ -109,17 +124,11 @@ class BlankInsertionDialog(QDialog):
         self.original_config = current_config or {}
         self.config = copy.deepcopy(self.original_config)
         self.caras = {}
+        for cara in PARTES:
+            self.caras[cara] = {**cara_inicial(cara), **self.config.get(cara, {})}
         for cara in CARAS:
-            activar, cantidad, _ = BLANCOS[cara]
-            self.caras[cara] = {
-                "agregar": True, "archivo": None, "page_number": 1, "adjustment": {},
-                activar: True, cantidad: 1, **self.config.get(cara, {})
-            }
             self.caras[cara]["origen"] = "plantilla" if usa_plantilla(self.caras[cara]) else "archivo"
-
-        self.caras["lomo"] = {
-            **LOMO_INICIAL, **self.config.get("lomo", {}), "origen": "plantilla"
-        }
+        self.caras["lomo"]["origen"] = "plantilla"
 
         # Tapa, contratapa y lomo comparten los datos de la plantilla, para que combinen.
         # Si había datos distintos, valen primero los que están en uso.
@@ -235,6 +244,10 @@ class BlankInsertionDialog(QDialog):
         scroll.setWidget(panel)
         self.panel, self.scroll = panel, scroll
         derecha.addWidget(scroll, 1)
+        self.btn_restablecer = QPushButton("Restablecer")
+        self.btn_restablecer.setToolTip("Volver a empezar los datos, el estilo o una de las caras")
+        self.btn_restablecer.setMenu(self.crear_menu_restablecer())
+        derecha.addWidget(self.btn_restablecer, 0, Qt.AlignmentFlag.AlignLeft)
         for lado in (lado_izquierdo, lado_derecho):
             self.columnas.addWidget(lado)
         self.columnas.setStretchFactor(0, 1)  # Al agrandar la ventana crece la vista
@@ -487,6 +500,67 @@ class BlankInsertionDialog(QDialog):
             casilla.toggled.connect(lambda v, d=clave, c=cara: self.on_lugar_cambiado(d, c, v))
             grilla.addWidget(casilla, fila, columna, Qt.AlignmentFlag.AlignCenter)
             self.casillas[clave, cara] = casilla
+
+    # Volver a los valores iniciales
+    def crear_menu_restablecer(self):
+        """Una entrada por cada cosa que se puede restablecer; solo se habilitan las que cambiaron"""
+        menu = QMenu(self)
+        self.restablecibles = {}
+        for clave, texto, aviso in (
+            ("datos", "Los datos del libro", "Se borran los datos del libro y sus imágenes, y las casillas vuelven a su lugar."),
+            ("estilo", "El estilo de la plantilla", "Vuelven el diseño, las letras y los colores del principio."),
+            ("tapa", "La tapa", "La tapa vuelve a empezar, sin su archivo ni las imágenes que recordaba."),
+            ("contratapa", "La contratapa", "La contratapa vuelve a empezar, sin su archivo ni las imágenes que recordaba."),
+            ("lomo", "El lomo", "El lomo vuelve a sus medidas iniciales, sin agregarse al pliego."),
+            ("todo", "Todo", "Se borra todo lo de esta ventana: datos, estilo, tapa, contratapa y lomo.")
+        ):
+            if clave in ("tapa", "todo"):
+                menu.addSeparator()
+            accion = menu.addAction(texto)
+            accion.triggered.connect(
+                lambda _, c=clave, a=aviso: confirmar_restablecer(self, f"{a} No se borra ningún archivo.")
+                and self.restablecer(c)
+            )
+            self.restablecibles[clave] = accion
+        menu.aboutToShow.connect(self.habilitar_restablecer)
+        return menu
+
+    def habilitar_restablecer(self):
+        for clave, accion in self.restablecibles.items():
+            accion.setEnabled(self.cambio(clave))
+
+    def cambio(self, clave):
+        """Indica si algo de crear_menu_restablecer es distinto de como empieza"""
+        if clave == "todo":
+            return any(self.cambio(otra) for otra in self.restablecibles if otra != "todo")
+        if clave in PARTES:
+            return any(self.caras[clave].get(dato, valor) != valor for dato, valor in cara_inicial(clave).items())
+        iniciales = completar_datos()
+        return any(self.datos[dato] != iniciales[dato] for dato in (DEL_LIBRO if clave == "datos" else DEL_ESTILO))
+
+    def restablecer(self, clave):
+        """Vuelve al principio algo de crear_menu_restablecer"""
+        todo, iniciales = clave == "todo", completar_datos()
+        if clave == "estilo" or todo:
+            self.combo_plantilla.blockSignals(True)
+            self.combo_plantilla.setCurrentIndex(self.combo_plantilla.findData(iniciales["plantilla"]))
+            self.combo_plantilla.blockSignals(False)
+            self.datos.update({dato: iniciales[dato] for dato in DEL_ESTILO})
+            self.spin_texto.setValue(iniciales["tamano_texto"])
+            self.poner_letras(letras_de(iniciales["plantilla"]))
+        for cara in PARTES if todo else [clave] if clave in PARTES else []:
+            self.caras[cara] = cara_inicial(cara)
+            if cara == "lomo":
+                self.spin_borde.setValue(self.caras["lomo"]["borde"])
+            else:
+                self.paginas[cara] = self.abrir_archivo(cara)
+        if clave == "datos" or todo:
+            for imagen in IMAGENES_PLANTILLA:
+                self.trabajos.cancelar(f"traer_{imagen}")  # Era para los datos que se borran
+            self.busqueda.clear()
+            self.poner_datos({dato: iniciales[dato] for dato in DEL_LIBRO})
+        self.mostrar_controles()
+        self.actualizar_vista()
 
     # Cara elegida
     def elegir_cara(self, cara):

@@ -7,6 +7,8 @@ from PySide6.QtWidgets import (
     QDialogButtonBox, QGridLayout, QColorDialog, QTextEdit, QMessageBox
 )
 from core.page_ranges import escribir_rangos, leer_rangos
+from config.page_numbering import PageNumberingConfig
+from ui.messages import agregar_restablecer
 from ui.widgets.custom_widgets import permitir_maximizar
 
 
@@ -158,12 +160,52 @@ class PageNumberingDialog(QDialog):
         self.button_box = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        agregar_restablecer(
+            self.button_box, self, "La numeración vuelve a como viene al principio, y ninguna página queda sin número.",
+            lambda: self.leer() != self.valores_de(PageNumberingConfig()), self.restablecer
+        )
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
         main_layout.addWidget(self.button_box)
         
         self.setLayout(main_layout)
         self.resize(450, 600)
+    
+    @staticmethod
+    def valores_de(config):
+        """Lo que muestran los controles con esa configuración"""
+        return [
+            config.pattern, config.font_name, config.font_size, config.angle, config.omit_first, config.omit_last,
+            config.start_number, config.margin, config.color.rgba(), config.pos_mode,
+            escribir_rangos(config.ocultas), escribir_rangos(config.sin_contar)
+        ]
+    
+    def leer(self):
+        """Lo que muestran ahora, en el orden de valores_de"""
+        return [
+            self.pattern_edit.text(), self.font_edit.text(), self.font_size_spin.value(), self.angle_spin.value(),
+            self.omit_first_spin.value(), self.omit_last_spin.value(), self.start_number_spin.value(),
+            self.margin_spin.value(), self.color.rgba(),
+            next(i for i, boton in enumerate(self.pos_buttons) if boton.isChecked()),
+            self.edit_ocultas.text(), self.edit_sin_contar.text()
+        ]
+    
+    def restablecer(self):
+        """Pone en los controles los valores iniciales"""
+        inicial = PageNumberingConfig()
+        self.pattern_edit.setText(inicial.pattern)
+        self.font_edit.setText(inicial.font_name)
+        for control, valor in (
+            (self.font_size_spin, inicial.font_size), (self.angle_spin, inicial.angle),
+            (self.omit_first_spin, inicial.omit_first), (self.omit_last_spin, inicial.omit_last),
+            (self.start_number_spin, inicial.start_number), (self.margin_spin, inicial.margin)
+        ):
+            control.setValue(valor)
+        self.color = inicial.color
+        self.update_color_label()
+        self.pos_buttons[inicial.pos_mode].setChecked(True)
+        self.edit_ocultas.clear()
+        self.edit_sin_contar.clear()
     
     def select_color(self):
         """Abre el diálogo de selección de color"""

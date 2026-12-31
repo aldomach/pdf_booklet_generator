@@ -94,7 +94,7 @@ class ImageAdjustPanel(QWidget):
         self.btn_centrar = QPushButton("Centrar")
         self.btn_centrar.clicked.connect(lambda: self.mover(0, 0))
         botones.addWidget(self.btn_centrar)
-        self.btn_restablecer = QPushButton("Restablecer todo")
+        self.btn_restablecer = QPushButton("Restablecer")
         self.btn_restablecer.clicked.connect(self.restablecer)
         botones.addWidget(self.btn_restablecer)
         layout.addLayout(botones, 5, 1, 1, 2)

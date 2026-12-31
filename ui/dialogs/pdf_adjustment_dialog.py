@@ -1,6 +1,8 @@
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QPushButton
 )
+from core.image_transform_utils import SIN_AJUSTES
+from ui.messages import crear_boton_restablecer
 from ui.widgets.pdf_adjustment_widget import PDFAdjustmentWidget
 from ui.widgets.custom_widgets import permitir_maximizar
 
@@ -24,6 +26,10 @@ class PDFAdjustmentDialog(QDialog):
         
         # Botones de Acción Global (Aceptar/Cancelar)
         layout_btns = QHBoxLayout()
+        layout_btns.addWidget(crear_boton_restablecer(
+            self, "Se quitan los ajustes de todas las páginas, también los de las elegidas, pares e impares.",
+            lambda: self.get_config() != SIN_AJUSTES, self.widget.restablecer, "Restablecer todas las páginas"
+        ))
         layout_btns.addStretch()
         
         btn_cancel = QPushButton("Cancelar")

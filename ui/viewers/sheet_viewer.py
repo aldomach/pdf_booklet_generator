@@ -26,6 +26,9 @@ def comprimir_hoja(caras):
     return tuple(comprimidas)
 
 
+PAGINAS_DE_PRUEBA = 32  # Con cuántas empieza la simulación sin un PDF
+
+
 class SheetViewer(QWidget):
     """
     Visor de Hojas (Imposición)
@@ -86,7 +89,7 @@ class SheetViewer(QWidget):
         pages_layout.addWidget(QLabel("Páginas:"))
         self.spin_pages = QSpinBox()
         self.spin_pages.setRange(1, 1000)
-        self.spin_pages.setValue(32)
+        self.spin_pages.setValue(PAGINAS_DE_PRUEBA)
         self.spin_pages.valueChanged.connect(self.on_page_count_changed)
         pages_layout.addWidget(self.spin_pages)
         

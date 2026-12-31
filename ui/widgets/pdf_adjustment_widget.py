@@ -260,6 +260,11 @@ class PDFAdjustmentWidget(QWidget):
             self.ajuste.pop(self.grupo, None)
         self.elegir_grupo(self.grupo_de(self.current_page_index + 1))
     
+    def restablecer(self):
+        """Quita los ajustes de todas las páginas"""
+        self.ajuste = dict(SIN_AJUSTES)
+        self.elegir_grupo(TODAS)
+    
     def on_ajuste_cambiado(self):
         """Guarda lo que se cambió en el panel o con el mouse"""
         if self.grupo in (IMPARES, PARES) and self.grupo not in self.ajuste:

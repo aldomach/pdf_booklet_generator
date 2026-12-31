@@ -188,7 +188,7 @@ def poner_estado_modulo(modulo, estado):
     modulo["con_numero"], modulo["numero_oculto"] = estado != SIN_CONTAR, estado == OCULTO
 
 
-def reemplazar_entre_restantes(modulos, lugar, total):
+def reemplazar_entre_restantes(modulos, lugar, total, blanca=None):
     """
     Pone una blanca donde estaba una página que se acaba de excluir, cuando las posiciones se
     cuentan sobre lo que queda. Corrige los demás módulos para que no se muevan.
@@ -196,6 +196,7 @@ def reemplazar_entre_restantes(modulos, lugar, total):
     Args:
         lugar: Cuántas páginas quedan antes de la excluida
         total: Páginas que había antes de excluirla
+        blanca: Lo particular del módulo de la blanca, como qué se hace con su número
     """
     def ubicar(modulo, donde):
         if posicion_de_modulo(modulo, total - 1) == donde:
@@ -210,7 +211,7 @@ def reemplazar_entre_restantes(modulos, lugar, total):
             despues.append(ubicar(modulo, donde - 1))
         else:
             antes.append(ubicar(modulo, donde))
-    return antes + [ubicar(normalizar_modulo({"numero_oculto": True}), lugar)] + despues
+    return antes + [ubicar(normalizar_modulo(blanca or {}), lugar)] + despues
 
 
 def cantidad_de_modulo(modulo):

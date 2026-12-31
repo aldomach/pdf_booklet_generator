@@ -16,6 +16,7 @@ from PySide6.QtCore import QUrl, Qt, QTimer
 
 from config import PageNumberingConfig, BlankInsertionConfig, ProjectConfig, PagesExclusionConfig
 from config.blank_insertion import libro_de
+from config.page_numbering import CON_NUMERO, OCULTO, SIN_CONTAR
 from config.partes import PARTES, PROPIAS_DEL_LIBRO, combinar, es_proyecto, hay_datos, partes_de, recortar
 from config.project_config import ArchivoIncompatible, buscar_archivo
 from core.booklet_builder import (
@@ -29,7 +30,7 @@ from core.formatos import HOJAS_LIBRO, medida_cara, medida_libro, proporcion
 from core.page_ranges import escribir_rangos, leer_rangos
 from core.pdf_loader import SEPARACION, Documento, PaginaPdf
 from core.pdf_utils import crear_cara, normalizar_modulo, poner_estado_modulo, reemplazar_entre_restantes
-from ui import preferencias
+from ui import messages, preferencias
 from ui.background import Trabajos
 from ui.cover_output import SalidaTapas
 from ui.file_dialogs import carpeta_inicial, guardar_como
@@ -40,7 +41,7 @@ from ui.dialogs.modules_dialog import ModulesDialog, elegir_archivo_a_insertar, 
 from ui.dialogs import PageNumberingDialog, BlankInsertionDialog, PagesExclusionDialog, BookletHelpDialog
 from ui.viewers import ReadingWindow
 from ui.widgets.custom_widgets import ColumnaDesplazable
-from ui.viewers.sheet_viewer import comprimir_hoja
+from ui.viewers.sheet_viewer import PAGINAS_DE_PRUEBA, comprimir_hoja
 from ui.viewers.simulated_sheet import HojasSimuladas
 from ui.widgets import (
     PDFSection, BookletSection, OutputSection,
@@ -48,12 +49,15 @@ from ui.widgets import (
 )
 
 
+TITULO = "Generador de Booklet PDF"
+
+
 class MainWindow(QMainWindow):
     """Ventana principal del generador de booklets"""
     
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Generador de Booklet PDF")
+        self.setWindowTitle(TITULO)
         
         # Estado de la aplicación
         self.lectura = None  # ReadingWindow, mientras está abierta
@@ -93,6 +97,7 @@ class MainWindow(QMainWindow):
         self.preview_section.viewer.accion_deshacer = self.accion_deshacer
         self.en_cambio = False
         self.olvidar_cambios()
+        self.opciones_iniciales = self.reunir_opciones(True)
         
         # Alta, para que la vista previa se vea bien, pero sin pasarse de la pantalla. En una grande
         # empieza con lugar para las dos columnas. El mínimo lo pone el contenido.
@@ -237,6 +242,8 @@ class MainWindow(QMainWindow):
         menu_archivo = menu_bar.addMenu("Archivo")
         
         for accion in (
+            ("Nuevo", "Ctrl+N", lambda: self.nuevo()),
+            None,
             ("Abrir PDF...", "Ctrl+O", lambda: self.pdf_section.seleccionar_archivo()),
             None,
             ("Generar PDF Booklet", "Ctrl+G", lambda: self.procesar_pdf()),
@@ -289,6 +296,8 @@ class MainWindow(QMainWindow):
         menu_ver.addSeparator()
         self.crear_menu_tema(menu_ver)
         
+        self.crear_menu_configuracion(menu_bar.addMenu("Configuración"))
+        
         menu_ayuda = menu_bar.addMenu("Ayuda")
         
         accion_armar = QAction("Cómo imprimir y armar el libro...", self)
@@ -298,6 +307,23 @@ class MainWindow(QMainWindow):
         accion_acerca = QAction("Acerca de", self)
         accion_acerca.triggered.connect(self.mostrar_acerca_de)
         menu_ayuda.addAction(accion_acerca)
+    
+    def crear_menu_configuracion(self, menu):
+        """Preferencias de esta computadora: valen para todos los libros"""
+        submenu, grupo = menu.addMenu("Número de las páginas en blanco que inserte"), QActionGroup(self)
+        self.acciones_blancas = {}
+        for clave, texto in (
+            (CON_NUMERO, "Cuentan, y se imprime"), (OCULTO, "Cuentan, pero no se imprime"),
+            (SIN_CONTAR, "No cuentan ni se imprime")
+        ):
+            accion = QAction(texto, self, checkable=True)
+            accion.setChecked(clave == preferencias.numero_blancas())
+            accion.triggered.connect(lambda _, c=clave: preferencias.abrir().setValue("numero_blancas", c))
+            grupo.addAction(accion)
+            submenu.addAction(accion)
+            self.acciones_blancas[clave] = accion
+        submenu.addSeparator()
+        submenu.addAction("Vale para las nuevas; cada una se cambia con «Editar acá»").setEnabled(False)
     
     def crear_menu_tema(self, menu_ver):
         """Agrega las opciones de tema y aplica el elegido en la sesión anterior"""
@@ -381,6 +407,26 @@ class MainWindow(QMainWindow):
         self.preview_section.sheet_viewer.set_file_status(True, total_pages)
         self.update_preview()
         self.olvidar_cambios()
+    
+    def nuevo(self):
+        """Empieza de cero, como al abrir la aplicación. Antes ofrece guardar lo que haya"""
+        if self.reunir_opciones(True) != self.opciones_iniciales:
+            respuesta = messages.preguntar(
+                self, "Nuevo",
+                "Se cierra el PDF y todas las opciones vuelven al principio: páginas, numeración, tapas y datos del libro.\n\n"
+                "No se borra ningún archivo. ¿Guardar el proyecto antes?", "Guardar y empezar", "Empezar sin guardar"
+            )
+            if respuesta is None or respuesta == "Guardar y empezar" and not self.guardar_proyecto():
+                return
+        self.cerrar_pdf()
+        self.pdf_faltante, self.archivos_extra = None, []
+        self.tapas_recordadas.clear()
+        self.ultima_busqueda.clear()
+        self.preview_section.viewer.current_spread = 0
+        self.preview_section.sheet_viewer.spin_pages.setValue(PAGINAS_DE_PRUEBA)
+        self.aplicar_opciones(copy.deepcopy(self.opciones_iniciales))
+        self.ruta_proyecto, self.partes_proyecto = None, list(PARTES)
+        self.setWindowTitle(TITULO)
     
     def cerrar_pdf(self):
         """Deja la ventana sin PDF abierto"""
@@ -523,7 +569,9 @@ class MainWindow(QMainWindow):
             if config.modulos_sobre == "restantes":
                 quedan = [n for n in range(1, self.total_paginas_original + 1) if n not in self.excluidas()]
                 anteriores = config.modules if self.pages_section.is_modules_enabled() else []
-                config.modules = reemplazar_entre_restantes(anteriores, quedan.index(pagina), len(quedan))
+                blanca = {}
+                poner_estado_modulo(blanca, preferencias.numero_blancas())
+                config.modules = reemplazar_entre_restantes(anteriores, quedan.index(pagina), len(quedan), blanca)
                 self.pages_section.set_modules_enabled(True)
                 self.on_exclusion_from_preview(pagina)
             else:
@@ -557,7 +605,7 @@ class MainWindow(QMainWindow):
                 anteriores = [n for n in range(1, pagina + (lado == "despues")) if n not in self.excluidas()]
                 pagina, lado = (len(anteriores), "despues") if anteriores else (1, "antes")
             modulo = {"cantidad": cantidad, "pagina": pagina, "lado": lado, "inversa": bool(vecino and vecino["inversa"])}
-            modulo["numero_oculto"] = not con_archivo  # Lo común en una página en blanco: cuenta, pero no se imprime
+            poner_estado_modulo(modulo, CON_NUMERO if con_archivo else preferencias.numero_blancas())
             if con_archivo:
                 modulo["archivo"] = elegir_archivo_a_insertar(self.lectura or self)
                 if not modulo["archivo"]:
@@ -980,26 +1028,27 @@ class MainWindow(QMainWindow):
                 self.guardar_en(ruta, partes)
     
     def guardar_proyecto(self):
-        """Guarda el proyecto abierto, con las mismas partes; si es nuevo, pregunta dónde"""
+        """Guarda el proyecto abierto, con las mismas partes; si es nuevo, pregunta dónde. Retorna si se guardó"""
         if self.ruta_proyecto:
-            self.guardar_en(self.ruta_proyecto, self.partes_proyecto)
-        else:
-            self.guardar_proyecto_como()
+            return self.guardar_en(self.ruta_proyecto, self.partes_proyecto)
+        return self.guardar_proyecto_como()
     
     def guardar_proyecto_como(self):
-        """Guarda las partes que se elijan; al principio, todo"""
+        """Guarda las partes que se elijan; al principio, todo. Retorna si se guardó"""
         sin_marcar = set(PARTES) - set(self.partes_proyecto)
         partes = self.elegir_partes("Guardar proyecto", self.reunir_opciones(True), PARTES, sin_marcar)
         if not partes:
-            return
+            return False
         sugerida = os.path.splitext(self.file_path)[0] + "_proyecto.json" if self.file_path else ""
         ruta = guardar_como(self, "Guardar Proyecto", sugerida, "Proyecto JSON", "json")
-        if ruta and self.guardar_en(ruta, partes):
-            self.set_ruta_proyecto(ruta, partes)
+        if not ruta or not self.guardar_en(ruta, partes):
+            return False
+        self.set_ruta_proyecto(ruta, partes)
+        return True
     
     def set_ruta_proyecto(self, ruta, partes):
         self.ruta_proyecto, self.partes_proyecto = ruta, list(partes)
-        self.setWindowTitle(f"{os.path.basename(ruta)} - Generador de Booklet PDF")
+        self.setWindowTitle(f"{os.path.basename(ruta)} - {TITULO}")
     
     def abrir_guardado(self):
         """

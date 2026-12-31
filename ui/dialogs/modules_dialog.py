@@ -12,10 +12,12 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal
 
 from core.image_utils import contar_paginas_pdf
-from config.page_numbering import CON_NUMERO, ESTADOS_NUMERO, OCULTO
+from config.page_numbering import CON_NUMERO, ESTADOS_NUMERO
 from core.page_ranges import leer_rangos
 from core.pdf_utils import estado_de_modulo, normalizar_modulo, poner_estado_modulo, posicion_de_modulo
+from ui import preferencias
 from ui.file_dialogs import filtro
+from ui.messages import agregar_restablecer
 from ui.widgets.custom_widgets import permitir_maximizar
 
 
@@ -110,7 +112,7 @@ class ModuloWidget(QFrame):
             self.combo_numero.addItem(texto[0].lower() + texto[1:], clave)
         self.combo_numero.setToolTip("Lo común en una página en blanco es que cuente, pero que no se imprima")
         self.combo_numero.setCurrentIndex(self.combo_numero.findData(estado_de_modulo(modulo)))
-        # Hasta que se elija algo, sigue al tipo: las blancas no lo imprimen, las de un archivo sí
+        # Hasta que se elija algo, sigue al tipo: las de un archivo lo llevan, las blancas como diga la configuración
         self.numero_elegido = not nuevo
         self.combo_numero.activated.connect(lambda: setattr(self, "numero_elegido", True))
         fila.addWidget(self.combo_numero)
@@ -125,6 +127,11 @@ class ModuloWidget(QFrame):
         self.combo_lado.currentIndexChanged.connect(self.describir)
         self.combo_desde.currentIndexChanged.connect(self.describir)
         self.describir()
+        self.inicial = self.get_modulo() if nuevo else None
+    
+    def sin_tocar(self):
+        """Indica si es el que se ofrece para completar, sin ningún cambio"""
+        return self.get_modulo() == self.inicial
     
     def get_modulo(self):
         modulo = {
@@ -142,7 +149,7 @@ class ModuloWidget(QFrame):
         if self.combo_tipo.currentData() and not self.archivo:
             self.seleccionar_archivo()
         if not self.numero_elegido:
-            estado = CON_NUMERO if self.combo_tipo.currentData() else OCULTO
+            estado = CON_NUMERO if self.combo_tipo.currentData() else preferencias.numero_blancas()
             self.combo_numero.setCurrentIndex(self.combo_numero.findData(estado))
         self.describir()
     
@@ -245,6 +252,11 @@ class ModulesDialog(QDialog):
         main_layout.addWidget(grupo)
         
         self.button_box = QDialogButtonBox()
+        agregar_restablecer(
+            self.button_box, self, "Se quitan todas las páginas insertadas.",
+            lambda: self.radio_restantes.isChecked() or not all(widget.sin_tocar() for widget in self.modulos),
+            self.restablecer
+        )
         self.button_box.addButton("Aceptar", QDialogButtonBox.ButtonRole.AcceptRole)
         self.button_box.addButton("Cancelar", QDialogButtonBox.ButtonRole.RejectRole)
         self.button_box.accepted.connect(self.accept)
@@ -263,12 +275,18 @@ class ModulesDialog(QDialog):
     def agregar_modulo(self, modulo):
         """Agrega un módulo a la lista"""
         nuevo = not modulo
-        widget = ModuloWidget(
-            normalizar_modulo({"numero_oculto": True} if nuevo else modulo), self.secuencia(), nuevo=nuevo
-        )
+        if nuevo:
+            modulo = {}
+            poner_estado_modulo(modulo, preferencias.numero_blancas())
+        widget = ModuloWidget(normalizar_modulo(modulo), self.secuencia(), nuevo=nuevo)
         widget.eliminar.connect(self.eliminar_modulo)
         self.layout_modulos.addWidget(widget)
         self.modulos.append(widget)
+    
+    def restablecer(self):
+        for widget in list(self.modulos):
+            self.eliminar_modulo(widget)
+        self.radio_original.setChecked(True)
     
     def eliminar_modulo(self, widget):
         """Elimina un módulo de la lista"""

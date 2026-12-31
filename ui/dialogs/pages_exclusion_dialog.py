@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 from core.page_ranges import escribir_rangos, leer_rangos
 from ui.viewers import BasicViewer
+from ui.messages import agregar_restablecer
 from ui.widgets.custom_widgets import permitir_maximizar, resaltar_pestanas
 
 
@@ -148,6 +149,10 @@ class PagesExclusionDialog(QDialog):
         # Botones Aceptar/Cancelar
         self.button_box = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        agregar_restablecer(
+            self.button_box, self, "Se borra la lista: no se excluye ninguna página.",
+            lambda: bool(self.text_edit.toPlainText().strip()), self.text_edit.clear
         )
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
