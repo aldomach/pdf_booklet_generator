@@ -194,12 +194,13 @@ def dibujar_hojas(paginas, reales, opciones, salida, colores_lineas=None, solo_h
 class VistaHojas:
     """Arma, de a una, las hojas impuestas para la vista de impresión"""
     
-    def __init__(self, documento, ajuste, paginas, opciones, simulada, calidad):
+    def __init__(self, documento, ajuste, paginas, opciones, simulada, calidad, crear=None):
         """
         Args:
             paginas: Páginas del libro original
             simulada: True para mostrar números en lugar del contenido
             calidad: Una de CALIDADES
+            crear: Función que genera las tapas (ver preparar_paginas)
         """
         self.documento, self.ajuste = documento, ajuste
         self.opciones, self.simulada, self.calidad = opciones, simulada, calidad
@@ -207,7 +208,7 @@ class VistaHojas:
         ancho = calidad.pagina_en_hoja[0]
         self.pagina_en_hoja = ancho, round(ancho * self.proporcion)
         # Para la simulación alcanza con saber qué va en cada lugar: no hace falta generar las tapas
-        crear = (lambda config, cara, size: pagina_blanca(size)) if simulada else None
+        crear = (lambda config, cara, size: pagina_blanca(size)) if simulada else crear
         self.paginas, self.reales = preparar_paginas(paginas, opciones, crear)
         
         self.cantidad = contar_hojas(len(self.paginas), opciones.armado, opciones.firma)

@@ -123,6 +123,7 @@ y este proyecto adhiere a [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - Libros que se cortan (A6, A7, A8 y equivalentes): las páginas van en otro lugar de la hoja, para que al cortar y apilar las partes queden en orden. Antes había que ordenarlas por número y, en A7 y A8, dar vuelta la mitad. **No mezclar hojas impresas con una versión anterior**
 - En la ventana de tapas, el estilo de la plantilla queda en el mismo lugar al pasar entre tapa, contratapa y lomo
 - En los ajustes de imágenes y del PDF, la escala va arriba y el giro abajo
+- La vista de impresión se actualiza sola mientras está a la vista; sin la casilla "Actualizar sola" vuelve el botón
 - El número de página de la vista del libro es más chico, sin negrita ni recuadro
 - La ventana de tapas se abre en "Datos del libro"
 - La pestaña elegida se pinta con el color de resalte, para distinguirla en cualquier pantalla

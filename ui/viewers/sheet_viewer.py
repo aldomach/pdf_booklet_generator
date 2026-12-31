@@ -3,11 +3,12 @@ import io
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QScrollArea, QGridLayout, QLabel, 
     QHBoxLayout, QRadioButton, QButtonGroup,
-    QSpinBox, QGroupBox, QPushButton, QBoxLayout
+    QSpinBox, QGroupBox, QPushButton, QBoxLayout, QCheckBox
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QPixmap
 from core.pdf_utils import COLORES_LINEAS
+from ui import preferencias
 from ui.widgets.custom_widgets import ResetSlider
 
 
@@ -100,6 +101,15 @@ class SheetViewer(QWidget):
         self.btn_update = QPushButton("Actualizar Vista")
         self.btn_update.clicked.connect(self.on_update_clicked)
         columna_actualizar = QVBoxLayout()
+        self.check_auto = QCheckBox("Actualizar sola")
+        self.check_auto.setToolTip(
+            "La vista sigue los cambios que hagas. Si en esta computadora va lento, sacá la marca:\n"
+            "vuelve el botón para actualizarla cuando quieras."
+        )
+        self.check_auto.setChecked(preferencias.abrir().value("vista_hojas/automatica", True, type=bool))
+        self.check_auto.toggled.connect(self.on_auto_cambiado)
+        columna_actualizar.addWidget(self.check_auto)
+        self.btn_update.setVisible(not self.check_auto.isChecked())
         columna_actualizar.addWidget(self.btn_update)
         # Mismos colores que las líneas de la vista
         leyenda = QLabel(
@@ -156,12 +166,24 @@ class SheetViewer(QWidget):
                 if isinstance(item.widget(), SheetItemWidget):
                     item.widget().set_zoom(self.zoom_level)
 
+    def on_auto_cambiado(self, automatica):
+        preferencias.abrir().setValue("vista_hojas/automatica", automatica)
+        self.btn_update.setVisible(not automatica)
+        self.opciones_cambiadas.emit()
+    
+    def se_actualiza_sola(self):
+        """Si hay que rehacerla ya: está a la vista y con la casilla marcada"""
+        return self.check_auto.isChecked() and self.isVisible()
+    
+    def showEvent(self, evento):
+        super().showEvent(evento)
+        self.opciones_cambiadas.emit()  # Mientras no se veía pudo quedar vieja
+    
     def on_mode_changed(self):
-        # No regenera la vista (es lento), solo avisa que quedó vieja
+        # La ventana principal decide si la rehace o solo avisa que quedó vieja
         self.opciones_cambiadas.emit()
 
     def on_page_count_changed(self, value):
-        # No regenera la vista (es lento), solo avisa que quedó vieja
         self.opciones_cambiadas.emit()
         
     def set_file_status(self, has_file, page_count=0):
@@ -200,6 +222,10 @@ class SheetViewer(QWidget):
         Args:
             hojas: ColaVisible que las consigue: índice -> lo que retorna comprimir_hoja
         """
+        barra = self.scroll_area.verticalScrollBar()
+        lugar = barra.value()
+        # Lo que se veía queda hasta que llega lo nuevo, para que no parpadee con cada cambio
+        anteriores = [item.pixmap if item.apaisada == apaisadas else None for item in self.items]
         self.clean_layout()
         if self.hojas:
             self.hojas.cerrar()
@@ -208,8 +234,11 @@ class SheetViewer(QWidget):
         for i in range(cantidad):
             for cara, nombre in enumerate(("Anverso", "Reverso")):
                 item = SheetItemWidget(f"Hoja {i + 1} - {nombre}", hojas, i, cara, apaisadas, self.zoom_level)
+                item.pixmap = anteriores[len(self.items)] if len(self.items) < len(anteriores) else None
                 self.items.append(item)
                 self.grid_layout.addWidget(item, i, cara)
+    
+        QTimer.singleShot(0, lambda: barra.setValue(lugar))  # Cuando Qt ya sabe cuánto miden
     
     def soltar_las_que_no_se_ven(self):
         for item in self.items:
@@ -237,7 +266,7 @@ class SheetItemWidget(QWidget):
     """Widget wrapper para mostrar imagen centrada y controlada por zoom"""
     def __init__(self, title, hojas, indice, cara, apaisada, zoom=0.5):
         super().__init__()
-        self.hojas, self.indice, self.cara = hojas, indice, cara
+        self.hojas, self.indice, self.cara, self.apaisada = hojas, indice, cara, apaisada
         self.lista = False
         self.title = title
         self.zoom = zoom

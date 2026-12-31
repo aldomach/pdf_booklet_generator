@@ -3,6 +3,7 @@ import io
 import json
 import os
 import shutil
+import time
 import unittest
 from unittest import mock
 
@@ -1586,6 +1587,43 @@ class TestMemoriaYVentanas(PruebaVentana):
         barra.setValue(0)
         esperar(v, lambda: visor.items[0].pixmap)
         self.assertIsNone(visor.items[-1].pixmap)
+    
+    def test_la_vista_de_impresion_se_actualiza_sola(self):
+        """Solo si se ve, una vez por tanda de cambios, y sin moverse de la hoja que se miraba"""
+        v, hechas = self.ventana, []
+        original = v.on_sheet_preview_requested
+        v.on_sheet_preview_requested = lambda simulada: (hechas.append(simulada), original(simulada))
+        visor = v.preview_section.sheet_viewer
+        al_dia = lambda: v.estado_hojas() == v.estado_hojas_mostrado and visor.items and visor.items[0].lista
+        v.resize(900, 900)
+        v.show()
+        v.pdf_section.abrir(crear_pdf(self.carpeta, 60, "largo.pdf"))
+        esperar(v)
+        self.assertEqual(hechas, [])  # Está en la otra pestaña
+        v.preview_section.tabs.setCurrentIndex(1)
+        esperar(v, al_dia)
+        self.assertEqual(hechas, [True])
+        self.assertFalse(visor.btn_update.isVisible())
+        
+        for tipo in (1, 2, 1):  # Varios cambios seguidos
+            v.booklet_section.set_type_index(tipo)
+        visor.scroll_area.verticalScrollBar().setValue(300)
+        esperar(v, lambda: len(hechas) == 2 and v.estado_hojas() == v.estado_hojas_mostrado)
+        app.processEvents()
+        self.assertEqual(visor.scroll_area.verticalScrollBar().value(), 300)
+        
+        # Sin la marca vuelve el botón, y se recuerda
+        visor.check_auto.setChecked(False)
+        v.booklet_section.set_type_index(0)
+        esperar(v)
+        time.sleep(0.5)
+        app.processEvents()
+        self.assertEqual(len(hechas), 2)
+        self.assertTrue(visor.btn_update.isVisible())
+        self.assertIn("Hay cambios", visor.btn_update.toolTip())
+        self.assertFalse(self.nueva_ventana().preview_section.sheet_viewer.check_auto.isChecked())
+        visor.check_auto.setChecked(True)
+        esperar(v, lambda: len(hechas) == 3)
     
     def test_las_ventanas_grandes_se_pueden_maximizar(self):
         from PySide6.QtCore import Qt

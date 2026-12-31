@@ -56,6 +56,10 @@ class MainWindow(QMainWindow):
         
         # Estado de la aplicación
         self.lectura = None  # ReadingWindow, mientras está abierta
+        self.espera_hojas = QTimer(self)
+        self.espera_hojas.setSingleShot(True)
+        self.espera_hojas.setInterval(400)
+        self.espera_hojas.timeout.connect(self.actualizar_hojas_solas)
         self.file_path = ""
         self.blank_insertion_config = BlankInsertionConfig()
         self.page_numbering_config = PageNumberingConfig()
@@ -1117,7 +1121,7 @@ class MainWindow(QMainWindow):
         vista = VistaHojas(
             Documento(self.file_path, list(self.archivos_extra)), dict(self.adjustment_config),
             self.paginas_base(), opciones,
-            is_simulated, CALIDADES[self.calidad]
+            is_simulated, CALIDADES[self.calidad], self.crear_cara_recordada
         )
         hojas = ColaVisible(
             self.trabajos, "hojas", "Armando las hojas",
@@ -1150,10 +1154,16 @@ class MainWindow(QMainWindow):
         ])
     
     def revisar_vista_hojas(self):
-        """Avisa en el botón si la vista de impresión no refleja la configuración actual"""
-        self.preview_section.sheet_viewer.set_desactualizada(
-            self.estado_hojas() != self.estado_hojas_mostrado
-        )
+        """Si la vista de impresión no refleja la configuración actual, la rehace o avisa en el botón"""
+        visor, vieja = self.preview_section.sheet_viewer, self.estado_hojas() != self.estado_hojas_mostrado
+        visor.set_desactualizada(vieja)
+        if vieja and visor.se_actualiza_sola():
+            self.espera_hojas.start()  # Con cada cambio empieza de nuevo: se rehace al terminar de elegir
+    
+    def actualizar_hojas_solas(self):
+        visor = self.preview_section.sheet_viewer
+        if visor.se_actualiza_sola() and self.estado_hojas() != self.estado_hojas_mostrado:
+            self.on_sheet_preview_requested(visor.is_simulation_active())
 
     def on_manual_page_count_changed(self, value):
         """Re-genera la vista previa cuando cambia el contador manual"""
